@@ -2,10 +2,44 @@
 
 ![OrcaOS — Linux OS for coding agents](docs/assets/orca-os-social.png)
 
-OrcaOS runs coding agents in a disposable Ubuntu Minimal 26.04 VM. The
-Minimal and Developer profiles both include Orca Server, Claude Code
-(`claude`), Codex (`codex`), Antigravity (`agy`), Grok (`grok`) and
-OpenCode (`opencode2`).
+OrcaOS runs coding agents in an Ubuntu 26.04 VM. Keep the VM and its disk
+to pick up your projects where you left off.
+
+## What’s installed
+
+The [quickstart](#build-and-start-a-vm) uses **Developer**. Both profiles
+include Orca Server and the same five coding clients. Bring your own provider accounts.
+
+| Included in both profiles | Tools |
+| --- | --- |
+| Orca | Orca Server (`orca-ide`), guest management (`orcaos`), [account sign-in and mobile pairing](#connect-an-orca-account-or-phone) |
+| Coding agents | Claude Code (`claude`), Codex (`codex`), Antigravity (`agy`), Grok (`grok`), OpenCode (`opencode2`) |
+| Command line | Git, Python 3, curl, sudo, Binutils, Brotli and XZ |
+| Networking | OpenSSH server for optional private access, nftables and iproute2 |
+
+| Profile | VM defaults | Development tools |
+| --- | --- | --- |
+| [Minimal](profiles/minimal.json) | 2 vCPUs, 8 GiB | The tools above |
+| [Developer](profiles/developer.json) | 4 vCPUs, 16 GiB | Everything in Minimal plus Node.js, npm, npx, pnpm, Bun, bunx, Python venv, uv, GCC, G++, Clang, Make, CMake, Ninja, pkg-config and libc development headers |
+
+### Optional installs for either profile
+
+Choose these during setup or add them later from the guest console.
+For example, run `sudo orcaos add rust` to install Rust and Cargo.
+
+| Add-on | Selection for `sudo orcaos add` |
+| --- | --- |
+| Go, Rust with Cargo, OpenJDK 21 or [Blood](profiles/developer-blood.json) | `go`, `rust`, `java`, `blood` |
+| Gemini CLI or GitHub Copilot CLI (candidate integrations) | `agent:gemini`, `agent:copilot` |
+| Desktop with Openbox, TigerVNC, Xterm, xdotool, xclip and ImageMagick | `desktop` |
+| Sandboxed Chrome for Testing with Playwright | `browser` |
+| Rootless Docker with Compose and Buildx | `docker` |
+| Local T3 Code service | `t3` |
+| [Tailscale](#use-tailscale-optional) for outbound access, disconnected until you run `orcaos tailscale up` | `tailscale` |
+
+Minimal needs **12 GiB** with the desktop or Docker installed. See the
+[guest workflows](docs/daily-use.md#projects-and-modules) for setup details
+and the [package catalog](catalog/packages.json) for the full system package list.
 
 **Every guest needs Internet access through NAT.** The guest account and its
 agents have passwordless `sudo` after setup. They can send data out and may
@@ -219,10 +253,7 @@ python3 -IB bin/orcaos plan --arch amd64 --profile profiles/developer.json
 python3 -IB bin/orcaos agents list
 ```
 
-[Developer](profiles/developer.json) adds `bun`, `bunx`, GCC, Clang, CMake,
-Node.js, pnpm, Python venv and uv to [Minimal](profiles/minimal.json).
-You can add Go, Rust, Java or [Blood](profiles/developer-blood.json) to
-either profile. On amd64, Claude Code needs SSE4.2 in both profiles and
+On amd64, Claude Code needs SSE4.2 in both profiles and
 Blood needs x86-64-v3.
 
 - [Use the desktop, browser, rootless Docker Compose and optional agents](docs/daily-use.md)
