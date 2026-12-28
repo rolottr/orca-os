@@ -7,10 +7,8 @@ import uuid
 root = Path("/opt/orcaos/current")
 name = Path(sys.argv[0]).name
 cmd = [str(root/name/"native"), *sys.argv[1:]]
-if name == "gemini":
-    cmd.insert(0, str(next((root/"node").glob("*/bin/node"))))
 os.environ.update(DISABLE_AUTOUPDATER="1", OPENCODE_DISABLE_AUTOUPDATE="1",
-                  BUN_INSTALL_DISABLE_AUTO_UPDATE="1", COPILOT_AUTO_UPDATE="false")
+                  BUN_INSTALL_DISABLE_AUTO_UPDATE="1")
 if sys.argv[1:] in (["--version"], ["-v"], ["--help"]):
     os.execv(cmd[0], cmd)
 unit = "orcaos-agent-"+uuid.uuid4().hex+".scope"

@@ -4,7 +4,7 @@ OrcaOS is a private VM experiment. The VM account, every agent, every SSH identi
 
 All profiles require a NAT uplink. Apple Virtualization uses NAT and QEMU uses its user network. Docker adds a bridge outside QEMU. No new host ports or directory shares are needed. NAT does not isolate a guest from services it can reach on the host, container network, LAN or Internet. Assume agents can send any guest data off the VM. Keep sensitive services inaccessible from the guest network and use a separate environment for untrusted projects.
 
-Without a supplied cache, direct QCOW2 and Docker guests contact Ubuntu and vendor sites over HTTPS on first boot. Developer downloads all files in the [package records](../locks/amd64/apt.json) and [vendor list](../locks/amd64/vendor.json). Minimal skips Bun, pnpm and uv. Both profiles download shared dependencies and optional clients.
+Without a supplied cache, direct QCOW2 and Docker guests contact Ubuntu and vendor sites over HTTPS on first boot. Developer downloads all files in the [package records](../locks/amd64/apt.json) and [vendor list](../locks/amd64/vendor.json). Minimal skips Bun, pnpm and uv. Both profiles download files for the browser and T3 even when those modules are disabled.
 
 The ISO launcher prepares its cache on the operator’s machine. Installer media and shared caches use the full package and vendor lists even for Minimal. The guest fetches [Tailscale](../locks/tailscale.json) separately only when selected. Review the source URLs before starting. Keep caches private. Do not bypass a failed TLS or digest check.
 

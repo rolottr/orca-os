@@ -9,7 +9,5 @@
   "browser": "libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 libx11-6 libxcb1 libxext6 fonts-liberation",
   "docker": "rootlesskit uidmap slirp4netns docker.io docker-compose-v2 docker-buildx fuse-overlayfs busybox-static iptables",
   "t3": "",
-  "tailscale": "",
-  "agent:gemini": "",
-  "agent:copilot": ""
+  "tailscale": ""
 }

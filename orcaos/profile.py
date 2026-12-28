@@ -10,10 +10,9 @@ from .common import ARCH, ROOT, OPT, STATE, read, require, run
 AGENTS = ("agy", "claude", "codex", "grok", "opencode2")
 CORE = ("orca-ide", *AGENTS)
 LANGUAGES = ("go", "rust", "java", "blood")
-MODULES = ("desktop", "browser", "docker", "t3", "tailscale", "agent:gemini", "agent:copilot")
+MODULES = ("desktop", "browser", "docker", "t3", "tailscale")
 VENDOR = {"developer": ["bun", "node", "pnpm", "uv"], "blood": ["blood", "installer", "sums"],
-          "browser": ["node", "playwright", "chrome"], "agent:gemini": ["node", "gemini"],
-          "agent:copilot": ["copilot"], "t3": ["t3"], "tailscale": ["tailscale"]}
+          "browser": ["node", "playwright", "chrome"], "t3": ["t3"], "tailscale": ["tailscale"]}
 # Keep shared runtimes such as private Node available for offline module changes.
 DEVELOPER_ONLY = set(VENDOR["developer"]).difference(*(VENDOR.get(g, ()) for g in LANGUAGES+MODULES))
 ON_DEMAND = DEVELOPER_ONLY | {"tailscale"}
@@ -49,11 +48,9 @@ def resolve(p, arch=ARCH, overrides=None):
     packages = read(ROOT/"catalog/packages.json")
     apt = read(locks/"apt.json")
     vendor = vendors(arch, overrides)
-    agents = read(ROOT/"catalog/agents/candidates.json")
     modules = read(ROOT/"catalog/modules/workloads.json")
     require(set(modules)=={"browser","chrome","docker","t3","tailscale"} and
             modules["tailscale"]=={"unit":"orcaos-tailscaled.service","mode":"outbound"} and
-            {i["module"] for i in agents.values()}=={m for m in MODULES if m.startswith("agent:")} and
             set(packages)=={"core","developer",*LANGUAGES,*MODULES} and
             modules["t3"]["port"]==3773 and
             all(modules[m]["unit"]=="orcaos-"+m+".service" for m in ("docker","t3")) and
@@ -61,13 +58,8 @@ def resolve(p, arch=ARCH, overrides=None):
             modules["browser"]["sandbox"] and
             modules["browser"]["playwright"]==vendor["playwright"]["version"] and
             modules["docker"]["mode"]=="rootless", "MODULE-CATALOG")
-    for name,item in agents.items():
-        require(item["command"]==name==item["id"] and item["module"] in MODULES and
-                item["entry"]==vendor[name]["entry"] and item["license"] and
-                item["runtime"]==("private Node "+vendor["node"]["version"] if name=="gemini" else "native"),
-                "AGENT-CATALOG")
     names = sorted(set(CORE).union(*(VENDOR.get(g, []) for g in groups)))
-    lock = hashlib.sha256(json.dumps([apt,vendor,packages,agents,modules],sort_keys=True).encode()).hexdigest()
+    lock = hashlib.sha256(json.dumps([apt,vendor,packages,modules],sort_keys=True).encode()).hexdigest()
     debs = sorted(set(" ".join(packages[g] for g in groups).split()))
     return dict(arch=arch, profile=p, lock=lock, vendor={n: vendor[n] for n in names},
                 packages={n: apt[n][0] for n in debs}, groups=groups,

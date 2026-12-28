@@ -131,9 +131,10 @@ The engine needs the full container allowance available at launch.
 
 Skip this section for normal setup. For repeated installs you can prepare
 one cache for either profile. Like the installer’s cache, it contains all
-files listed in `apt.json` and `vendor.json`, including optional clients and
-Developer tools. The profile controls which tools are installed. Keep the cache with
-this revision and rebuild it when either lock changes. Never publish it.
+files listed in `apt.json` and `vendor.json`, including Developer tools and
+files for optional modules. The profile controls which tools are installed.
+Keep the cache with this revision and rebuild it when either lock changes.
+Never publish it.
 
 ```bash
 fetch acquire
@@ -327,9 +328,9 @@ fresh guest with a new state directory or volume in that case.
 
 Without a supplied cache, a direct QCOW2 or Docker guest checks DHCP, DNS,
 trusted HTTPS and time before downloading inputs. Developer fetches all
-pinned packages and vendor files (about 2.2 GiB). Minimal skips Bun, pnpm
+pinned packages and vendor files (about 2 GiB). Minimal skips Bun, pnpm
 and uv. Both profiles fetch shared inputs, including the private Node.js runtime
-for optional modules. The guest verifies each file’s digest before installation.
+for the browser. The guest verifies each file’s digest before installation.
 
 If a download stops, fix the connection or clock and reboot
 the same guest to reuse verified inputs. An invalid supplied cache fails

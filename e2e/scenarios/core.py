@@ -140,9 +140,6 @@ def census(agents):
                 continue
             exe = (path/"exe").resolve(strict=True)
             name = paths.get(exe)
-            if "gemini" in agents and exe.name == "node" and any(
-                    b"/gemini/native" in arg for arg in (path/"cmdline").read_bytes().split(b"\0")):
-                name = "gemini"
             if name:
                 tick = (path/"stat").read_text().rsplit(")",1)[1].split()[19]
                 found[(int(path.name),tick)] = (name, (path/"cwd").resolve(),

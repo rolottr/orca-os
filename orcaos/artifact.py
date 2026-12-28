@@ -131,7 +131,7 @@ def stage(user, plan, dest):
             unpack(src, target)
         exe = target/item["entry"]
         require(sha(exe) == item["executable"], "EXECUTABLE-DIGEST")
-        if name not in ("orca-ide", "pnpm", "gemini", "playwright"):
+        if name not in ("orca-ide", "pnpm", "playwright"):
             verify_elf(user, exe)
         if name == "tailscale":
             daemon = exe.with_name("tailscaled")
@@ -141,7 +141,7 @@ def stage(user, plan, dest):
             continue
         if name in ("chrome", "playwright") or (name == "node" and "developer" not in plan["groups"]):
             continue
-        if name in AGENTS or name in ("gemini", "copilot"):
+        if name in AGENTS:
             (commands/name).symlink_to(ROOT/"guest/launch")
             (target/"native").symlink_to(item["entry"])
         else:

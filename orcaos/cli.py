@@ -202,7 +202,7 @@ def main():
             result = dict(core=CORE, languages=LANGUAGES, modules=MODULES, profile=current)
         elif action == "agents":
             require(args.target=="list","AGENTS-LIST")
-            result = dict(required=AGENTS, candidates=read(ROOT/"catalog/agents/candidates.json"))
+            result = dict(required=AGENTS)
         elif action == "profile":
             require(args.target=="export" and current and args.output, "EXPORT-OUTPUT-REQUIRED")
             args.output.mkdir(mode=0o700)

@@ -22,7 +22,7 @@ def iso(src, out, label):
 
 PAYLOAD = """
 LICENSE NOTICE.md bin/orcaos profiles/developer.json profiles/developer-blood.json profiles/minimal.json
-catalog/agents/candidates.json catalog/modules/workloads.json catalog/packages.json
+catalog/modules/workloads.json catalog/packages.json
 locks/amd64/apt.json locks/amd64/vendor.json locks/arm64/apt.json locks/arm64/vendor.json
 locks/images.json locks/media.json locks/tailscale.json
 guest/AGENTS.md guest/browser guest/browser.cjs guest/docker-ready guest/firewall.nft guest/launch guest/monitor guest/server

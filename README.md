@@ -30,7 +30,6 @@ For example, run `sudo orcaos add rust` to install Rust and Cargo.
 | Add-on | Selection for `sudo orcaos add` |
 | --- | --- |
 | Go, Rust with Cargo, OpenJDK 21 or [Blood](profiles/developer-blood.json) | `go`, `rust`, `java`, `blood` |
-| Gemini CLI or GitHub Copilot CLI (candidate integrations) | `agent:gemini`, `agent:copilot` |
 | Desktop with Openbox, TigerVNC, Xterm, xdotool, xclip and ImageMagick | `desktop` |
 | Sandboxed Chrome for Testing with Playwright | `browser` |
 | Rootless Docker with Compose and Buildx | `docker` |
@@ -80,8 +79,9 @@ that rejects `--size`, use the checkout that built it.
 ## First boot and reuse
 
 In the guest console, choose a new local password for `orca`. The VM checks
-its connection, then downloads and verifies about 2.2 GiB of pinned packages
-and tools, including optional clients. You don’t need to prepare a cache.
+its connection, then downloads and verifies about 2 GiB of pinned packages
+and tools, including files for optional modules. You don’t need to prepare
+a cache.
 
 Wait for `ORCAOS READY`, then log in as `orca`. A login prompt alone doesn’t
 confirm setup. Run these commands **inside the VM** and look for
@@ -218,16 +218,15 @@ older offline guest, keep its disk separate and create a fresh profile and VM.
 
 ## What’s been checked
 
-On Linux amd64, both profiles reached `ORCAOS READY` on first boot under
-QEMU software emulation. `orcaos doctor --json` reported both guests healthy.
+With an earlier download catalog, both profiles reached `ORCAOS READY` on
+first boot under QEMU software emulation on Linux amd64.
+`orcaos doctor --json` reported both guests healthy.
 Only the Developer guest included `bun` and `bunx`.
 
 - **Developer in Docker** used `bin/orcaos-start`, 4 vCPUs and 16 GiB.
-  The guest downloaded and verified 446 files.
 - **Minimal on a direct QCOW2 disk** used `--size minimal`, 2 vCPUs and
-  8 GiB. The guest downloaded and verified 443 files without a supplied
-  cache. Tailscale stayed stopped after installation and was removed
-  without signing in.
+  8 GiB without a supplied cache. Tailscale stayed stopped after installation
+  and was removed without signing in.
 
 These first-boot checks used VMs only. They didn’t cover reboots or the
 bootable ISO installer. The builder archive contains source for creating
@@ -256,7 +255,7 @@ python3 -IB bin/orcaos agents list
 On amd64, Claude Code needs SSE4.2 in both profiles and
 Blood needs x86-64-v3.
 
-- [Use the desktop, browser, rootless Docker Compose and optional agents](docs/daily-use.md)
+- [Use the desktop, browser, rootless Docker Compose and T3](docs/daily-use.md#projects-and-modules)
 - [Review VM checks and remaining limits](docs/qualification.md)
 - [Manage pinned updates and recover VMs created with `bin/orcaos-vm`](UPDATING.md)
 
