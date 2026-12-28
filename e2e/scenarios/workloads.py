@@ -60,20 +60,19 @@ def removal_error(tail):
 
 
 def remove_module(name):
-    check(name in ("desktop","browser","docker","t3","agent:copilot","agent:gemini"),"UNKNOWN-MODULE")
+    check(name in ("desktop","browser","docker","t3"),"UNKNOWN-MODULE")
     with tempfile.TemporaryFile() as output:
         try:
             proc=sp.run(["sudo","-n","orcaos","remove",name,"--json"],timeout=3600,
                         stdin=sp.DEVNULL,stdout=output,stderr=sp.DEVNULL)
         except sp.TimeoutExpired:
-            raise RuntimeError("REMOVE-TIMEOUT-"+name.replace(":","-")) from None
+            raise RuntimeError("REMOVE-TIMEOUT-"+name) from None
         if proc.returncode:
             output.seek(max(0,output.tell()-1024))
             code=removal_error(output.read(1024))
-            tool=name.replace(":","-")
-            emit("remove-failed",tool=tool,exit_code=proc.returncode,marker=code,
+            emit("remove-failed",tool=name,exit_code=proc.returncode,marker=code,
                  pending=(PLAN.parent/"pending").exists())
-            raise RuntimeError("REMOVE-"+tool+"-"+code)
+            raise RuntimeError("REMOVE-"+name+"-"+code)
     check(not (PLAN.parent/"pending").exists(),"REMOVE-PENDING")
 
 
@@ -127,7 +126,6 @@ def modules(wt):
         raise RuntimeError("T3")
     terminal(wt,"test $((17*17)) = 289")
     emit("t3",rpc=True)
-    launches(wt,{"copilot":"copilot","gemini":"gemini"})
 
 
 def reverse(wt):
@@ -152,7 +150,7 @@ trap 'orcaos desktop stop' EXIT
 orcaos desktop exec xdpyinfo >/dev/null
 orcaos desktop exec xterm -version""")
             emit("desktop-after-browser",observed=True,count=len(state["retained_shared"]))
-        emit("removed",tool=name.replace(":","-"))
+        emit("removed",tool=name)
     check(not Path("/run/user",str(os.getuid()),"docker.sock").exists(),"DOCKER-LEAK")
     check(not call("ss","-Hlnt","sport = :3773"),"T3-LEAK")
     check(not list(Path("/tmp/.X11-unix").glob("X*")), "DISPLAY-LEAK")

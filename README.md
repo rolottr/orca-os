@@ -30,7 +30,6 @@ For example, run `sudo orcaos add rust` to install Rust and Cargo.
 | Add-on | Selection for `sudo orcaos add` |
 | --- | --- |
 | Go, Rust with Cargo, OpenJDK 21 or [Blood](profiles/developer-blood.json) | `go`, `rust`, `java`, `blood` |
-| Gemini CLI or GitHub Copilot CLI (candidate integrations) | `agent:gemini`, `agent:copilot` |
 | Desktop with Openbox, TigerVNC, Xterm, xdotool, xclip and ImageMagick | `desktop` |
 | Sandboxed Chrome for Testing with Playwright | `browser` |
 | Rootless Docker with Compose and Buildx | `docker` |
@@ -75,15 +74,15 @@ If Docker lacks capacity, free up resources and retry, or
 
 ## First boot and reuse
 
-Leave the terminal open while the VM downloads and verifies about 2.2 GiB
-of packages and tools. **At `ORCAOS READY`, the starter opens a private shell
-as `orca`.** There’s no password to set or key to copy. You can
+Leave the terminal open while the VM downloads and verifies about 2 GiB
+of pinned packages and tools, including files for optional modules.
+**At `ORCAOS READY`, the starter opens a private shell as `orca`.** There’s no password to set or key to copy. You can
 [try a project](#try-a-first-project) right away.
 
 Run `bin/orcaos-start` again from the same checkout to reconnect or start
 the saved guest. Keep the same host account, Docker engine and private
 `~/.orcaos-developer/` directory, including the SSH identity and guest host
-key record. Use the original checkout for older VMs. See the
+key record. Keep older images and caches with their original checkout. See the
 [manual guide](docs/distribution.md#private-ssh-access) to supply a trusted
 public key or run a separate VM.
 
@@ -212,18 +211,17 @@ older offline guest, keep its disk separate and create a fresh profile and VM.
 
 ## What’s been checked
 
-The results below predate key-only first boot. This version still needs a VM rehearsal.
+The results below used an earlier download catalog and login method.
+This version still needs a VM rehearsal.
 
 On Linux amd64, both profiles reached `ORCAOS READY` on first boot under
 QEMU software emulation. `orcaos doctor --json` reported both guests healthy.
 Only the Developer guest included `bun` and `bunx`.
 
 - **Developer in Docker** used `bin/orcaos-start`, 4 vCPUs and 16 GiB.
-  The guest downloaded and verified 446 files.
 - **Minimal on a direct QCOW2 disk** used `--size minimal`, 2 vCPUs and
-  8 GiB. The guest downloaded and verified 443 files without a supplied
-  cache. Tailscale stayed stopped after installation and was removed
-  without signing in.
+  8 GiB without a supplied cache. Tailscale stayed stopped after installation
+  and was removed without signing in.
 
 These first-boot checks used VMs only. They didn’t cover reboots or the
 bootable ISO installer. The builder archive contains source for creating
@@ -252,7 +250,7 @@ python3 -IB bin/orcaos agents list
 On amd64, Claude Code needs SSE4.2 in both profiles and
 Blood needs x86-64-v3.
 
-- [Use the desktop, browser, rootless Docker Compose and optional agents](docs/daily-use.md)
+- [Use the desktop, browser, rootless Docker Compose and T3](docs/daily-use.md#projects-and-modules)
 - [Review VM checks and remaining limits](docs/qualification.md)
 - [Manage pinned updates and recover VMs created with `bin/orcaos-vm`](UPDATING.md)
 

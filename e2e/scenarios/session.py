@@ -38,7 +38,7 @@ def interrupt(wt, activated, defer=False):
     offset = journal.stat().st_size
     unit = "orcaos-test-"+uuid.uuid4().hex+".service"
     call("sudo","-n","systemd-run","--unit="+unit,"--collect","--quiet",
-         "/usr/local/bin/orcaos","add","agent:copilot")
+         "/usr/local/bin/orcaos","add","t3")
     phase = "activating" if activated else "staging"
     limit = time.monotonic()+3600
     while True:
@@ -86,8 +86,8 @@ def recover_interruption(state,marker,activated):
         check(json.loads(PLAN.read_text())==state,"INTERRUPT-ROLLBACK")
     else:
         call("sudo","-n","orcaos","update","resume",timeout=3600)
-        check("agent:copilot" in json.loads(PLAN.read_text())["plan"]["groups"],"INTERRUPT-RESUME")
-        call("sudo","-n","orcaos","remove","agent:copilot",timeout=3600)
+        check("t3" in json.loads(PLAN.read_text())["plan"]["groups"],"INTERRUPT-RESUME")
+        call("sudo","-n","orcaos","remove","t3",timeout=3600)
     check(marker.read_text()=="newer" and not (PLAN.parent/"pending").exists(),"RECOVERY-DATA")
     generations=[p for p in BIN.parent.iterdir() if re.fullmatch("[0-9a-f]{32}",p.name)]
     check(len(generations)<=2 and BIN.resolve() in generations,"PRUNE")

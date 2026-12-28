@@ -37,9 +37,6 @@ def check(user,name,pins=None):
         return bool(run("which","Xtigervnc","openbox","tigervncpasswd"))
     if name=="tailscale":
         return tailscale.check(pins[name])
-    if name.startswith("agent:"):
-        ident=name.split(":")[1]
-        return pins[ident]["version"] in as_user(user,ident,"--version")
     return True
 
 

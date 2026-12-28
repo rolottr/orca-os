@@ -53,24 +53,6 @@
     "verification": "npm sha512-J4NDVus5omTCK+onN+a8KFUcXmP2ddc3FB/FPikrGQfIU5eJyMZ/5gu5bvp49+9pbbvx2YwO6VDMqmT+arcyQg==",
     "version": "0.180.0"
   },
-  "copilot": {
-    "entry": "package/copilot",
-    "executable": "d1eadd609a339dfd7131a677b375885dee1eeedf27fffe93c06a40d1db0a5bb3",
-    "sha256": "5ba0ebcdd6c60e35137f17396b1dd7eaf9d1c00cd86e0b9b98295c2e1ddf903a",
-    "size": 190067851,
-    "url": "https://registry.npmjs.org/@github/copilot-linux-x64/-/copilot-linux-x64-1.0.129.tgz",
-    "verification": "npm sha512-1LcDFLzfkcIRhGK4nyaPLaASjb28THwld+Q1ZLLihVL1ok1AjRk0y7BRzvVvaefQnd1nDTAybAuq/6/XGqw8Rw==",
-    "version": "1.0.129"
-  },
-  "gemini": {
-    "entry": "package/bundle/gemini.js",
-    "executable": "2e1e776ff2f706a0a4f06b53c82cdd1d073e7d72db8c48ee3c01ef42287cf830",
-    "sha256": "12d15ca4ec5e94022ef7a82ea18328beb3c785d3cdb5fc1c42504f84bf2ae412",
-    "size": 25074423,
-    "url": "https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-0.74.1.tgz",
-    "verification": "npm sha512-QeBEtT+qh/1nqv+MxV6gGlGNzitJ0X5B2cy77vmAz35vlcwxYYGua1H7KsSn38MUsEceL7IqV7Ok/kgoAb/ZJg==",
-    "version": "0.74.1"
-  },
   "grok": {
     "entry": "grok",
     "executable": "96b7d436d7405eb8b4da5ad5fd9f97c900b8d63175682aa41db119a5ec1c29c0",

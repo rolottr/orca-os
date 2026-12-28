@@ -1,6 +1,8 @@
 # Guest workflows
 
-Use one guest per trust domain. A managed terminal is an administrator. Keep the loopback server and its data directory private. Check `orcaos doctor` after restart and `orcaos list` for selections. The five native commands are agy, claude, codex, grok and opencode2. Use the [Internet checks](../README.md#check-internet-access-inside-the-guest) after setup and each restart. No provider login is included. Each hosted service may require an account, subscription or API access. Use credentials only in the intended private guest.
+Use one guest per trust domain. A managed terminal is an administrator. Keep the loopback server and its data directory private. Check `orcaos doctor` after restart and `orcaos list` for selections. Use the [Internet checks](../README.md#check-internet-access-inside-the-guest) after setup and each restart.
+
+Run `orcaos agents list` to see the five commands included in both profiles — `agy`, `claude`, `codex`, `grok` and `opencode2`. No provider login is included. Each hosted service may require an account, subscription or API access. Use credentials only in the intended private guest.
 
 ## Connect your Orca account or phone (optional)
 
@@ -37,7 +39,7 @@ A managed shell can start `orcaos desktop mcp` as a stdio subprocess. The adapte
 
 `sudo orcaos add docker` requests rootless Docker. The managed guest account has cgroup delegation from first boot, including after Docker removal. On an older guest, `DOCKER-DELEGATION-REBOOT` means the delegation policy is staged before package installation. Reboot the guest and check the user manager's live controllers. If the Docker change is pending, use `sudo orcaos update resume`. Start a fresh login after install or removal so new terminals and SSH connections pick up the current environment. Check `docker info` for rootless mode. Do not start a system daemon or modify host security if unavailable.
 
-`sudo orcaos add t3` enables the optional local T3 service on port 3773. Additional candidate agents are listed by `orcaos agents list`. Install with `sudo orcaos add agent:gemini` or `sudo orcaos add agent:copilot`. Candidate availability does not imply successful authentication or verified integration. Use the matching remove command after closing sessions.
+`sudo orcaos add t3` enables the local T3 service on port 3773. To remove it, close managed sessions and run `sudo orcaos remove t3`.
 
 ## Join a tailnet (optional)
 

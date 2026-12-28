@@ -65,9 +65,7 @@
       "desktop",
       "browser",
       "docker",
-      "t3",
-      "agent:gemini",
-      "agent:copilot"
+      "t3"
     ],
     "unverified": [
       "guest namespace and optional service retest",
@@ -100,9 +98,7 @@
       "desktop",
       "browser",
       "docker",
-      "t3",
-      "agent:gemini",
-      "agent:copilot"
+      "t3"
     ],
     "unverified": [
       "independent review and retest",
