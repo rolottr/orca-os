@@ -1,0 +1,33 @@
+#!/usr/bin/python3 -I
+import os
+from pathlib import Path
+import re
+import select
+import subprocess as sp
+import sys
+
+mode, unit, *args = sys.argv[1:]
+if not re.fullmatch(r"orcaos-agent-[0-9a-f]{32}\.scope", unit):
+    raise SystemExit(2)
+
+
+def tick(pid):
+    return Path("/proc", pid, "stat").read_text().rsplit(")", 1)[1].split()[19]
+
+
+if mode == "enter":
+    if not Path("/proc/self/cgroup").read_text().strip().endswith("/"+unit):
+        raise SystemExit("AGENT-SCOPE")
+    pid = str(os.getpid())
+    sp.run(["systemd-run", "--user", "--quiet", "--collect", "--property=Type=exec",
+            "/usr/bin/python3", "-I", __file__, "watch", unit, pid, tick(pid)], check=True)
+    os.execv(args[0], args)
+elif mode == "watch":
+    pid, started = args
+    try:
+        fd = os.pidfd_open(int(pid))
+        if tick(pid) == started:
+            select.select([fd], [], [])
+    except (ProcessLookupError, FileNotFoundError):
+        pass
+    sp.run(["systemctl", "--user", "stop", unit], stdout=sp.DEVNULL, stderr=sp.DEVNULL)

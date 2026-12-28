@@ -1,0 +1,114 @@
+{
+  "Q1": {
+    "preset": "minimal",
+    "extra": [],
+    "modules": [],
+    "unverified": [
+      "paired attach and revocation"
+    ]
+  },
+  "Q2": {
+    "preset": "developer",
+    "extra": [],
+    "modules": [],
+    "unverified": [
+      "concurrent trio and five-client fresh repetitions",
+      "early exit receipts"
+    ]
+  },
+  "Q3": {
+    "preset": "developer",
+    "extra": [
+      "go",
+      "rust",
+      "java",
+      "blood"
+    ],
+    "modules": [],
+    "unverified": [
+      "separate restricted guest controls",
+      "Blood G-B3 builder provenance"
+    ]
+  },
+  "Q4": {
+    "preset": "developer",
+    "extra": [],
+    "modules": [],
+    "unverified": [
+      "separate interrupted clones",
+      "positive signed update",
+      "SSH doctor parity",
+      "low disk",
+      "staging refusal before switch",
+      "live Docker add and removal",
+      "Blood G-B3 builder provenance"
+    ]
+  },
+  "Q5": {
+    "preset": "developer",
+    "extra": [],
+    "modules": [
+      "desktop"
+    ],
+    "unverified": [
+      "authenticated viewer",
+      "display loss and pressure",
+      "expiry",
+      "oldest detached eviction and scoped OOM",
+      "per-architecture PTY ownership and private viewer pixels"
+    ]
+  },
+  "Q6": {
+    "preset": "developer",
+    "extra": [],
+    "modules": [
+      "desktop",
+      "browser",
+      "docker",
+      "t3",
+      "agent:gemini",
+      "agent:copilot"
+    ],
+    "unverified": [
+      "guest namespace and optional service retest",
+      "per-architecture PTY ownership"
+    ]
+  },
+  "Q7": {
+    "preset": "developer",
+    "extra": [],
+    "modules": [],
+    "unverified": [
+      "enrollment and merge retest",
+      "enforced secure boot guest proof",
+      "interrupted enrollment restart",
+      "RTC correction and changed-target retest",
+      "thin and layered retry",
+      "Developer and Blood media CPU refusals",
+      "guarded snapshot discard and pending merge"
+    ]
+  },
+  "Q8": {
+    "preset": "developer",
+    "extra": [
+      "go",
+      "rust",
+      "java",
+      "blood"
+    ],
+    "modules": [
+      "desktop",
+      "browser",
+      "docker",
+      "t3",
+      "agent:gemini",
+      "agent:copilot"
+    ],
+    "unverified": [
+      "independent review and retest",
+      "per-architecture PTY ownership",
+      "Blood G-B3 builder provenance",
+      "integrated reverse removal"
+    ]
+  }
+}

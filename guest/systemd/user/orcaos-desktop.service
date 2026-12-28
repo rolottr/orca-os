@@ -1,0 +1,15 @@
+[Unit]
+Description=OrcaOS session desktop broker
+After=orcaos-server.service
+
+[Service]
+EnvironmentFile=/etc/orcaos/environment
+ExecStart=/usr/local/bin/orcaos desktop broker
+Restart=on-failure
+UMask=0077
+RuntimeDirectory=orcaos
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+NoNewPrivileges=yes
+StandardOutput=null
+StandardError=null

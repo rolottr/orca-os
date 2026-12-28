@@ -1,0 +1,5 @@
+{
+  "base": "https://cloud-images.ubuntu.com/minimal/releases/resolute/release-20261215/",
+  "arm64": "a5c9c84c6b89a67016c83631a0007570cf47c8ad19c35721ec33c0b8a699a867",
+  "amd64": "6276f470cea9c21de7398fddc0bc4fece670cded8b054792a797e5f80586fd2b"
+}

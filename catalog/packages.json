@@ -1,0 +1,15 @@
+{
+  "core": "sudo sudo-rs git ca-certificates curl binutils brotli nftables libatomic1 libstdc++6 libgcc-s1 openssh-server dbus-user-session iproute2 procps util-linux xz-utils",
+  "developer": "python3-venv gcc g++ clang make libc6-dev pkg-config cmake ninja-build",
+  "go": "golang-go",
+  "rust": "rustc cargo",
+  "java": "openjdk-21-jdk-headless",
+  "blood": "clang make libc6-dev gcc",
+  "desktop": "tigervnc-standalone-server tigervnc-tools openbox dbus-x11 xauth x11-utils x11-apps xterm xdotool xclip imagemagick fonts-dejavu-core",
+  "browser": "libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 libx11-6 libxcb1 libxext6 fonts-liberation",
+  "docker": "rootlesskit uidmap slirp4netns docker.io docker-compose-v2 docker-buildx fuse-overlayfs busybox-static iptables",
+  "t3": "",
+  "tailscale": "",
+  "agent:gemini": "",
+  "agent:copilot": ""
+}

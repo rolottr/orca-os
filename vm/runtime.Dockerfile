@@ -1,0 +1,6 @@
+USER root
+RUN install -d -m 700 -o 1000 -g 1000 /state
+COPY --chmod=0444 launch.py base.qcow2 /opt/
+USER 1000:1000
+VOLUME ["/state"]
+ENTRYPOINT ["python3", "-I", "/opt/launch.py"]

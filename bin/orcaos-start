@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Build once and open the private Developer guest on the local Docker engine."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess as sp
+import sys
+import tempfile
+import uuid
+
+GIB = 1 << 30
+ROOT = Path(__file__).resolve().parents[1]
+STATE = Path.home().resolve()/".orcaos-developer"
+PENDING = STATE/"initializing.json"
+RECEIPT = STATE/"guest.json"
+OWNER = f"org.orcaos.developer.uid={os.getuid()}"
+RECOVER = f"Restore {RECEIPT} and its original Docker image and volume on the same engine."
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT))
+from orcaos.common import atomic, read, require, sha
+from vm.launch import GUEST_SIZES, QEMU_OVERHEAD_GIB
+
+CPUS, GUEST_GIB = GUEST_SIZES["developer"]
+CONTAINER_GIB = GUEST_GIB + QEMU_OVERHEAD_GIB
+
+
+def output(*args, **kwargs):
+    return sp.check_output(args, text=True, **kwargs).strip()
+
+
+def check_resources(docker, platform, image):
+    total, cpus = map(int, output(*docker, "info", "--format", "{{.MemTotal}} {{.NCPU}}").split())
+    if total < (CONTAINER_GIB + 1) * GIB or cpus < CPUS:
+        sys.exit(f"Developer needs a Linux Docker engine with at least {CPUS} CPUs and "
+                 f"{CONTAINER_GIB + 1} GiB of RAM. Check Docker's resource settings.")
+
+    # On Docker Desktop the Linux engine and the host have different memory budgets.
+    with tempfile.TemporaryDirectory(dir=STATE) as config:
+        info = output(*docker, "--config", config, "run", "--rm", "--pull=never", "--platform", platform,
+                      "--network=none", "--cap-drop=ALL", "--read-only", "--security-opt=no-new-privileges",
+                      "--pids-limit=8", "--memory=32m", "--cpus=0.25", "--log-driver=none",
+                      "--entrypoint=/usr/bin/grep", image, "-E", "^Mem(Total|Available):", "/proc/meminfo")
+    memory = {line.split(":")[0]: int(line.split()[1]) << 10 for line in info.splitlines()}
+    if memory.get("MemTotal") != total or "MemAvailable" not in memory:
+        sys.exit("Cannot verify available memory. Check the local Docker engine and retry.")
+    available = memory["MemAvailable"]
+    if available < CONTAINER_GIB * GIB:
+        sys.exit(f"Docker has {available >> 20} MiB available. "
+                 f"Retry bin/orcaos-start when at least {CONTAINER_GIB} GiB is available.")
+
+
+def build(docker, platform, name, lab):
+    print("Preparing the Developer image. This can take several minutes.", flush=True)
+    src, inputs, out, context = (lab/d for d in ("src", "inputs", "out", "context"))
+    for directory in (src, inputs, out, context, lab/"config"):
+        directory.mkdir()
+    archive = lab/"builder.tar.gz"
+    receipt = output(ROOT/"tools/export", archive)
+    require(receipt == sha(archive)+"  "+archive.name, "Source archive checksum failed.")
+    sp.run(["tar", "-xzf", archive, "-C", src], check=True)
+    revision = (src/"REVISION").read_text().strip()
+    require(re.fullmatch("[0-9a-f]{40}", revision), "Invalid export revision.")
+
+    recipe = (src/"vm/runner.Dockerfile").read_bytes()
+    builder = [*docker, "build", "--platform", platform]
+    sp.run([*builder, "--iidfile", lab/"tool.id", "-"], input=recipe, check=True)
+    tool = (lab/"tool.id").read_text().strip()
+    require(re.fullmatch("sha256:[0-9a-f]{64}", tool), "Invalid build image ID.")
+    check_resources(docker, platform, tool)
+    # Empty client config prevents Docker from injecting configured proxy credentials.
+    box = [*docker, "--config", lab/"config", "run", "--rm", "--platform", platform, "--pull=never",
+           "--cap-drop=ALL", "--security-opt=no-new-privileges", "--log-driver=none",
+           "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{src}:/src:ro"]
+    distribute = [tool, "python3", "-m", "vm.distribute"]
+    print("Fetching the pinned Ubuntu image and signed checksums.", flush=True)
+    sp.run([*box, "--network=bridge", "-v", f"{inputs}:/inputs", *distribute, "cloud"], check=True)
+    print("Building the clean guest disk without network access.", flush=True)
+    checksum = output(*box, "--network=none", "-v", f"{inputs}:/inputs:ro",
+                      "-v", f"{out}:/out", *distribute, "disk")
+    disk = out/f"orcaos-{revision[:12]}-amd64.qcow2"
+    require(not disk.is_symlink() and disk.is_file() and checksum == sha(disk)+"  "+disk.name,
+            "Guest disk checksum failed.")
+    disk.rename(context/"base.qcow2")
+    shutil.copyfile(src/"vm/launch.py", context/"launch.py")
+    sp.run([*builder, "--provenance=false", "-t", name, "-f", "-", context],
+           input=recipe+(src/"vm/runtime.Dockerfile").read_bytes(), check=True)
+    image = output(*docker, "image", "inspect", "--format", "{{.Id}}", name)
+    require(re.fullmatch("sha256:[0-9a-f]{64}", image), "Invalid runtime image ID.")
+    return image
+
+
+def start(docker, fresh, lock):
+    platform = output(*docker, "version", "--format", "{{.Server.Os}}/{{.Server.Arch}}")
+    require(platform in ("linux/amd64", "linux/arm64"), "Use a native Linux amd64 or ARM64 engine.")
+    if fresh:
+        require(not output(*docker, "volume", "ls", "-q", "--filter", "label="+OWNER),
+                "A Developer volume already exists. "+RECOVER)
+        machine = str(uuid.uuid4())
+        name = "orcaos-"+machine
+        with tempfile.TemporaryDirectory(dir=STATE) as folder:
+            image = build(docker, platform, name, Path(folder))
+        atomic(PENDING, dict(machine=machine, image=image, platform=platform, create_volume=True), 0o600)
+
+    pending = os.path.lexists(PENDING)
+    require(not pending or not os.path.lexists(RECEIPT), "Conflicting guest receipts. "+RECOVER)
+    path = PENDING if pending else RECEIPT
+    meta = path.lstat()
+    require(stat.S_ISREG(meta.st_mode) and meta.st_uid == os.getuid() and not meta.st_mode & 0o077
+            and meta.st_nlink == 1, "The receipt must be a private regular file owned by you.")
+    saved = read(path)
+    create_volume = pending and saved.get("create_volume") is True
+    if create_volume:
+        del saved["create_volume"]
+    machine = str(uuid.UUID(saved["machine"]))
+    name = "orcaos-"+machine
+    image = saved["image"]
+    require(saved == dict(machine=machine, image=image, platform=platform)
+            and re.fullmatch("sha256:[0-9a-f]{64}", image), RECOVER)
+    actual = output(*docker, "image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", name)
+    require(actual == image+" "+platform, "Image or platform mismatch. "+RECOVER)
+    check_resources(docker, platform, image)
+    if create_volume:
+        output(*docker, "volume", "create", "--label", OWNER, "--label", "org.orcaos.image="+image, name)
+    volume, = json.loads(output(*docker, "volume", "inspect", name))
+    require(volume["Name"] == name and volume["Driver"] == "local" and not volume["Options"]
+            and volume["Labels"] == {"org.orcaos.developer.uid": str(os.getuid()), "org.orcaos.image": image},
+            "Volume mismatch. "+RECOVER)
+    if create_volume:
+        # Once initialization may have started, a missing volume must never be recreated.
+        atomic(PENDING, saved, 0o600)
+    with tempfile.TemporaryDirectory(dir=STATE) as config:
+        run = [*docker, "--config", config, "run", "--rm", "--log-driver=none", "--platform", platform,
+               "--pull=never", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+               "--pids-limit=128", "-v", name+":/state"]
+        if pending:
+            proof = output(*run, "--network=none", "--memory=256m", "--cpus=1",
+                           "-e", f"ORCAOS_GUEST=prepare:{machine}", image)
+            require(proof == "ORCAOS INITIALIZED "+machine, "Guest initialization was not confirmed.")
+            PENDING.replace(RECEIPT)
+            os.fsync(lock)
+        print(f"Opening {name} with {CPUS} vCPUs and {GUEST_GIB} GiB RAM. "
+              "Keep this terminal private. Use sudo poweroff to exit.", flush=True)
+        sp.run([*run, "-it", "--network=bridge", f"--memory={CONTAINER_GIB}g", f"--cpus={CPUS}",
+                "-e", f"ORCAOS_GUEST=resume:{machine}", image, "--size", "developer"], check=True)
+
+
+def main():
+    require(len(sys.argv) == 1, "Run bin/orcaos-start without arguments.")
+    require(os.getuid() and sys.stdin.isatty() and sys.stdout.isatty(),
+            "Use a private interactive terminal as a regular user.")
+    require(ROOT not in STATE.parents and not any((p/".git").exists() for p in STATE.parents)
+            and not any(c in str(STATE) for c in ",:"),
+            "Use a home directory outside the checkout with no commas or colons.")
+    os.umask(0o077)
+    endpoint = os.environ.get("DOCKER_HOST")
+    if not endpoint or os.environ.get("DOCKER_CONTEXT"):
+        endpoint = output("docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+    require(endpoint.startswith("unix:///"), "Use a local Docker engine with a Unix socket.")
+    docker = ["docker", "--host", endpoint]
+    try:
+        STATE.mkdir()
+        fresh = True
+    except FileExistsError:
+        fresh = False
+    meta = STATE.lstat()
+    require(stat.S_ISDIR(meta.st_mode) and meta.st_uid == os.getuid() and not meta.st_mode & 0o077,
+            f"Use a private directory owned by you at {STATE}.")
+    lock = os.open(STATE, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        start(docker, fresh, lock)
+    finally:
+        if fresh and not any(STATE.iterdir()):
+            STATE.rmdir()
+        os.close(lock)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit("Interrupted. Check Docker for a running guest before restarting.")
+    except BlockingIOError:
+        sys.exit("The Developer VM is already open. Return to its terminal.")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, sp.CalledProcessError) as error:
+        print(f"OrcaOS could not start the VM. {error}", file=sys.stderr)
+        if PENDING.exists() and not RECEIPT.exists():
+            sys.exit("Setup is incomplete. Check Docker and retry bin/orcaos-start on the same engine.")
+        if STATE.exists():
+            sys.exit("Check Docker and the saved guest. "+RECOVER)
+        sys.exit("Check the clean checkout, Docker engine, disk space and Internet access. Then retry.")

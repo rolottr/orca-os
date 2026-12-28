@@ -1,0 +1,17 @@
+# Set up a private VM
+
+Follow [qualification](qualification.md) through the offline input build. For this Apple silicon example, prepare the [native helper](qualification.md#native-arm64) and use the same `SRC`, `LAB`, `ORCAOS_HOME` and `ORCAOS_IMAGES` in both terminals. Use a new VM ID and private output path. The wizard requires a terminal and only saves the profile on the host. Review the plan before creating the VM.
+
+```bash
+cd "$SRC"
+bin/orcaos install --arch arm64 --output "$LAB/intent.json"
+bin/orcaos plan --arch arm64 --profile "$LAB/intent.json"
+```
+
+After review, run `bin/orcaos-vm create manual --profile "$LAB/intent.json" --arch arm64` and `bin/orcaos-vm start manual`. In the second terminal run `bin/orcaos-vm attach manual` from the extracted source. Keep the profile outside the source directory. Use the [Linux runner](qualification.md#linux-replay-after-review) for the automated QEMU scenarios.
+
+Use the private serial console after boot. Wait for `ORCAOS READY`. Require a healthy doctor result and run the [Internet checks](../README.md#check-internet-access-inside-the-guest) inside the VM. Repeat after detaching the seed and restarting. The wizard always selects NAT. Rebuild the helper and create a fresh VM if you have an older offline profile. The synthetic VM console logs in to the dedicated administrator. Anyone with access to that console has guest root. Leave with Control-]. Check `sudo -k` then `sudo -n id -u` in a fresh managed terminal and expect 0.
+
+In the guest, use `orcaos profile export --output replay` to save the profile, inventory and locks in a new directory. Compare `orcaos plan --profile replay/profile.json` with the saved resolution. Package and vendor selections can differ across architectures. Close managed sessions before making changes from the private console. Run `sudo orcaos install` for interactive changes or `sudo orcaos apply --profile replay/profile.json` to replay the reviewed guest profile. Discard and rebuild legacy installations after independently verifying backups.
+
+Before package changes take a [stopped checkpoint](../UPDATING.md). Check `orcaos list` and `orcaos doctor --json` before and after commands such as `sudo orcaos add go` or `sudo orcaos remove go`. Removing tools retains caches and shared dependencies. Blood installs under the operator's own `.blood` directory and requires x86-64-v3 or ARM64 dot product and LSE support. Reconcile a different default manually. See [guest workflows](daily-use.md) for optional services.

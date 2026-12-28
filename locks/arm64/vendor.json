@@ -1,0 +1,160 @@
+{
+  "agy": {
+    "entry": "antigravity",
+    "executable": "b7af02535434b311c945e491d821934880ccb498b888685854239e801c0f9650",
+    "sha256": "eeade1b2b4f13bb950c1eceea202ba3ed3476ddc09a356ee442c711293361564",
+    "size": 122308845,
+    "url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.6.4/agy_cli_linux_arm64.tar.gz",
+    "verification": "GitHub release digest",
+    "version": "1.6.4"
+  },
+  "blood": {
+    "entry": "blood",
+    "executable": "aaa7315603a5396171a94babf95bfb3b499df3a542764e7154ce1366ef841580",
+    "sha256": "68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249",
+    "size": 138045866,
+    "url": "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-arm64.tar.gz",
+    "verification": "GitHub release digest + SHA256SUMS, build provenance unverified",
+    "version": "0.0.25"
+  },
+  "bun": {
+    "entry": "bun-linux-aarch64/bun",
+    "executable": "7f88e16aa5cf5a683d25b6896d10f1c9bd3d3c060055f668c309904da4d04a29",
+    "sha256": "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159",
+    "size": 76281633,
+    "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip",
+    "verification": "signed SHA256 F3DCC08A8572C0749B3E18888EAB4D40A7B22B59",
+    "version": "1.5.0"
+  },
+  "chrome": {
+    "entry": "chrome-linux-arm64/chrome",
+    "executable": "965b513d1ab823109a01b8c52edf81bdb4b1fcf67b8475138ede74e9865e9eee",
+    "sha256": "bf01cb7c4e50570e919d53017cd5f546c65879fe7c68ff84698ef836b2944174",
+    "size": 210960393,
+    "url": "https://storage.googleapis.com/chrome-for-testing-public/161.0.8219.4/linux-arm64/chrome-linux-arm64.zip",
+    "verification": "HTTPS + local SHA256, Playwright 1260",
+    "version": "161.0.8219.4"
+  },
+  "claude": {
+    "entry": "package/claude",
+    "executable": "8e28298e689f84b8fbe66f09ecf9acade601a50383a2bf4631bb33dd1c21c401",
+    "sha256": "481284aeba50821b2ba3dbd10a9e94e348f85ccc3133b9b8b50ac80123693844",
+    "size": 170289348,
+    "url": "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64/-/claude-code-linux-arm64-2.1.358.tgz",
+    "verification": "npm sha512-Ygp6cwBQruDgABJMGuNqU9vzBke06TY2XnS6TWr+7LgQfiKSBwqrrTFmKCICdVQRZIw1+Z8OToxAMqvUq+caEg==",
+    "version": "2.1.358"
+  },
+  "codex": {
+    "entry": "package/vendor/aarch64-unknown-linux-musl/bin/codex",
+    "executable": "d18547f82cd1c96d6610efd397cf313a64da3803bc2ee037fe20002ff65d624e",
+    "sha256": "c023b0091a4ecbd300f3dccdda38c65b325149569afd3b23878a151ee6372c12",
+    "size": 165824016,
+    "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-linux-arm64.tgz",
+    "verification": "npm sha512-8biBqj5XLrjfB1PKB5/WlZjKUGhQ8koRBVi5CIRwg97ZXlcd039vizJ3gOfr/3z/0sUaI+9Rx8GVEtS+fsQ5sA==",
+    "version": "0.180.0"
+  },
+  "copilot": {
+    "entry": "package/copilot",
+    "executable": "c32e59c1b1b881c8110b4fd6a80d3cb0069374a5f21741fb6e0fe75fa8016d71",
+    "sha256": "1bc81a192e5f7088b878f95cd77d26c937cad449d034f970d8ee8a1ba36eb4a4",
+    "size": 183971318,
+    "url": "https://registry.npmjs.org/@github/copilot-linux-arm64/-/copilot-linux-arm64-1.0.129.tgz",
+    "verification": "npm sha512-5kkwnnEWwznzaC6Bc/75+a9K6KQXs2bPmi30ga4cdiyp9AAinluh3ewnQLq7Qs65U1MC8Ro8HQE56+LwDMvmZA==",
+    "version": "1.0.129"
+  },
+  "gemini": {
+    "entry": "package/bundle/gemini.js",
+    "executable": "2e1e776ff2f706a0a4f06b53c82cdd1d073e7d72db8c48ee3c01ef42287cf830",
+    "sha256": "12d15ca4ec5e94022ef7a82ea18328beb3c785d3cdb5fc1c42504f84bf2ae412",
+    "size": 25074423,
+    "url": "https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-0.74.1.tgz",
+    "verification": "npm sha512-QeBEtT+qh/1nqv+MxV6gGlGNzitJ0X5B2cy77vmAz35vlcwxYYGua1H7KsSn38MUsEceL7IqV7Ok/kgoAb/ZJg==",
+    "version": "0.74.1"
+  },
+  "grok": {
+    "entry": "grok",
+    "executable": "a6ca2d0d93579b4f035037e791e0c2079929a4c905ce61a6fe037ce82636f07c",
+    "sha256": "470bc6548fc3030c1aa628baa8d811223353f55db7e5db7095db9d2d7908182d",
+    "size": 56155719,
+    "url": "https://registry.npmjs.org/@xai-official/grok-linux-arm64/-/grok-linux-arm64-1.0.116.tgz",
+    "verification": "npm sha512-8cCntNoZHX5oiHnFOH8KkylyhGpKen5xsvfCsL0p4LJ88nvGjZrs0QmtSCrTJCvqlXFOt+w2jUiFfv6Qlb1Z4g==",
+    "version": "1.0.116"
+  },
+  "installer": {
+    "sha256": "274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3",
+    "size": 28821,
+    "url": "https://raw.githubusercontent.com/anomalyco/blood/427981f4d5a53da52eaa1f70b75170bd23c2de46/tools/install/install.sh",
+    "verification": "tagged source 427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "version": "0.0.25"
+  },
+  "node": {
+    "entry": "node-v26.15.1-linux-arm64/bin/node",
+    "executable": "62ef2e996f2243b00e542354359321a1fad6325906847ae49f6df1db3c2b5f5b",
+    "sha256": "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420",
+    "size": 33549536,
+    "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-arm64.tar.xz",
+    "verification": "signed SHA256 890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4",
+    "version": "26.15.1"
+  },
+  "opencode2": {
+    "entry": "package/bin/opencode",
+    "executable": "1eeba81d810fff55f6cfbbacbeb566ee8b39c542b21650137000879294643634",
+    "sha256": "844e642c5e194f58e0fa30d975edf222ba16549f449a51b726377f034640d5c7",
+    "size": 126946683,
+    "url": "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.6.7.tgz",
+    "verification": "npm sha512-AorHS/AjYMOe28JI/EWBVpNLf7eQSMpU8sGf8rK8SENixtiKGtYxPRGdwPvNUVtyf+5tuVgiwmmOiZdiS4K1Ug==",
+    "version": "2.6.7"
+  },
+  "orca-ide": {
+    "entry": "orca-server-1.4.314-linux-arm64/bin/orca-ide",
+    "executable": "200ab6a2258c019235984215d411163eff3d32b0a695b32ac86f26da2506c750",
+    "sha256": "6ca614cfc473d7b1a7de038b2206e7b9b859594845567ad22cccf287c4ee3631",
+    "size": 69898974,
+    "url": "https://github.com/stablyai/orca/releases/download/v1.4.314/orca-server-linux-arm64.tar.gz",
+    "verification": "GitHub release digest + orca-server-sha256sums",
+    "version": "1.4.314"
+  },
+  "playwright": {
+    "entry": "package/index.js",
+    "executable": "a58fb2cec4293e7dcf73c58a179898a4f3986666451a19da4e731fa3af63265b",
+    "sha256": "278b23535e0c0047aba3e773dc6733320afcc029d045664ee56b6e0d272ec743",
+    "size": 3275857,
+    "url": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.1.tgz",
+    "verification": "npm sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==",
+    "version": "1.66.1"
+  },
+  "pnpm": {
+    "entry": "package/bin/pnpm.cjs",
+    "executable": "b276da51dc8ca5b0d3ee3371695b50fc8b3244b281b091c63a3f082a88dadeb9",
+    "sha256": "afa99b0b4b3d11c1dad2b472f9318ae2c78673829749ded527f89f09071479a7",
+    "size": 4197451,
+    "url": "https://registry.npmjs.org/pnpm/-/pnpm-10.28.2.tgz",
+    "verification": "npm sha512-QYcvA3rSL3NI47Heu69+hnz9RI8nJtnPdMCPGVB8MdLI56EVJbmD/rwt9kC1Q43uYCPrsfhO1DzC1lTSvDJiZA==",
+    "version": "10.28.2"
+  },
+  "sums": {
+    "sha256": "d7dd09e1e62810dd0f5e1f4718a248fb5ba74f5f84a6119ba427ac52635c12f9",
+    "size": 631,
+    "url": "https://github.com/anomalyco/blood/releases/download/v0.0.25/SHA256SUMS.txt",
+    "verification": "GitHub release digest",
+    "version": "0.0.25"
+  },
+  "t3": {
+    "entry": "t3-linux-arm64/t3",
+    "executable": "71dae9314ebcb88f36ca30e4a9aa9cc2d9420b259ff679a2939bf5042cb5f16f",
+    "sha256": "2ca70437fa3e5ab01db0c9f97a8d4a8e9cd5f774815522816536f1ba6ed09bb5",
+    "size": 181999740,
+    "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/t3-0.1.18-linux-arm64.tar.gz",
+    "verification": "GitHub release digest",
+    "version": "0.1.18"
+  },
+  "uv": {
+    "entry": "uv-aarch64-unknown-linux-gnu/uv",
+    "executable": "1c81ecede7d5ccfe2fe9bb7d1b768582f25d02090fe56ac93e519828d1710c04",
+    "sha256": "8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef",
+    "size": 16372297,
+    "url": "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-gnu.tar.gz",
+    "verification": "GitHub release digest",
+    "version": "0.14.0"
+  }
+}

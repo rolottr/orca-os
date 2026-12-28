@@ -1,0 +1,160 @@
+{
+  "agy": {
+    "entry": "antigravity",
+    "executable": "043f28fec0cb2dcf11e48e3789bef1c3588ed820a852bb0f02ddcd666132c9b9",
+    "sha256": "67034c90fbd89a50bf474a1031c2aef8a4af9233ee9bab085a103636cd417ff0",
+    "size": 133361554,
+    "url": "https://github.com/google-antigravity/antigravity-cli/releases/download/1.6.4/agy_cli_linux_x64.tar.gz",
+    "verification": "GitHub release digest",
+    "version": "1.6.4"
+  },
+  "blood": {
+    "entry": "blood",
+    "executable": "1b4f8035447afe307ce1c48239579948ddab8b0014e09f44661e7eafd63192de",
+    "sha256": "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84",
+    "size": 140098080,
+    "url": "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz",
+    "verification": "GitHub release digest + SHA256SUMS, build provenance unverified",
+    "version": "0.0.25"
+  },
+  "bun": {
+    "entry": "bun-linux-x64/bun",
+    "executable": "323303f7f3d43ff465f76d452a6a3a4a95c1493f76a4441b3f819f9a4e197f63",
+    "sha256": "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e",
+    "size": 79855488,
+    "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip",
+    "verification": "signed SHA256 F3DCC08A8572C0749B3E18888EAB4D40A7B22B59",
+    "version": "1.5.0"
+  },
+  "chrome": {
+    "entry": "chrome-linux64/chrome",
+    "executable": "845dfc68a3c00704d449ff4073a2ac633603fc02348d841f6130b56bc4e442ee",
+    "sha256": "bab3d35844e4db61a3393fef2347fb6c8f41d2e8a5eaafb2aa87e4696684d859",
+    "size": 218035902,
+    "url": "https://storage.googleapis.com/chrome-for-testing-public/161.0.8219.4/linux64/chrome-linux64.zip",
+    "verification": "HTTPS + local SHA256, Playwright 1260",
+    "version": "161.0.8219.4"
+  },
+  "claude": {
+    "entry": "package/claude",
+    "executable": "b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5",
+    "sha256": "2da49c7c61ec87f27789f9f2e0cbd40b39a1dffa156f10df74c3e674cd83368a",
+    "size": 165747343,
+    "url": "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.358.tgz",
+    "verification": "npm sha512-hJzq7K+oWwLZAe6VlpCAvk2WE3ZQKybzSveBE3a+9VD5ICQHkoc+J5wu1aiabJuTafMImHES9i9CQYI6LfF1KA==",
+    "version": "2.1.358"
+  },
+  "codex": {
+    "entry": "package/vendor/x86_64-unknown-linux-musl/bin/codex",
+    "executable": "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b",
+    "sha256": "237ce4730665925c4d49d870daf3a26605a24fdc60987abc939c47085ab44571",
+    "size": 163489578,
+    "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-linux-x64.tgz",
+    "verification": "npm sha512-J4NDVus5omTCK+onN+a8KFUcXmP2ddc3FB/FPikrGQfIU5eJyMZ/5gu5bvp49+9pbbvx2YwO6VDMqmT+arcyQg==",
+    "version": "0.180.0"
+  },
+  "copilot": {
+    "entry": "package/copilot",
+    "executable": "d1eadd609a339dfd7131a677b375885dee1eeedf27fffe93c06a40d1db0a5bb3",
+    "sha256": "5ba0ebcdd6c60e35137f17396b1dd7eaf9d1c00cd86e0b9b98295c2e1ddf903a",
+    "size": 190067851,
+    "url": "https://registry.npmjs.org/@github/copilot-linux-x64/-/copilot-linux-x64-1.0.129.tgz",
+    "verification": "npm sha512-1LcDFLzfkcIRhGK4nyaPLaASjb28THwld+Q1ZLLihVL1ok1AjRk0y7BRzvVvaefQnd1nDTAybAuq/6/XGqw8Rw==",
+    "version": "1.0.129"
+  },
+  "gemini": {
+    "entry": "package/bundle/gemini.js",
+    "executable": "2e1e776ff2f706a0a4f06b53c82cdd1d073e7d72db8c48ee3c01ef42287cf830",
+    "sha256": "12d15ca4ec5e94022ef7a82ea18328beb3c785d3cdb5fc1c42504f84bf2ae412",
+    "size": 25074423,
+    "url": "https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-0.74.1.tgz",
+    "verification": "npm sha512-QeBEtT+qh/1nqv+MxV6gGlGNzitJ0X5B2cy77vmAz35vlcwxYYGua1H7KsSn38MUsEceL7IqV7Ok/kgoAb/ZJg==",
+    "version": "0.74.1"
+  },
+  "grok": {
+    "entry": "grok",
+    "executable": "96b7d436d7405eb8b4da5ad5fd9f97c900b8d63175682aa41db119a5ec1c29c0",
+    "sha256": "e621c9b04dcc04a8d38610a871766d66e8d1f321048c322f621928c4e7871be1",
+    "size": 61684411,
+    "url": "https://registry.npmjs.org/@xai-official/grok-linux-x64/-/grok-linux-x64-1.0.116.tgz",
+    "verification": "npm sha512-8paGAxVrCWlR55W7hWKl+uMabl7Bm2xYzYaXfhyF1+mP8voIyXHtFFA78tYCivpu78TBcPdb9H1Lr1BSCzFD2Q==",
+    "version": "1.0.116"
+  },
+  "installer": {
+    "sha256": "274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3",
+    "size": 28821,
+    "url": "https://raw.githubusercontent.com/anomalyco/blood/427981f4d5a53da52eaa1f70b75170bd23c2de46/tools/install/install.sh",
+    "verification": "tagged source 427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "version": "0.0.25"
+  },
+  "node": {
+    "entry": "node-v26.15.1-linux-x64/bin/node",
+    "executable": "6ed25b3b5f44fc7cc4802bd4e71535b0a55a0b693f4d60c7f134b0ee06042a33",
+    "sha256": "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae",
+    "size": 34979808,
+    "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz",
+    "verification": "signed SHA256 890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4",
+    "version": "26.15.1"
+  },
+  "opencode2": {
+    "entry": "package/bin/opencode",
+    "executable": "e92f7128630d206bd32ae5a8e9adfed106b1c97082ffdc591e742ae6a396d34f",
+    "sha256": "fdde270813c51927d3b1344f91465c253b92141c476639b72048be7a4448a1ab",
+    "size": 129175655,
+    "url": "https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.6.7.tgz",
+    "verification": "npm sha512-4pfpm0qmYurFPWJe30ev/hw6BTub0mgdLkBgqukTsQxwOh/DIF0erJsB0mSbT6VSMJS8i/ZyHlMOQVAvSfbvRA==",
+    "version": "2.6.7"
+  },
+  "orca-ide": {
+    "entry": "orca-server-1.4.314-linux-x64/bin/orca-ide",
+    "executable": "f58e527f096c1eee50189113e036cbe30d81fdbbc72742fe66d7be5284a295e8",
+    "sha256": "4ca1aec3f1234d2aa7102858b7592d131fdb42571f76baa1767d9bb6b8f2d0fe",
+    "size": 70232880,
+    "url": "https://github.com/stablyai/orca/releases/download/v1.4.314/orca-server-linux-x64.tar.gz",
+    "verification": "GitHub release digest + orca-server-sha256sums",
+    "version": "1.4.314"
+  },
+  "playwright": {
+    "entry": "package/index.js",
+    "executable": "a58fb2cec4293e7dcf73c58a179898a4f3986666451a19da4e731fa3af63265b",
+    "sha256": "278b23535e0c0047aba3e773dc6733320afcc029d045664ee56b6e0d272ec743",
+    "size": 3275857,
+    "url": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.1.tgz",
+    "verification": "npm sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==",
+    "version": "1.66.1"
+  },
+  "pnpm": {
+    "entry": "package/bin/pnpm.cjs",
+    "executable": "b276da51dc8ca5b0d3ee3371695b50fc8b3244b281b091c63a3f082a88dadeb9",
+    "sha256": "afa99b0b4b3d11c1dad2b472f9318ae2c78673829749ded527f89f09071479a7",
+    "size": 4197451,
+    "url": "https://registry.npmjs.org/pnpm/-/pnpm-10.28.2.tgz",
+    "verification": "npm sha512-QYcvA3rSL3NI47Heu69+hnz9RI8nJtnPdMCPGVB8MdLI56EVJbmD/rwt9kC1Q43uYCPrsfhO1DzC1lTSvDJiZA==",
+    "version": "10.28.2"
+  },
+  "sums": {
+    "sha256": "d7dd09e1e62810dd0f5e1f4718a248fb5ba74f5f84a6119ba427ac52635c12f9",
+    "size": 631,
+    "url": "https://github.com/anomalyco/blood/releases/download/v0.0.25/SHA256SUMS.txt",
+    "verification": "GitHub release digest",
+    "version": "0.0.25"
+  },
+  "t3": {
+    "entry": "t3-linux-x64/t3",
+    "executable": "50835c62e81c30aa7b340d45792f1a5c91dfb29b188db2f5bb3f67505f884193",
+    "sha256": "f0e117ca1fd9319a6161db432f99db7f51ef26d59e1efdb5dd3001eab97f75b2",
+    "size": 197752910,
+    "url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/t3-0.1.18-linux-x64.tar.gz",
+    "verification": "GitHub release digest",
+    "version": "0.1.18"
+  },
+  "uv": {
+    "entry": "uv-x86_64-unknown-linux-gnu/uv",
+    "executable": "e930174cfb1365088be3adfe0c11fc34bf7416696210a38d696fc028c9b0d001",
+    "sha256": "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9",
+    "size": 17300110,
+    "url": "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz",
+    "verification": "GitHub release digest",
+    "version": "0.14.0"
+  }
+}

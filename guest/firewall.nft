@@ -1,0 +1,13 @@
+table inet orcaos {
+ chain input {
+  type filter hook input priority filter; policy drop;
+  iifname lo accept
+  ct state established,related accept
+  meta nfproto ipv4 udp sport 67 udp dport 68 accept
+  counter drop
+ }
+ chain forward {
+  type filter hook forward priority filter; policy drop;
+  counter drop
+ }
+}

@@ -1,0 +1,19 @@
+[Unit]
+Description=OrcaOS private server
+StartLimitIntervalSec=120
+StartLimitBurst=30
+
+[Service]
+EnvironmentFile=/etc/orcaos/environment
+EnvironmentFile=-/etc/orcaos/docker-env
+WorkingDirectory=%h
+UMask=0077
+ExecStart=/usr/bin/python3 -I /opt/orcaos/rescue/guest/server /opt/orcaos/current/bin/orca-ide serve --no-pairing --refuse-public --bind 127.0.0.1 --port 6768
+Restart=on-failure
+RestartSec=3
+StandardOutput=null
+StandardError=null
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

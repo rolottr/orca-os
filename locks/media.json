@@ -1,0 +1,10 @@
+{
+  "amd64": [
+    "https://releases.ubuntu.com/26.04/",
+    "cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927"
+  ],
+  "arm64": [
+    "https://cdimage.ubuntu.com/ubuntu/releases/resolute/release/",
+    "af78753c94b924c85c4964c670692a853f7c80299a4064e317edad95462e3168"
+  ]
+}

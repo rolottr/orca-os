@@ -1,0 +1,15 @@
+[Unit]
+Description=Independent T3 Code server
+
+[Service]
+EnvironmentFile=/etc/orcaos/environment
+UMask=0077
+WorkingDirectory=%h
+ExecStart=/opt/orcaos/current/bin/t3 --mode desktop --no-browser --host 127.0.0.1 --port 3773 --base-dir %h/.local/share/orcaos/t3 %h
+Restart=on-failure
+RestartSec=10
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,7 @@
+#!/usr/bin/python3 -I
+from pathlib import Path
+import os
+import sys
+node, = Path("/opt/orcaos/current/node").glob("*/bin/node")
+os.environ["ORCAOS_BROWSER"] = "/opt/orcaos/rescue/guest/browser.cjs"
+os.execv(node,[str(node),*sys.argv[1:]])

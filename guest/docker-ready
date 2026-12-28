@@ -1,0 +1,21 @@
+"""Report user service readiness only after the rootless API responds."""
+import json
+import os
+import subprocess as sp
+import time
+
+uid=os.getuid()
+if uid==0:
+    raise SystemExit("USER-DAEMON-ONLY")
+deadline=time.monotonic()+150
+while time.monotonic()<deadline:
+    try:
+        options=sp.check_output(["/usr/bin/docker","-H",f"unix:///run/user/{uid}/docker.sock","info",
+                                 "--format","{{json .SecurityOptions}}"],timeout=8,stderr=sp.DEVNULL)
+        if "name=rootless" in json.loads(options):
+            break
+        raise SystemExit("NON-ROOTLESS-DAEMON")
+    except (sp.SubprocessError,json.JSONDecodeError):
+        time.sleep(1)
+else:
+    raise SystemExit("ROOTLESS-API-TIMEOUT")

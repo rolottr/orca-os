@@ -1,0 +1,165 @@
+import json
+import os
+from pathlib import Path
+import platform
+import pwd
+import shutil
+import secrets
+import time
+import subprocess as sp
+from .common import ARCH, CACHE, ETC, OPT, ROOT, STATE, as_user, guard, read, require, run, sha
+from .guest import health, manager, check_sudo_rules
+from .profile import CORE, VENDOR, hardware, resolve
+from . import network
+
+
+def hwcheck(plan):
+    flags = hardware(plan)
+    efi = Path("/sys/firmware/efi")
+    secure = list((efi/"efivars").glob("SecureBoot-*"))
+    mem = int(Path("/proc/meminfo").read_text().split("MemTotal:")[1].split()[0])//1024
+    storage = json.loads(run("lsblk", "-bJ", "-o", "NAME,TYPE,SIZE,RO,RM,TRAN,MODEL"))["blockdevices"]
+    return dict(arch=ARCH, kernel=platform.release(), uefi=efi.exists(), flags=flags,
+                secure_boot=bool(secure[0].read_bytes()[-1]) if secure and os.getuid()==0 else "unchecked",
+                memory_mib=mem, free_mib=shutil.disk_usage("/").free >> 20,
+                storage=[{k:d[k] for k in ("type","size","ro","rm","tran","model")} for d in storage],
+                network_count=len(list(Path("/sys/class/net").glob("*")))-1,
+                unbound_nics=sum(not (p/"device/driver").exists() for p in Path("/sys/class/net").glob("*")
+                                 if p.name != "lo"),
+                render_nodes=len(list(Path("/dev/dri").glob("renderD*"))),
+                rfkill=len(list(Path("/sys/class/rfkill").glob("*"))),
+                input_devices=len(list(Path("/sys/class/input").glob("event*"))),
+                active_swap=len(Path("/proc/swaps").read_text().splitlines())>1)
+
+
+def managed_sudo(user):
+    def rpc(*args):
+        data = json.loads(as_user(user, "orca-ide", *args, "--json", timeout=60, stderr=sp.DEVNULL))
+        require(data["ok"], "RPC")
+        return data["result"]
+
+    worktrees = rpc("worktree","list")["worktrees"]
+    if not worktrees:
+        return "unchecked"
+    challenge = secrets.token_hex(8)
+    command = ("test -t 0 && test \"$(id -u)\" -ne 0 && "
+               "grep -Eq '^NoNewPrivs:[[:space:]]+0$' /proc/self/status && "
+               "sudo -k && test \"$(timeout 10 sudo -n id -u </dev/null)\" = 0 && "
+               "sudo -k && test \"$(timeout 10 sudo id -u </dev/null)\" = 0 && "
+               "printf 'proof-%s\\n' "+challenge+"; sleep 60")
+    handle = rpc("terminal","create","--worktree","path:"+worktrees[0]["path"],
+                 "--command",command)["terminal"]["handle"]
+    try:
+        until = time.monotonic()+45
+        while time.monotonic()<until:
+            data = rpc("terminal","read","--terminal",handle)["terminal"]
+            if "proof-"+challenge in " ".join(data["tail"]):
+                return "ok"
+            time.sleep(2)
+        return "unhealthy"
+    finally:
+        rpc("terminal","close","--terminal",handle)
+
+
+def doctor():
+    user = guard()
+    state = read(STATE/"state.json") if (STATE/"state.json").exists() else None
+    connectivity = network.checks(user)
+    if not state:
+        return {"healthy":False, "checks":connectivity, "repair":"resume initial apply", "pending":(STATE/"pending").exists()}
+    plan = state["plan"]
+    checks = connectivity.copy()
+    report = {"checks":checks, "arch":ARCH, "lock":plan["lock"], "generation":state["generation"]}
+
+    def probe(name, test):
+        try:
+            checks[name] = "ok" if test() else "unhealthy"
+        except (ValueError, KeyError, OSError, sp.SubprocessError):
+            checks[name] = "unavailable"
+
+    report["commit"]=read(ETC/"instance.json")["commit"]
+    report["image"]=(read(ROOT/"locks/media.json")[ARCH][1] if (ETC/"intent.json").exists()
+                     else read(ROOT/"locks/images.json")[ARCH])
+    probe("firewall", lambda: all("policy drop" in run("nft","list","chain","inet","orcaos",chain)
+                                  for chain in ("input","forward")))
+    probe("hardware", lambda: report.update(hardware=hwcheck(plan)) is None)
+    probe("system_units", lambda: not run("systemctl","--failed","--no-legend","--plain"))
+    probe("inherited_rules", lambda: check_sudo_rules() is None)
+
+    def listening():
+        addresses=[line.split()[3] for line in run("ss","-Hlnt").splitlines()]
+        expected={"127.0.0.1:6768"}
+        if read(ETC/"instance.json").get("public") and read(ETC/"instance.json")["console"]!="hvc0":
+            from .access import MANAGEMENT_ADDRESS
+            expected.add(MANAGEMENT_ADDRESS+":22")
+        report["tcp_count"]=len(addresses)
+        return expected.issubset(addresses) and all(addr.startswith(("127.","[::1]:"))
+                        or addr in expected for addr in addresses)
+
+    report["recovery_free_mib"]=shutil.disk_usage(OPT).free>>20
+    probe("recovery_space",lambda:report["recovery_free_mib"]>=4096)
+    if read(ETC/"instance.json").get("public"):
+        probe("management",lambda:run("/usr/sbin/sshd","-t","-f",ETC/"sshd")=="" and
+              run("systemctl","is-active","orcaos-ssh.socket")=="active" and
+              not run("systemctl","list-units","--no-legend","--state=active",
+                      "sshd-*.socket","ssh.socket","ssh.service"))
+    if (ETC/"enrolled").exists():
+        from .checkpoint import inspect
+        def storage():
+            vg,vols=inspect()
+            report["reserve_mib"]=int(float(vg["vg_free"]))>>20
+            if "rescue" in vols:
+                report["snapshot_percent"]=float(vols["rescue"]["data_percent"])
+                return report["snapshot_percent"]<80
+            return report["reserve_mib"]>=8192
+        probe("lvm",storage)
+    if "docker" in plan["groups"]:
+        def docker_usage():
+            data=Path(pwd.getpwnam(user).pw_dir)/".local/share/docker"
+            report["docker_mib"]=int(run("du","-sm","--",data).split()[0])
+            return True
+        probe("docker_storage",docker_usage)
+    probe("pending", lambda: not (STATE/"pending").exists())
+    probe("selection", lambda: read(ETC/"profile.json")==plan["profile"] and
+          plan==resolve(plan["profile"]) and
+          (OPT/"current").resolve()==OPT/state["generation"])
+    probe("apt", lambda: not run("dpkg","--audit") and run("apt-get","check") is not None)
+    probe("packages", lambda: all(run("dpkg-query","-W","-f=${Version}",pkg)==ver
+                                  for pkg,ver in plan["packages"].items()))
+    probe("rpc_loopback", lambda: health(user, diagnostic=True) is None)
+    probe("unit", lambda: manager(user,"is-active","orcaos-server.service")=="active")
+    probe("user_units", lambda: not manager(user,"--failed","--no-legend","--plain"))
+    probe("listeners",listening)
+    probe("sudo", lambda: as_user(user,"sudo","-k") == "" and as_user(user,"sudo","-n","id","-u")=="0")
+    try:
+        require(checks["unit"] == checks["rpc_loopback"] == checks["listeners"] == "ok", "SERVER")
+        checks["managed_sudo"] = managed_sudo(user)
+    except (ValueError, KeyError, OSError, sp.SubprocessError):
+        checks["managed_sudo"] = "unavailable"
+    for name,item in plan["vendor"].items():
+        probe("cache."+name, lambda: sha(CACHE/item["sha256"])==item["sha256"])
+        if "entry" in item:
+            if name == "blood":
+                path = Path(pwd.getpwnam(user).pw_dir)/".blood/default/blood"
+                probe("blood_store", lambda: path.resolve().parent.name=="v"+item["version"] and
+                      len(list((path.parent.parent/"toolchains").glob("v*")))==1)
+            else:
+                path = OPT/"current"/name/item["entry"]
+            probe("binary."+name, lambda: sha(path)==item["executable"])
+    tools = list(CORE)
+    if "developer" in plan["groups"]:
+        tools.extend(VENDOR["developer"])
+    for name in tools:
+        probe("version."+name, lambda: plan["vendor"][name]["version"] in
+              as_user(user,name,"--version",timeout=30))
+    from .modules import check
+    for name in plan["profile"]["modules"]:
+        probe("module."+name, lambda: check(user,name,plan["vendor"]))
+    report["healthy"] = all(v=="ok" for k,v in checks.items() if not (k=="managed_sudo" and v=="unchecked"))
+    if any(v != "ok" for v in connectivity.values()):
+        report["repair"]="Check guest DHCP, DNS, UTC time and verified HTTPS, then rerun doctor"
+    elif checks["unit"]!="ok" or checks["rpc_loopback"]!="ok":
+        report["repair"]="Check systemctl --user status orcaos-server.service and rerun doctor"
+    elif not report["healthy"]:
+        report["repair"]="Inspect pending transaction, verify offline cache and resume or restore a stopped checkpoint"
+    return report

@@ -1,0 +1,22 @@
+{
+  "amd64": {
+    "daemon": "a1c0b6a83d5647bffb94b02f9a2532f19f82f7df47e728ba5242fb134efd21a5",
+    "entry": "tailscale_1.106.6_amd64/tailscale",
+    "executable": "874b57e573419c8500963bdb58e8e32b4da6bceb5495b1bd1e2bc05ee33d5db5",
+    "sha256": "c5913f5e0ffe507759df6bdc318c6668b808dd798dd48ccdb085403c3b702eb7",
+    "size": 41797316,
+    "url": "https://pkgs.tailscale.com/stable/tailscale_1.106.6_amd64.tgz",
+    "verification": "Publisher .sha256 and .sig verified against distsign.pub signed by clientupdate/distsign/roots/crawshaw-root.pem at tailscale/tailscale v1.106.6",
+    "version": "1.106.6"
+  },
+  "arm64": {
+    "daemon": "f0e9465e0ecf2fdc7a2761de795f2038f71c713042f070fc2051dde86f562174",
+    "entry": "tailscale_1.106.6_arm64/tailscale",
+    "executable": "d260234fea46a964294aa893207d5b1ad8c38e04f5a025a70487ffc3ad53967b",
+    "sha256": "76acc25127c51ea02241030e996e986144d8b9e1097140bba84bd37853ed0c28",
+    "size": 38461748,
+    "url": "https://pkgs.tailscale.com/stable/tailscale_1.106.6_arm64.tgz",
+    "verification": "Publisher .sha256 and .sig verified against distsign.pub signed by clientupdate/distsign/roots/crawshaw-root.pem at tailscale/tailscale v1.106.6",
+    "version": "1.106.6"
+  }
+}

@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Verify a proposed pin in private scratch and print a reviewable diff. Never update live locks."""
+import argparse
+import difflib
+import json
+from pathlib import Path
+import sys
+import tempfile
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from vm.acquire import ROOT, fetch
+from orcaos.artifact import unpack
+from orcaos.common import read, sha, require
+
+parser = argparse.ArgumentParser()
+parser.add_argument("arch", choices=("arm64","amd64"))
+parser.add_argument("name")
+parser.add_argument("proposal", type=Path)
+args = parser.parse_args()
+path = ROOT/"locks"/args.arch/"vendor.json"
+lock = read(path)
+record = read(args.proposal)
+require(set(record) == set(lock[args.name]) and record["verification"], "INVALID-PIN")
+with tempfile.TemporaryDirectory() as work:
+    src = Path(work)/"archive"
+    fetch(src, record["url"], record["sha256"], record["size"])
+    if "entry" in record:
+        require(args.name != "grok", "Verify decompressed Brotli in target guest first")
+        dest = Path(work)/args.name
+        unpack(src, dest)
+        require(sha(dest/record["entry"]) == record["executable"], "EXECUTABLE-DIGEST")
+lock[args.name] = record
+print("".join(difflib.unified_diff(path.read_text().splitlines(True),
+      (json.dumps(lock, sort_keys=True, indent=2)+"\n").splitlines(True))))
+print("Review publisher evidence independently and exercise both guest architectures before adoption.")

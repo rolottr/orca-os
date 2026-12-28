@@ -1,0 +1,21 @@
+[Unit]
+Description=OrcaOS rootless Docker
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+EnvironmentFile=/etc/orcaos/environment
+Environment=DOCKERD_ROOTLESS_ROOTLESSKIT_NET=slirp4netns
+Environment=DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER=builtin
+Delegate=yes
+UMask=0077
+ExecStart=/usr/share/docker.io/contrib/dockerd-rootless.sh --host=unix://%t/docker.sock --log-driver=local --log-opt=max-size=10m --log-opt=max-file=3
+ExecStartPost=/usr/bin/python3 -I /opt/orcaos/rescue/guest/docker-ready
+TimeoutStartSec=180
+Restart=on-failure
+RestartSec=10
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=default.target

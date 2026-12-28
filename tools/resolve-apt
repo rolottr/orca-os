@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Run only inside a disposable Ubuntu 26.04 acquisition container after apt-get update."""
+import json
+from pathlib import Path
+import subprocess as sp
+import sys
+from urllib.parse import unquote, urlsplit
+
+arch, catalog, dest = sys.argv[1:]
+if arch not in ("arm64", "amd64") or not Path("/.dockerenv").exists():
+    sys.exit("Use an isolated acquisition container")
+opts = ["-o", "APT::Architecture="+arch, "-o", "Dir::State::status=/dev/null"]
+groups = json.loads(Path(catalog).read_text())
+packages = sorted(set(" ".join(groups.values()).split()))
+uris = sp.check_output(["apt-get", *opts, "--no-install-recommends", "--print-uris",
+                        "-y", "install", *packages], stdin=sp.DEVNULL, text=True)
+need = set()
+for row in uris.splitlines():
+    if row.startswith("'http"):
+        url = urlsplit(row.split("'")[1])
+        prefix, sep, name = unquote(url.path).partition("/pool/")
+        if prefix not in ("/ubuntu", "/ubuntu-ports") or not sep or ".." in name.split("/"):
+            sys.exit("Unexpected repository layout")
+        need.add("pool/"+name)
+if len(need) < len(packages):
+    sys.exit("Incomplete Ubuntu index")
+found = {}
+proc = sp.Popen(["apt-cache", *opts, "dumpavail"], stdin=sp.DEVNULL, stdout=sp.PIPE, text=True)
+fields = {}
+for line in proc.stdout:
+    if line.strip():
+        if not line.startswith(" "):
+            key, _, value = line.partition(": ")
+            fields[key] = value.strip()
+        continue
+    path = fields.get("Filename")
+    if path in need and fields.get("Architecture") in (arch,"all"):
+        found[fields["Package"]] = [fields[k] for k in ("Version", "Filename", "SHA256", "Size")]
+    fields.clear()
+if proc.wait() or len(found) != len(need):
+    sys.exit("Missing signed package records "+str(need-{v[1] for v in found.values()})[:256])
+Path(dest).write_text(json.dumps(found, sort_keys=True, indent=1)+"\n")

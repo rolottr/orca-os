@@ -1,0 +1,1 @@
+{"amd64":["OVMF/OVMF_CODE_4M.fd","OVMF/OVMF_VARS_4M.fd"],"arm64":["AAVMF/AAVMF_CODE.fd","AAVMF/AAVMF_VARS.fd"]}

@@ -1,0 +1,24 @@
+{
+  "browser": {
+    "product": "Chrome for Testing",
+    "revision": 1260,
+    "playwright": "1.66.1",
+    "sandbox": true
+  },
+  "chrome": {
+    "status": "unavailable",
+    "reason": "Separate Google APT release identity not qualified"
+  },
+  "t3": {
+    "port": 3773,
+    "unit": "orcaos-t3.service"
+  },
+  "tailscale": {
+    "unit": "orcaos-tailscaled.service",
+    "mode": "outbound"
+  },
+  "docker": {
+    "mode": "rootless",
+    "unit": "orcaos-docker.service"
+  }
+}

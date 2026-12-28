@@ -1,0 +1,359 @@
+# Build and run the amd64 preview
+
+OrcaOS offers four local builds from one reviewed revision. The **builder** is a
+portable source archive for choosing a profile and username. The **ISO** boots
+a virtual installer. The **QCOW2** opens directly at local setup. The **Docker
+image** runs the same disk under QEMU. The default profile is Developer
+with the local account `orca`. All guests require outbound Internet access.
+Use fresh state and a matching build for every new guest. Keep one trust
+domain per VM.
+After provisioning, the account and agents have passwordless guest sudo.
+
+Keep the [license and supplier notices](../NOTICE.md). No vendor bundles,
+passwords, enrolled machines or keys belong in these four files. The installer
+launcher prepares a private cache on the host. Direct QCOW2 and Docker guests
+download inputs on first boot. You can also supply a cache from this revision.
+Keep modified Ubuntu media and Docker images private pending redistribution
+review. There are no published downloads or physical installation instructions.
+
+## Build the portable archive
+
+Use a regular account with Bash, Git, Python 3.9+, Docker with Linux containers,
+tar, gzip, cmp, split, grep, cut and `shasum` (Perl Digest::SHA on Linux).
+Allow 30 GiB free in the private workspace plus Docker storage for images
+and volumes. The disk builder stages its raw image and filesystem in the
+output directory. Allow additional room for VM state. The Developer launches
+below use 4 vCPUs, 16 GiB RAM plus host overhead, SSE4.2 and a 64 GiB
+growable disk. Use a current RTC. The guest is x86-64 only. The Docker
+engine must run Linux natively on amd64 or ARM64.
+Software emulation is slower and can exceed service timeouts. KVM requires
+a Linux x86-64 host with working virtualization and permission on `/dev/kvm`.
+Native Linux launches below require QEMU with a `user` network backend,
+qemu-img and the Ubuntu OVMF layout with both `/usr/share/OVMF/OVMF_CODE_4M.fd` and
+`/usr/share/OVMF/OVMF_VARS_4M.fd`. Use the Docker image where these paths
+are unavailable.
+
+From a clean checkout of the reviewed public commit, use a private path without
+commas. Run the sections in order in one Bash shell.
+
+```bash
+set -euo pipefail
+umask 077
+lab=$(mktemp -d "$HOME/orcaos.XXXXXXXX")
+mkdir "$lab"/{src,out,inputs,context}
+rev=$(git rev-parse --verify HEAD)
+name="orcaos-${rev:0:12}-amd64"
+tools/export "$lab/out/$name.builder.tar.gz" > "$lab/builder.sha256"
+(cd "$lab/out" && shasum -a 256 -c "$lab/builder.sha256")
+tar -xzf "$lab/out/$name.builder.tar.gz" -C "$lab/src"
+cd "$lab/src"
+test "$(cat REVISION)" = "$rev"
+python3 -B -m unittest vm.test_distribution
+python3 -IB bin/orcaos plan --arch amd64 --profile profiles/developer.json
+```
+
+The version is the first 12 digits of the source commit. For an archive
+transfer, verify the expected full revision and digest independently before
+extracting. See the [complete source verification procedure](qualification.md).
+The dependency manifest comprises [Ubuntu media](../locks/media.json),
+[cloud images](../locks/images.json), [packages](../locks/amd64/apt.json),
+[vendor inputs](../locks/amd64/vendor.json) and the
+[tool recipe](../vm/runner.Dockerfile). Review the downloads before acquisition.
+The runner also uses e2fsprogs from its Ubuntu base. Retain the tool inventory.
+Check shared cache counts and byte totals against the full package and vendor
+lists, including optional packages. The [Tailscale pin](../locks/tailscale.json)
+is separate. The guest fetches Tailscale only when you select it.
+
+## Acquire dependencies and build offline
+
+Tool builds and acquisition use the Internet. Assembly runs without network
+access. All guests need outbound access at runtime. The first download
+fetches the Ubuntu cloud disk and live media. For a disk alone use
+`fetch cloud` instead of `fetch download` and skip the ISO step. Retry
+interrupted downloads with the same inputs directory. Use a Docker engine
+that preserves your numeric UID and private permissions on bind mounts.
+If the container cannot access a directory, check the engine’s file sharing
+and ownership mapping. Keep directories at mode 0700 and capabilities dropped.
+
+```bash
+platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
+case "$platform" in linux/arm64|linux/amd64) ;; *) exit 1 ;; esac
+docker build --platform "$platform" --iidfile "$lab/tool.id" - < vm/runner.Dockerfile
+tool=$(cat "$lab/tool.id")
+box=(docker run --rm --platform "$platform" --pull=never --cap-drop ALL --security-opt no-new-privileges
+     --user "$(id -u):$(id -g)" -v "$lab/src:/src:ro")
+fetch() {
+  "${box[@]}" -v "$lab/inputs:/inputs" "$tool" python3 -m vm.distribute "$@"
+}
+offline() {
+  "${box[@]}" --network none -v "$lab/inputs:/inputs:ro" -v "$lab/out:/out" "$tool" "$@"
+}
+fetch download
+offline cat /usr/share/orcaos-tools.tsv > "$lab/packages.tsv"
+offline python3 -m vm.distribute iso
+offline python3 -m vm.distribute disk
+offline qemu-img check -f qcow2 "/out/$name.qcow2"
+```
+
+For an ISO-only build, splitting and reassembly still require `SHA256SUMS`
+even when you skip Docker runtime packaging. In a fresh workspace replace
+the `iso` line above with these commands and skip the disk steps.
+
+```bash
+offline python3 -m vm.distribute iso > "$lab/out/SHA256SUMS"
+(cd "$lab/out" && shasum -a 256 -c SHA256SUMS)
+```
+
+For personalization, pass the same `--user tester --profile profiles/minimal.json`
+to both `iso` and `disk` in a fresh output directory. Review the selected plan
+first. Keep customized builds separate from the generic artifacts.
+
+### Choose the guest size
+
+The standalone launchers cannot read the profile from a disk or ISO.
+They default to Developer. For a custom Minimal build, append `--size minimal`
+to every `vm.installer` or `vm/launch.py` command, including restarts
+without media. For Docker, put the same option after the image name.
+This changes only the VM resources. The build determines the installed tools.
+
+| Build | Guest | Launcher arguments | Docker limits before the image name |
+| --- | --- | --- | --- |
+| Developer | 4 vCPUs, 16 GiB | `--size developer` (default) | `--cpus 4 --memory 18g` |
+| Minimal | 2 vCPUs, 8 GiB | `--size minimal` | `--cpus 2 --memory 10g` |
+| Minimal with desktop or Docker | 2 vCPUs, 12 GiB | `--size minimal --memory 12288` | `--cpus 2 --memory 14g` |
+
+The launcher’s `--memory` can raise guest RAM up to 32768 MiB. It cannot
+lower the allocation set by `--size`. Allow 2 GiB beyond guest RAM for
+QEMU in the container and at least 1 GiB more in the Docker engine.
+The engine needs the full container allowance available at launch.
+
+## Optional private cache
+
+Skip this section for normal setup. For repeated installs you can prepare
+one cache for either profile. Like the installer’s cache, it contains all
+files listed in `apt.json` and `vendor.json`, including optional clients and
+Developer tools. The profile controls which tools are installed. Keep the cache with
+this revision and rebuild it when either lock changes. Never publish it.
+
+```bash
+fetch acquire
+offline python3 -m vm.distribute cache > "$lab/cache.sha256"
+(cd "$lab/out" && shasum -a 256 -c "$lab/cache.sha256")
+```
+
+Append `--cache "$lab/out/$name.cache.iso"` to the initial optical, USB or
+direct QEMU launch to attach this copy read-only. See below for Docker.
+
+## Boot the installer as optical media or virtual USB
+
+From the matching extracted source on Linux with QEMU, OVMF, curl and
+xorriso, start a new guest with **one** of the commands below. Check the
+ISO digest against your build output first. The launcher creates a blank
+64 GiB virtual target and prepares the private cache from the lock files.
+Allow about 5 GiB extra in the state directory for downloads and the cache
+image. Retry a failed download with the same command. Downloads are
+removed once the verified image and receipt are saved. Reuse requires
+`cache.iso` to match `cache.json` and both source locks. If they disagree,
+restore the matching pair or supply a verified `--cache` explicitly. Keep
+both images read-only and never attach a host disk.
+
+For optical media run
+
+```bash
+python3 -m vm.installer --state "$lab/installation" --media "$lab/out/$name.iso"
+```
+
+For a virtual USB drive, make a verified image file and run
+
+```bash
+sum=$(shasum -a 256 "$lab/out/$name.iso" | cut -d' ' -f1)
+offline stick/flash.sh "/out/$name.iso" --scratch /out --sha256 "$sum" --image-file usb.img
+cmp "$lab/out/$name.iso" "$lab/out/usb.img"
+python3 -m vm.installer --state "$lab/installation" --media "$lab/out/usb.img" --usb
+```
+
+The default menu entry runs diagnostics. Select **Install on blank virtual disk**
+only after checking the empty target, then type the guest's fresh confirmation.
+Return cancels. The installer checks the cache against its own manifest.
+The live installer suppresses the virtio network driver so Subiquity uses
+local media. The installed OS enables DHCP from its first boot.
+
+After a successful install and shutdown, enroll without either image.
+Keep the whole state directory. Use this same command on subsequent boots.
+Append `--kvm` to each launch for hardware acceleration.
+
+```bash
+python3 -m vm.installer --state "$lab/installation"
+```
+
+The installed system enables serial login only after enrollment succeeds.
+If it fails, save the console error privately. Do not expect a login
+prompt. Start again with a fresh blank guest if recovery is needed.
+The [qualification guide](qualification.md) tracks remaining installer checks.
+
+## Start the clean disk directly
+
+On Linux with Python, QEMU, qemu-img and OVMF, from the extracted source use
+
+```bash
+python3 vm/launch.py --base "$lab/out/$name.qcow2" --state "$lab/my-vm"
+```
+
+Keep the original base file unchanged at the same path. The launcher creates
+an overlay, firmware variables and VM UUID in the private directory. Use a new
+directory for each new guest. Append `--kvm` for hardware acceleration.
+The cloud disk uses a single ext4 root. LVM snapshot commands apply only to
+the separate installer layout.
+
+## Package and start Docker
+
+The [one-command starter](../README.md#build-and-start-a-vm) always uses
+Developer. It checks for at least 4 CPUs, 19 GiB total RAM and 18 GiB
+available on the Linux engine before each launch. If the engine is busy,
+the starter stops. Retry on the same engine later. On a different machine,
+use a clean checkout to start a separate guest. Keep the original receipt and volume
+together on their original engine. Resume older images that reject
+`--size` with the checkout that built them.
+
+For manual packaging, start with a fresh context containing only the
+launcher and clean base.
+The QEMU process must run on the Docker engine’s native Linux platform.
+Use `linux/arm64` on Apple silicon and `linux/amd64` on x86-64. In both
+cases QEMU runs the same x86-64 guest. For custom builds, match the
+[guest size and container limits](#choose-the-guest-size). The container runs as UID
+1000. The guest handles downloads on first boot.
+
+```bash
+cp vm/launch.py "$lab/context/"
+cp "$lab/out/$name.qcow2" "$lab/context/base.qcow2"
+tag="orcaos:${rev:0:12}-amd64"
+archive="$name.docker.tar.gz"
+if [[ $platform == linux/arm64 ]]; then
+  tag="$tag-runner-arm64"
+  archive="$name.runner-arm64.docker.tar.gz"
+fi
+cat vm/runner.Dockerfile vm/runtime.Dockerfile | \
+  docker build --provenance=false --platform "$platform" -t "$tag" -f - "$lab/context"
+docker save "$tag" | gzip -n > "$lab/out/$archive"
+artifacts=("$name.builder.tar.gz" "$name.qcow2" "$archive")
+if [[ -f $lab/out/$name.iso ]]; then artifacts+=("$name.iso"); fi
+(cd "$lab/out" && shasum -a 256 "${artifacts[@]}" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+docker load -i "$lab/out/$archive"
+```
+
+Build the portable `$name.docker.tar.gz` for amd64 users on a native
+`linux/amd64` engine. The separate `$name.runner-arm64.docker.tar.gz`
+requires a native ARM64 engine. To switch platforms, use the same verified
+clean QCOW2 and matching launcher to build the runtime on the destination
+engine. Never run the x86-64 container under emulation on an ARM host.
+Keep both archives private pending redistribution review.
+
+Run this block once per new guest. Keep the printed receipt path. Repeating
+the block creates a different guest, even under the same account and revision.
+
+```bash
+guest=$(mktemp -d "$lab/guest.XXXXXXXX")
+volume="orcaos-$(id -u)-${rev:0:12}-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+docker volume create "$volume" > "$guest/volume"
+printf 'Keep this receipt for restarts %s\n' "$guest/volume"
+printf '%s\n' "$tag" > "$guest/tag"
+```
+
+Keep Docker logging disabled for interactive sessions so sign-in links and
+mobile QR codes stay out of Docker logs. Use a private, unrecorded console.
+QEMU uses user-mode NAT through Docker’s bridge. Do not publish ports or
+use host networking. Keep stdin attached across `sudo reboot`. After
+`sudo poweroff` restart from this block with `guest` set to the directory
+containing the saved receipt. Verify the volume exists so a missing disk
+cannot silently be replaced.
+
+```bash
+set -euo pipefail
+platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
+tag=$(cat "$guest/tag")
+safe=(--platform "$platform" --pull=never --read-only --cap-drop ALL
+      --security-opt no-new-privileges --pids-limit 128)
+volume=$(cat "$guest/volume")
+docker volume inspect "$volume" > /dev/null
+run=(docker run --rm -it --log-driver=none --network=bridge "${safe[@]}"
+     --memory 18g --cpus 4 -v "$volume:/state")
+"${run[@]}" "$tag"
+```
+
+For plain Minimal, use `--memory 10g --cpus 2` in the array above and
+run `"${run[@]}" "$tag" --size minimal`. Keep the size arguments after
+`"$tag"` when adding a cache or KVM.
+
+**Optional cache for Docker.** If you built a private cache, replace just
+the final command above for the first boot with this block. It streams the
+verified file to a separate private volume with networking disabled for the
+copy, preserving mode 0600 on the host. The runtime mounts it read-only.
+
+```bash
+docker volume create "$volume-cache"
+expected=$(shasum -a 256 "$lab/out/$name.cache.iso" | cut -d' ' -f1)
+docker run --rm -i --network=none "${safe[@]}" -v "$volume-cache:/state" --entrypoint /bin/sh "$tag" \
+  -ec 'umask 077; set -C; cat > /state/cache.iso; chmod 0400 /state/cache.iso
+       printf "%s  /state/cache.iso\n" "$1" | sha256sum -c -' sh "$expected" \
+  < "$lab/out/$name.cache.iso"
+"${run[@]}" -v "$volume-cache:/inputs:ro" "$tag" --cache /inputs/cache.iso
+```
+
+Only on native Linux x86-64 with KVM, add `--device=/dev/kvm --group-add "$(stat -c %g /dev/kvm)"`
+before the image and `--kvm` after it. Never grant privileged mode. Named
+volumes persist across container removal. Anyone controlling the Docker
+daemon can access them. Keep one trusted operator per daemon.
+
+Both the installer and the private cache may exceed a 2 GiB file limit.
+For transport through a size-limited store, split the installer locally,
+then reassemble in an empty directory and compare the original digest
+before booting. Never upload the private cache.
+
+```bash
+mkdir "$lab/parts"
+split -b 1073741824 "$lab/out/$name.iso" "$lab/parts/$name.iso.part-"
+cat "$lab/parts/$name.iso.part-"* > "$lab/parts/$name.iso"
+(cd "$lab/parts" && grep -F "  $name.iso" "$lab/out/SHA256SUMS" | shasum -a 256 -c -)
+```
+
+## First boot and reuse
+
+Choose a fresh local password at the serial prompt. The VM creates its own
+machine ID, instance UUID and SSH host key. SSH stays disabled.
+On QCOW2 and Docker, an interruption just after `useradd` succeeds but
+before the enrollment marker is written leaves an account that setup
+cannot identify as its own. A retry refuses the existing user. Start a
+fresh guest with a new state directory or volume in that case.
+
+Without a supplied cache, a direct QCOW2 or Docker guest checks DHCP, DNS,
+trusted HTTPS and time before downloading inputs. Developer fetches all
+pinned packages and vendor files (about 2.2 GiB). Minimal skips Bun, pnpm
+and uv. Both profiles fetch shared inputs, including the private Node.js runtime
+for optional modules. The guest verifies each file’s digest before installation.
+
+If a download stops, fix the connection or clock and reboot
+the same guest to reuse verified inputs. An invalid supplied cache fails
+setup. Replace it with a verified copy. Never substitute newer releases
+if a pinned file is unavailable.
+
+Wait for `ORCAOS READY` and log in. Check the online CPU count with
+`getconf _NPROCESSORS_ONLN` and usable RAM with `grep ^MemTotal: /proc/meminfo`.
+Expect the count in the [size table](#choose-the-guest-size) and slightly
+less RAM than the allocation because Linux reserves some memory.
+Run `orcaos doctor --json` and `orca-ide status --json`.
+A failed apply is incomplete. Check the console.
+`ORCAOS INTERNET UNAVAILABLE` means setup could not confirm connectivity.
+Use the [guest Internet checks](../README.md#check-internet-access-inside-the-guest)
+before using the VM and after restart. A configured guest must also pass
+doctor. Check the host connection, Docker bridge or QEMU user network if
+DHCP, DNS, UTC time or verified HTTPS fails. Sign in only inside an authorized
+guest with your own provider account. For Orca account sign-in or mobile
+pairing, run `orcaos connect` as your regular guest user in a private
+console. Keep links and QR codes private. See [security](security.md).
+On an enrolled QCOW2 or Docker guest, also check
+`sudo journalctl -b -u orcaos-firstboot.service`. Try the [first project](../README.md#first-boot-and-reuse).
+Use `sudo reboot` to test persistence and `sudo poweroff` to exit. Restart
+with the same state and base. Once setup succeeds you can omit the cache.
+Log in at the prompt and check doctor again.
+Never distribute initialized disks, EFI state, overlays, volumes, console
+logs or the private cache.

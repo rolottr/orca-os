@@ -1,0 +1,9 @@
+{
+  "url": "https://registry.npmjs.org/pnpm/-/pnpm-10.29.3.tgz",
+  "version": "10.29.3",
+  "entry": "package/bin/pnpm.cjs",
+  "size": 4203247,
+  "sha256": "a74f4dbd3f5a7ca874d004135271f0b697b683bf1fd2fc2133961161cd25b29c",
+  "executable": "b276da51dc8ca5b0d3ee3371695b50fc8b3244b281b091c63a3f082a88dadeb9",
+  "verification": "npm sha512-SY4ftMylqgbB3PJhHm+vxQly/+cYmZjECekN50VmREKY/+Q+bNKs3Hdboap8xeCSqLcFTIEbqMV3D4RpPTPS3A=="
+}

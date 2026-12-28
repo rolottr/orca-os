@@ -1,0 +1,60 @@
+"""Leave the service PID and exit status with Orca. Classify stderr separately."""
+import os
+import signal
+import sys
+import syslog
+
+
+MARKERS = {
+    b"orcad: failed to start:": "startup-failed",
+    b"already owns the data root": "profile-busy",
+    b"EADDRINUSE": "address-in-use",
+    b"EACCES": "permission-denied",
+    b"ENOENT": "missing-file",
+    b"ENOSPC": "no-space",
+    b"ENOMEM": "out-of-memory",
+    b"timed out": "timeout",
+    b"ETIMEDOUT": "timeout",
+}
+
+
+def diagnose(stream):
+    seen = set()
+    remaining = 65536
+    while remaining:
+        line = stream.readline(min(remaining, 4096))
+        if not line:
+            return
+        remaining -= len(line)
+        for marker, category in MARKERS.items():
+            if marker in line and category not in seen:
+                syslog.syslog(syslog.LOG_ERR, "ORCAOS SERVER "+category)
+                seen.add(category)
+    # Keep draining the pipe without retaining or forwarding output.
+    while stream.read(65536):
+        pass
+
+
+def main():
+    reader, writer = os.pipe()
+    child = os.fork()
+    if child == 0:
+        os.close(writer)
+        # Drain shutdown messages until EOF even on a group-wide stop.
+        # Let the service manager reap the reader independently of Orca.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        if os.fork():
+            os._exit(0)
+        with os.fdopen(reader, "rb") as stream:
+            return diagnose(stream)
+    os.close(reader)
+    if os.waitpid(child, 0)[1] != 0:
+        raise SystemExit(1)
+    os.dup2(writer, 2)
+    os.close(writer)
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    os.execv(sys.argv[1], sys.argv[1:])
+
+
+if __name__ == "__main__":
+    main()
