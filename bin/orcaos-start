@@ -24,6 +24,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT))
 from orcaos.common import atomic, read, require, sha
 from vm.launch import GUEST_SIZES, QEMU_OVERHEAD_GIB
+from vm.keys import create_identity, identity, read_public
+from vm.tunnel import pin_host, ssh
 
 CPUS, GUEST_GIB = GUEST_SIZES["developer"]
 CONTAINER_GIB = GUEST_GIB + QEMU_OVERHEAD_GIB
@@ -86,12 +88,38 @@ def build(docker, platform, name, lab):
     require(not disk.is_symlink() and disk.is_file() and checksum == sha(disk)+"  "+disk.name,
             "Guest disk checksum failed.")
     disk.rename(context/"base.qcow2")
-    shutil.copyfile(src/"vm/launch.py", context/"launch.py")
+    for script in ("launch.py", "keys.py"):
+        shutil.copyfile(src/"vm"/script, context/script)
     sp.run([*builder, "--provenance=false", "-t", name, "-f", "-", context],
            input=recipe+(src/"vm/runtime.Dockerfile").read_bytes(), check=True)
     image = output(*docker, "image", "inspect", "--format", "{{.Id}}", name)
     require(re.fullmatch("sha256:[0-9a-f]{64}", image), "Invalid runtime image ID.")
     return image
+
+
+def shell(docker, name):
+    cfg = dict(instance=name, backend="docker")
+    proxy = [*docker, "exec", "-i", name, "nc", "127.0.0.1", "2222"]
+    opts = ssh(STATE, cfg, proxy_command=proxy)
+    print("Opening the private guest shell. Use orcaos connect for optional sign-in or mobile pairing. "
+          "Use sudo poweroff to shut down.", flush=True)
+    return sp.call([*opts, "orca@127.0.0.1"])
+
+
+def session(docker, name, command):
+    # The serial stream belongs to this container. Never learn a host key from a network probe.
+    proc = sp.Popen(command, stdin=sp.DEVNULL, stdout=sp.PIPE)
+    opened = False
+    for line in proc.stdout:
+        if line.startswith(b"ORCAOS SSH orca "):
+            pin_host(STATE, name, line.removeprefix(b"ORCAOS SSH orca ").decode().strip())
+            opened = True
+            shell(docker, name)
+            print("Waiting for shutdown or reboot. To reconnect, run bin/orcaos-start in another terminal.",
+                  flush=True)
+        elif line.startswith((b"ORCAOS ", b"OrcaOS ")):
+            print(line.decode(errors="replace").strip(), flush=True)
+    require(proc.wait() == 0 and opened, "The VM stopped before completing the session.")
 
 
 def start(docker, fresh, lock):
@@ -104,7 +132,9 @@ def start(docker, fresh, lock):
         name = "orcaos-"+machine
         with tempfile.TemporaryDirectory(dir=STATE) as folder:
             image = build(docker, platform, name, Path(folder))
-        atomic(PENDING, dict(machine=machine, image=image, platform=platform, create_volume=True), 0o600)
+        public = create_identity(STATE)
+        atomic(PENDING, dict(machine=machine, image=image, platform=platform, public=public,
+                             create_volume=True), 0o600)
 
     pending = os.path.lexists(PENDING)
     require(not pending or not os.path.lexists(RECEIPT), "Conflicting guest receipts. "+RECOVER)
@@ -119,34 +149,45 @@ def start(docker, fresh, lock):
     machine = str(uuid.UUID(saved["machine"]))
     name = "orcaos-"+machine
     image = saved["image"]
-    require(saved == dict(machine=machine, image=image, platform=platform)
+    require("public" in saved, "Older VM. Use its original checkout, image and volume.")
+    public = read_public(STATE/"identity.pub")
+    identity(STATE)
+    require(saved == dict(machine=machine, image=image, platform=platform, public=public)
             and re.fullmatch("sha256:[0-9a-f]{64}", image), RECOVER)
     actual = output(*docker, "image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", name)
     require(actual == image+" "+platform, "Image or platform mismatch. "+RECOVER)
-    check_resources(docker, platform, image)
     if create_volume:
+        check_resources(docker, platform, image)
         output(*docker, "volume", "create", "--label", OWNER, "--label", "org.orcaos.image="+image, name)
     volume, = json.loads(output(*docker, "volume", "inspect", name))
     require(volume["Name"] == name and volume["Driver"] == "local" and not volume["Options"]
             and volume["Labels"] == {"org.orcaos.developer.uid": str(os.getuid()), "org.orcaos.image": image},
             "Volume mismatch. "+RECOVER)
+    if not pending and output(*docker, "ps", "-q", "--filter", "name=^/"+name+"$"):
+        container, = json.loads(output(*docker, "container", "inspect", name))
+        require(container["Image"] == image and any(m.get("Name") == name and m["Destination"] == "/state"
+                for m in container["Mounts"]), RECOVER)
+        sys.exit(shell(docker, name))
+    require(lock is not None, "Another launch is in progress.")
+    if not create_volume:
+        check_resources(docker, platform, image)
     if create_volume:
         # Once initialization may have started, a missing volume must never be recreated.
         atomic(PENDING, saved, 0o600)
     with tempfile.TemporaryDirectory(dir=STATE) as config:
         run = [*docker, "--config", config, "run", "--rm", "--log-driver=none", "--platform", platform,
                "--pull=never", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-               "--pids-limit=128", "-v", name+":/state"]
+               "--pids-limit=128", "-v", name+":/state", "-e", "ORCAOS_PUBLIC_KEY="+public]
         if pending:
             proof = output(*run, "--network=none", "--memory=256m", "--cpus=1",
                            "-e", f"ORCAOS_GUEST=prepare:{machine}", image)
             require(proof == "ORCAOS INITIALIZED "+machine, "Guest initialization was not confirmed.")
             PENDING.replace(RECEIPT)
             os.fsync(lock)
-        print(f"Opening {name} with {CPUS} vCPUs and {GUEST_GIB} GiB RAM. "
-              "Keep this terminal private. Use sudo poweroff to exit.", flush=True)
-        sp.run([*run, "-it", "--network=bridge", f"--memory={CONTAINER_GIB}g", f"--cpus={CPUS}",
-                "-e", f"ORCAOS_GUEST=resume:{machine}", image, "--size", "developer"], check=True)
+        print(f"Starting Developer with {CPUS} vCPUs and {GUEST_GIB} GiB RAM. "
+              "The private shell opens automatically after setup.", flush=True)
+        session(docker, name, [*run, "--name", name, "--network=bridge", f"--memory={CONTAINER_GIB}g",
+                               f"--cpus={CPUS}", "-e", f"ORCAOS_GUEST=resume:{machine}", image])
 
 
 def main():
@@ -156,6 +197,7 @@ def main():
     require(ROOT not in STATE.parents and not any((p/".git").exists() for p in STATE.parents)
             and not any(c in str(STATE) for c in ",:"),
             "Use a home directory outside the checkout with no commas or colons.")
+    require(shutil.which("ssh") and shutil.which("ssh-keygen"), "Install the OpenSSH client first.")
     os.umask(0o077)
     endpoint = os.environ.get("DOCKER_HOST")
     if not endpoint or os.environ.get("DOCKER_CONTEXT"):
@@ -172,7 +214,12 @@ def main():
             f"Use a private directory owned by you at {STATE}.")
     lock = os.open(STATE, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if not RECEIPT.exists():
+                raise
+            return start(docker, False, None)
         start(docker, fresh, lock)
     finally:
         if fresh and not any(STATE.iterdir()):

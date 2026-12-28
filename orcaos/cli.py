@@ -27,11 +27,10 @@ def private_operator(action):
     if not (os.getuid() == os.geteuid() == user.pw_uid >= 1000) or "SUDO_USER" in os.environ:
         sys.exit(f"Log in as the guest operator and run orcaos {action} without sudo.")
     tty = os.ttyname(0) if os.isatty(0) else None
-    private_ssh = info.get("public") and tty == os.getenv("SSH_TTY")
-    if (not tty or (tty != "/dev/"+info["console"] and not private_ssh) or
+    if (not tty or not info.get("public") or tty != os.getenv("SSH_TTY") or
             not all(os.isatty(fd) and os.ttyname(fd) == tty for fd in (1, 2)) or
             os.tcgetpgrp(0) != os.getpgrp() or "ORCA_TERMINAL_HANDLE" in os.environ):
-        sys.exit("Use a private, unrecorded guest console without redirection.")
+        sys.exit("Use a private, unrecorded SSH terminal without redirection.")
     return info, user
 
 
@@ -139,7 +138,7 @@ def main():
         return desktop(sys.argv[2:])
     if sys.argv[1:2] == ["connect"]:
         parser = argparse.ArgumentParser(prog="orcaos connect",
-            description="Sign in or pair Orca Mobile from a private guest console without sudo.")
+            description="Sign in or pair Orca Mobile from a private SSH terminal without sudo.")
         parser.parse_args(sys.argv[2:])
         try:
             return connect()

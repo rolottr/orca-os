@@ -2,11 +2,13 @@ import os
 from pathlib import Path
 import re
 import select
+import shlex
 import socket
 import subprocess as sp
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from orcaos.common import ROOT, require, read, run
+from orcaos.common import ROOT, atomic, require, read, run
+from vm.keys import identity, public_key
 
 
 def proxy(path):
@@ -73,26 +75,39 @@ def viewer(opts, dest, port):
             proc.wait(15)
 
 
-def tunnel(vm, cfg, args):
-    require((vm/"identity").is_file() and not (vm/"identity").is_symlink(), "MANAGEMENT-DISABLED")
-    require(re.fullmatch(r"SHA256:[a-zA-Z0-9+/]{43}", args.fingerprint or ""), "VERIFY-HOST-KEY")
-    transport = []
-    port = cfg.get("ssh")
+def pin_host(vm, alias, key):
+    known = vm/"known"
+    entry = alias+" "+public_key(key)+"\n"
+    if os.path.lexists(known):
+        require(not known.is_symlink() and known.is_file() and known.read_text() == entry,
+                "Guest SSH host key changed. Verify the original VM and its backup.")
+    else:
+        atomic(known, entry, 0o600)
+
+
+def ssh(vm, cfg, *, proxy_command=None, key=None):
     if cfg["backend"] == "vz":
-        import shlex
-        transport = ["-o", "ProxyCommand="+shlex.join([sys.executable, "-I", str(Path(__file__).resolve()),
-                                                        str(vm/"ssh.sock")])]
-        port = 22
-    opts = ["ssh", "-F", "/dev/null", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
+        proxy_command = [sys.executable, "-I", str(Path(__file__).resolve()), str(vm/"ssh.sock")]
+    transport = []
+    if proxy_command:
+        transport = ["-o", "ProxyCommand="+shlex.join(proxy_command).replace("%", "%%")]
+    require((vm/"known").is_file() and not (vm/"known").is_symlink(), "Wait for the guest SSH host key")
+    known = str(vm/"known").replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    return ["ssh", "-F", "/dev/null", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
+            "-o", "PreferredAuthentications=publickey", "-o", "ConnectTimeout=60",
             "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "BatchMode=yes",
-            "-o", "GlobalKnownHostsFile=/dev/null", "-o", "UserKnownHostsFile="+str(vm/"known"),
+            "-o", "GlobalKnownHostsFile=/dev/null", "-o", f'UserKnownHostsFile="{known}"',
             "-o", "HostKeyAlias="+cfg["instance"], "-o", "HostKeyAlgorithms=ssh-ed25519",
             "-o", "StrictHostKeyChecking=yes", "-o", "ExitOnForwardFailure=yes",
-            "-i", str(vm/"identity"), "-p", str(port), *transport]
-    key = args.host_key
-    require(re.fullmatch("ssh-ed25519 [A-Za-z0-9+/]{68}", key or ""), "CONSOLE-HOST-KEY")
+            "-i", str(key or identity(vm)), "-p", str(cfg.get("ssh") or 22), *transport]
+
+
+def tunnel(vm, cfg, args):
+    require(re.fullmatch(r"SHA256:[a-zA-Z0-9+/]{43}", args.fingerprint or ""), "VERIFY-HOST-KEY")
+    key = public_key(args.host_key or "")
     require(run("ssh-keygen", "-lf", "-", input=key+"\n").split()[1] == args.fingerprint, "WRONG-HOST")
-    (vm/"known").write_text(cfg["instance"]+" "+key+"\n")
+    pin_host(vm, cfg["instance"], key)
+    opts = ssh(vm, cfg, key=args.identity)
     import shutil
     client=shutil.which("orca-ide") or (shutil.which("orca") if sys.platform=="darwin" else None)
     require(client is not None, "LOCAL-CLIENT-REQUIRED")

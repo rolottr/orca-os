@@ -1,4 +1,4 @@
-"""Serial enrollment for the unbooted, single-root cloud disk only."""
+"""Key enrollment for the unbooted, single-root cloud disk only."""
 import grp
 import os
 from pathlib import Path
@@ -16,36 +16,30 @@ from orcaos.network import checks, ready, wait_dhcp
 from orcaos.profile import ON_DEMAND, hardware, resolve
 from orcaos.transaction import apply
 from vm.acquire import acquire
+from vm.keys import firmware_key
 
 
 def enroll(info):
     user = username(info["user"])
+    public = firmware_key()
     require(run("findmnt", "-n", "-o", "SOURCE", "/") == "/dev/vda1", "ROOT-DISK")
     if int(Path("/sys/class/block/vda1/size").read_text()) * 512 < 32 << 30:
         run("growpart", "/dev/vda", "1")
     run("resize2fs", "/dev/vda1")
     machine = Path("/etc/machine-id").read_text().strip()
     marker = ETC/"enrolling.json"
-    owner = dict(user=user, machine=machine)
+    owner = dict(user=user, machine=machine, public=public)
     if not marker.exists():
         # useradd rejects both an existing name and an occupied UID.
         run("useradd", "-u", "1000", "-m", "-s", "/bin/bash", "-G", "sudo", user)
         atomic(marker, owner, 0o600)
     require(read(marker) == owner and pwd.getpwnam(user).pw_uid == 1000 and
             user in grp.getgrnam("sudo").gr_mem, "EXISTING-USER")
-    status = run("passwd", "-S", user).split()[1]
-    require(status in ("L", "P"), "ACCOUNT-STATE")
-    if status == "L":
-        print(f"OrcaOS local setup. Choose a password for {user}, the guest administrator.", flush=True)
-        sp.run(["passwd", user], check=True)
-    key = Path("/etc/ssh/ssh_host_ed25519_key")
-    if not key.exists():
-        run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key)
     instance = "orcaos-" + uuid.uuid4().hex
     meta = Path("/var/lib/cloud/data")
     meta.mkdir(parents=True, exist_ok=True)
     atomic(meta/"instance-id", instance)
-    atomic(ETC/"instance.json", dict(info, instance=instance, machine=machine))
+    atomic(ETC/"instance.json", dict(info, instance=instance, machine=machine, public=public))
     marker.unlink()
 
 
@@ -106,4 +100,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        reason = str(error) if type(error) is ValueError else type(error).__name__
+        print("ORCAOS SETUP FAILED", reason, flush=True)
+        raise

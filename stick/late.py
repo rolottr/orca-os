@@ -35,7 +35,7 @@ system = target/"etc/systemd/system"
 (system/"orcaos-enroll.service").write_text(f"""[Unit]
 Wants=network-online.target chrony.service systemd-resolved.service dbus.service systemd-logind.service systemd-user-sessions.service
 After=network-online.target chrony.service systemd-resolved.service local-fs.target dbus.service systemd-logind.service systemd-user-sessions.service
-Before=serial-getty@{tty}.service
+OnFailure=poweroff.target
 ConditionPathExists=!/etc/orcaos/enrolled
 [Service]
 Type=oneshot
@@ -50,10 +50,7 @@ WantedBy=multi-user.target
 """)
 (target/"etc/cloud").mkdir(exist_ok=True)
 (target/"etc/cloud/cloud-init.disabled").touch()
-getty=system/f"serial-getty@{tty}.service.d"
-getty.mkdir(exist_ok=True)
-(getty/"orcaos.conf").write_text("[Unit]\nConditionPathExists=/etc/orcaos/enrolled\n")
-sp.run(["systemctl","--root",target,"enable","orcaos-enroll.service","serial-getty@"+tty+".service"],check=True)
+sp.run(["systemctl","--root",target,"enable","orcaos-enroll.service"],check=True)
 grub = target/"etc/default/grub.d"
 grub.mkdir(exist_ok=True)
 (grub/"91-orcaos-console.cfg").write_text(f'GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX console={tty},115200"\n')
@@ -61,7 +58,7 @@ sp.run(["curtin","in-target","--target=/target","--","update-grub"],check=True)
 generators = system.parent/"system-generators"
 generators.mkdir(exist_ok=True)
 (generators/"systemd-ssh-generator").symlink_to("/dev/null")
-sp.run(["systemctl","--root",target,"mask","ssh.socket","ssh.service"],check=True)
+sp.run(["systemctl","--root",target,"mask","ssh.socket","ssh.service",f"serial-getty@{tty}.service"],check=True)
 stage_network(target)
 sp.run(["systemctl","--root",target,"enable","systemd-networkd","systemd-resolved",
         "systemd-networkd-wait-online","chrony"],check=True)

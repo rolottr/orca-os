@@ -3,20 +3,21 @@ from pathlib import Path
 import re
 import pwd
 import time
+from vm.keys import public_key
 from .common import ETC, PATH, ROOT, atomic, guard, read, require, run
 from .network import MANAGEMENT_ADDRESS, MANAGEMENT_GATEWAY, MANAGEMENT_MAC
 
 
 def ssh_config(user, docker):
     info=read(ETC/"instance.json")
-    if not info.get("public"):
-        return
     pw=pwd.getpwnam(user)
     extra=f" DOCKER_HOST=unix:///run/user/{pw.pw_uid}/docker.sock" if docker else ""
     atomic(ETC/"sshd", f"""HostKey /etc/ssh/ssh_host_ed25519_key
 AuthorizedKeysFile /etc/orcaos/authorized
 AllowUsers {user}
 PermitRootLogin no
+PubkeyAuthentication yes
+PermitEmptyPasswords no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 AuthenticationMethods publickey
@@ -36,7 +37,7 @@ SetEnv PATH={PATH}{extra} ORCA_USER_DATA_PATH={pw.pw_dir}/.local/share/orcaos/or
 
 
 def management_nic():
-    # The optional management link can be configured after the NAT uplink.
+    # The management link can be configured after the NAT uplink.
     deadline = time.monotonic()+30
     while True:
         links = json.loads(run("ip", "-j", "address", "show", timeout=5))
@@ -60,10 +61,12 @@ def management():
     require(block.is_symlink() and block.resolve()==Path("/dev/null"), "SSH-GENERATOR")
     require(not run("systemctl","list-units","--no-legend","--state=active",
                     "sshd-*.socket","ssh.socket","ssh.service"), "SSH-CONFLICT")
-    key = info.get("public")
-    if not key:
-        return
-    require(re.fullmatch("ssh-ed25519 [A-Za-z0-9+/]{68}", key), "SSH-PUBLIC-KEY")
+    key = public_key(info["public"])
+    for account in (user, "root"):
+        require(run("passwd", "-S", account).split()[1] == "L", "PASSWORD-NOT-LOCKED")
+    host = Path("/etc/ssh/ssh_host_ed25519_key")
+    if not host.exists():
+        run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", host)
     atomic(ETC/"authorized", key+"\n")
     ssh_config(user, False)
     endpoint = "vsock::22"
@@ -100,6 +103,22 @@ StandardInput=socket
 StandardOutput=socket
 StandardError=null
 """)
+    manager = f"user@{pwd.getpwnam(user).pw_uid}.service"
+    atomic(service/"orcaos-ready.service", f"""[Unit]
+After=network-online.target systemd-user-sessions.service orcaos-ssh.socket {manager}
+Wants=network-online.target orcaos-ssh.socket {manager}
+ConditionPathExists=/etc/orcaos/profile.json
+[Service]
+Type=oneshot
+TimeoutStartSec=0
+TTYPath=/dev/{info["console"]}
+StandardOutput=tty
+StandardError=tty
+ExecStart=/usr/bin/python3 -I /opt/orcaos/rescue/guest/ready
+[Install]
+WantedBy=multi-user.target
+""")
     run("systemctl", "daemon-reload")
+    run("systemctl", "enable", "orcaos-ready.service")
     run("systemctl", "enable", "--now", "orcaos-ssh.socket")
     require(run("systemctl","is-active","orcaos-ssh.socket")=="active","SSH-SOCKET")

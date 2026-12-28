@@ -98,11 +98,12 @@ def doctor():
 
     report["recovery_free_mib"]=shutil.disk_usage(OPT).free>>20
     probe("recovery_space",lambda:report["recovery_free_mib"]>=4096)
-    if read(ETC/"instance.json").get("public"):
-        probe("management",lambda:run("/usr/sbin/sshd","-t","-f",ETC/"sshd")=="" and
-              run("systemctl","is-active","orcaos-ssh.socket")=="active" and
-              not run("systemctl","list-units","--no-legend","--state=active",
-                      "sshd-*.socket","ssh.socket","ssh.service"))
+    probe("management",lambda:run("/usr/sbin/sshd","-t","-f",ETC/"sshd")=="" and
+          run("systemctl","is-active","orcaos-ssh.socket")=="active" and
+          (ETC/"authorized").read_text()==read(ETC/"instance.json")["public"]+"\n" and
+          all(run("passwd","-S",account).split()[1]=="L" for account in (user,"root")) and
+          not run("systemctl","list-units","--no-legend","--state=active",
+                  "sshd-*.socket","ssh.socket","ssh.service"))
     if (ETC/"enrolled").exists():
         from .checkpoint import inspect
         def storage():

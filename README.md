@@ -15,7 +15,7 @@ include Orca Server and the same five coding clients. Bring your own provider ac
 | Orca | Orca Server (`orca-ide`), guest management (`orcaos`), [account sign-in and mobile pairing](#connect-an-orca-account-or-phone) |
 | Coding agents | Claude Code (`claude`), Codex (`codex`), Antigravity (`agy`), Grok (`grok`), OpenCode (`opencode2`) |
 | Command line | Git, Python 3, curl, sudo, Binutils, Brotli and XZ |
-| Networking | OpenSSH server for optional private access, nftables and iproute2 |
+| Networking | OpenSSH for private key-only login, nftables and iproute2 |
 
 | Profile | VM defaults | Development tools |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ include Orca Server and the same five coding clients. Bring your own provider ac
 
 ### Optional installs for either profile
 
-Choose these during setup or add them later from the guest console.
+Choose these during setup or add them later from the guest shell.
 For example, run `sudo orcaos add rust` to install Rust and Cargo.
 
 | Add-on | Selection for `sudo orcaos add` |
@@ -50,7 +50,7 @@ and devices out of the VM. [Read the security guide](docs/security.md).
 ## Build and start a VM
 
 On macOS or Linux, start Docker and open a private, unrecorded terminal.
-Use a regular account with Git, Python 3.9 or later and `tar`.
+Use a regular account with Git, Python 3.9 or later, `tar`, `ssh` and `ssh-keygen`.
 
 - Use a local Docker engine with a Unix socket and native Linux containers
   for x86-64 or ARM64. Docker needs **at least 4 CPUs and 19 GiB of RAM
@@ -68,34 +68,29 @@ cd orca-os
 bin/orcaos-start
 ```
 
-The starter fetches the pinned Ubuntu image, builds the Developer VM from
-your clean checkout and opens its console. It always allocates 4 vCPUs and
-16 GiB to the guest. If Docker lacks capacity, the starter stops. Free up
-resources and retry, or [build a separate Minimal VM](#choose-an-amd64-build).
-
-**To resume after shutdown**, run `bin/orcaos-start` again from the same
-checkout with the same account and Docker engine. For an older Docker image
-that rejects `--size`, use the checkout that built it.
+The starter builds a Developer VM with 4 vCPUs and 16 GiB RAM. It creates a
+unique SSH keypair on your host and sends only the public key to the VM.
+If Docker lacks capacity, free up resources and retry, or
+[build a separate Minimal VM](#choose-an-amd64-build).
 
 ## First boot and reuse
 
-In the guest console, choose a new local password for `orca`. The VM checks
-its connection, then downloads and verifies about 2.2 GiB of pinned packages
-and tools, including optional clients. You don’t need to prepare a cache.
+Leave the terminal open while the VM downloads and verifies about 2.2 GiB
+of packages and tools. **At `ORCAOS READY`, the starter opens a private shell
+as `orca`.** There’s no password to set or key to copy. You can
+[try a project](#try-a-first-project) right away.
 
-Wait for `ORCAOS READY`, then log in as `orca`. A login prompt alone doesn’t
-confirm setup. Run these commands **inside the VM** and look for
-`"healthy": true` and a running Orca Server before continuing.
-
-```sh
-orcaos doctor --json
-orca-ide status --json
-```
+Run `bin/orcaos-start` again from the same checkout to reconnect or start
+the saved guest. Keep the same host account, Docker engine and private
+`~/.orcaos-developer/` directory, including the SSH identity and guest host
+key record. Use the original checkout for older VMs. See the
+[manual guide](docs/distribution.md#private-ssh-access) to supply a trusted
+public key or run a separate VM.
 
 ### Connect an Orca account or phone
 
-This step is optional. Run `orcaos connect` as `orca` in the private guest
-console, without `sudo`, screen sharing or recording.
+This step is optional. Run `orcaos connect` as `orca` in the private SSH
+shell, without `sudo`, screen sharing or recording.
 
 - **1 — Sign in.** Open the link in a trusted browser and approve only if
   the codes match. There’s nothing to paste back.
@@ -129,13 +124,12 @@ client’s prompts in the guest. OrcaOS includes no provider credentials.
 ### Use Tailscale (optional)
 
 Tailscale is off by default. OrcaOS fetches it only when you select it.
-Log in as the guest operator in a private, unrecorded **guest console**
-and install it with `sudo orcaos add tailscale`.
+In the private, unrecorded SSH shell, install it with `sudo orcaos add tailscale`.
 Installation leaves the VM disconnected from your tailnet. Keep NAT enabled.
 Tailnet access is outbound only. Every agent in the VM can use that access,
 so limit this device to the destinations it needs.
 
-Run these commands in the same console **without `sudo` or redirection**.
+Run these commands in the same shell **without `sudo` or redirection**.
 
 - Use `orcaos tailscale up` to connect. Run it again after each reboot
   to reconnect. Keep any approval link private.
@@ -152,23 +146,23 @@ See [outbound access and removal](docs/daily-use.md#join-a-tailnet-optional).
 
 Run `sudo poweroff` in the guest. To return, run `bin/orcaos-start` on
 the host from the same checkout. For an in-place reboot, use `sudo reboot`
-and leave the terminal attached. After login, run `orcaos doctor --json`
-again. It may wait for Orca Server to start. Return to your project
+and leave the starter running. Return to your project
 with `cd ~/projects/hello`.
 
-Keep `~/.orcaos-developer/` private on the host. Preserve the original
-Docker image and named volume on the same engine. The volume holds your
-projects. Back it up and avoid Docker pruning.
+Preserve the original Docker image and named volume on the same engine.
+The volume holds your projects. Back it up and avoid Docker pruning.
 
 If Docker stops during setup, leave `~/.orcaos-developer/initializing.json`
 in place and retry `bin/orcaos-start`. If the starter reports a missing or
 mismatched image or volume, check your Docker context. Restore the matching
-`guest.json`, image and volume from backup. Never substitute an empty volume.
+host state, image and volume from backup. Never substitute an empty volume.
 
 ### Check Internet access inside the guest
 
-After setup and each restart, check the DHCP default route, DNS, UTC time
-and HTTPS response. On Developer, also run `npm ping`.
+If something fails after setup, run `orcaos doctor --json` and
+`orca-ide status --json` in the guest. Look for `"healthy": true` and a
+reachable server. To diagnose connection problems, check the DHCP default
+route, DNS, UTC time and HTTPS response. On Developer, also run `npm ping`.
 
 ```sh
 ip -4 route show default
@@ -217,6 +211,8 @@ All profiles require `"network": "nat"` even with a cache. If you have an
 older offline guest, keep its disk separate and create a fresh profile and VM.
 
 ## What’s been checked
+
+The results below predate key-only first boot. This version still needs a VM rehearsal.
 
 On Linux amd64, both profiles reached `ORCAOS READY` on first boot under
 QEMU software emulation. `orcaos doctor --json` reported both guests healthy.

@@ -3,18 +3,13 @@ from email.utils import parsedate_to_datetime
 import json
 import subprocess as sp
 import time
+from pathlib import Path
 
-from .common import as_user, run
-
-
-MANAGEMENT_MAC = "52:54:00:00:00:22"
-_PREFIX = ".".join(map(str, (10, 0, 3)))
-MANAGEMENT_SUBNET = _PREFIX+".0/24"
-MANAGEMENT_ADDRESS = _PREFIX+".15"
-MANAGEMENT_GATEWAY = _PREFIX+".2"
+from .common import as_user, require, run
+from vm.keys import read_public, MANAGEMENT_ADDRESS, MANAGEMENT_GATEWAY, MANAGEMENT_MAC, UPLINK_MAC
 
 # Netplan's generator.late/10-netplan.conf captures interface names before
-# udev settles. On single-NIC packaged guests let networkd follow the managed
+# udev settles. On packaged guests let networkd follow the managed
 # virtio link even if it is renamed or appears after the generator runs.
 WAIT_ONLINE = "etc/systemd/system/systemd-networkd-wait-online.service.d/10-netplan.conf"
 UPLINK_WAIT = """[Unit]
@@ -39,8 +34,8 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 """
 
 
-def netplan(mac=None, management=False):
-    match = {"macaddress": mac} if mac else {"driver": "virtio_net"}
+def netplan(mac, management):
+    match = {"macaddress": mac}
     links = {"uplink": {"match": match, "dhcp4": True, "dhcp6": False,
                         "link-local": [], "accept-ra": False}}
     if management:
@@ -51,7 +46,7 @@ def netplan(mac=None, management=False):
 
 
 def stage_network(root):
-    for name, content in (("etc/netplan/90-orcaos.yaml", json.dumps({"network": netplan()})+"\n"),
+    for name, content in (("etc/netplan/90-orcaos.yaml", json.dumps({"network": netplan(UPLINK_MAC, management=True)})+"\n"),
                           (WAIT_ONLINE, UPLINK_WAIT),
                           (APT_POLICY, MANUAL_APT), (APT_SOURCES, UBUNTU)):
         path = root/name
@@ -136,17 +131,22 @@ def checks(user):
 
 
 def ready(user):
-    if not wait_dhcp():
-        print("ORCAOS INTERNET UNAVAILABLE dhcp", flush=True)
-        return
-    result = checks(user)
+    result = checks(user) if wait_dhcp() else {"dhcp": "unhealthy"}
     if any(status != "ok" for status in result.values()):
         # DHCP can precede resolver configuration and clock startup.
         time.sleep(2)
         result = checks(user)
     failures = [name for name, status in result.items() if status != "ok"]
+    require(run("systemctl","is-active","orcaos-ssh.socket")=="active","SSH-SOCKET")
     if failures:
         print("ORCAOS INTERNET UNAVAILABLE", *failures, flush=True)
     else:
         print("ORCAOS READY", flush=True)
-        print(f"Log in as {user} and run 'orcaos connect' for Orca sign-in or mobile pairing.", flush=True)
+    announce(user)
+
+
+def announce(user):
+    public = read_public(Path("/etc/ssh/ssh_host_ed25519_key.pub"))
+    print("\nORCAOS SSH", user, public, flush=True)
+    print(run("ssh-keygen", "-lf", "/etc/ssh/ssh_host_ed25519_key.pub"), flush=True)
+    print("Use private SSH. Optional account or phone setup: orcaos connect", flush=True)

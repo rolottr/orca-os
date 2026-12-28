@@ -21,6 +21,8 @@ from orcaos.profile import validate
 from orcaos.common import ROOT, atomic, read, require, sha
 from . import qemu
 from .payload import seed
+from .keys import create_identity, read_public
+from .tunnel import pin_host, ssh
 from .launch import check_container_network, guest_size
 
 BASE = Path(os.environ.get("ORCAOS_HOME", Path.home()/".local/state/orcaos")).absolute()
@@ -49,9 +51,9 @@ def copy_stopped(vm, cfg, dest, snapshot):
             "DETACH-SEED-AND-VERIFY-CHECKPOINT")
     dest.mkdir(mode=0o700)
     try:
-        for name in ("disk.raw","efi"):
+        for name in ("disk.raw", "efi", "identity.pub", "known"):
             clone(vm/name, dest/name)
-        result = dict(cfg,checkpoint=snapshot,ssh=None)
+        result = dict(cfg,checkpoint=snapshot)
         atomic(dest/"config", result, 0o600)
         return result
     except BaseException:
@@ -70,7 +72,8 @@ def create(args, vm):
     validate(profile)
     backend = args.backend or ("vz" if DARWIN and args.arch == "arm64" else "qemu")
     require(backend != "vz" or (DARWIN and args.arch == "arm64"), "VZ-ARM64-ONLY")
-    require(not args.management or backend=="vz" or args.ssh, "SPECIFY-SSH-PORT")
+    if backend == "qemu" and args.ssh is None:
+        args.ssh = 2222
     require(args.ssh is None or (backend == "qemu" and 1024 <= args.ssh <= 65535), "SSH-PORT")
     require(args.cpu in (("max", "Nehalem", "qemu64") if args.arch == "amd64" else ("max", "cortex-a72")), "CPU")
     minimal = profile["preset"] == "minimal"
@@ -88,12 +91,12 @@ def create(args, vm):
         inputs = images/(args.arch+".iso")
         require(sha(regular(inputs)) == (images/(args.arch+".iso.sha256")).read_text().strip(),"INPUT-DIGEST")
         clone(inputs, vm/"inputs.iso")
-        if args.management or args.ssh:
-            sp.run(["ssh-keygen", "-q", "-t", "ed25519", "-C", "", "-N", "", "-f", vm/"identity"], check=True)
+        public = getattr(args, "public_key", None)
+        create_identity(vm, read_public(public) if public else None)
         cfg.update(user=args.user)
         fixture=regular(images/"qualification-pnpm.tgz") if getattr(args,"qualification_update",False) else None
         info = seed(vm, args.arch, profile, args.user, backend, getattr(args,"test",False), fixture, mac=cfg["mac"])
-        cfg.update(instance=info["instance"], manifest=info["manifest"])
+        cfg.update(instance=info["instance"], manifest=info["manifest"], public=info["public"])
         atomic(vm/"config", cfg, 0o600)
     except BaseException:
         shutil.rmtree(vm)
@@ -135,6 +138,7 @@ def serve(vm, cfg):
         server.listen(1)
         proc = sp.Popen(command(vm, cfg), cwd=vm, stdin=sp.PIPE, stdout=sp.PIPE, start_new_session=True)
         client = None
+        tail = b""
         try:
             while proc.poll() is None:
                 for source in select.select([server, proc.stdout]+([client] if client else []), [], [], 1)[0]:
@@ -152,6 +156,15 @@ def serve(vm, cfg):
                         peer.close()
                     elif source == proc.stdout:
                         data = os.read(source.fileno(), 8192)
+                        tail = (tail+data)[-16384:]
+                        while b"\n" in tail:
+                            line, tail = tail.split(b"\n", 1)
+                            marker = b"ORCAOS SSH "+cfg["user"].encode()+b" "
+                            if line.startswith(marker):
+                                pin_host(vm, cfg["instance"], line[len(marker):].decode().strip())
+                                print(f"Private shell: bin/orcaos-vm ssh {vm.name}", flush=True)
+                            elif line.startswith((b"ORCAOS READY", b"ORCAOS INTERNET UNAVAILABLE")):
+                                print(line.decode().strip(), flush=True)
                         if client:
                             try:
                                 client.sendall(data)
@@ -206,7 +219,7 @@ def console(vm, op):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices="create start stop status attach snapshot restore destroy detach-seed".split())
+    parser.add_argument("action", choices="create start stop status attach ssh snapshot restore destroy detach-seed".split())
     parser.add_argument("id", nargs="?", default=None)
     parser.add_argument("--arch", choices=("arm64","amd64"), default="arm64" if DARWIN else "amd64")
     parser.add_argument("--backend", choices=("vz","qemu"))
@@ -214,7 +227,9 @@ def main():
     parser.add_argument("--user", default="orca")
     parser.add_argument("--cpu", default="max")
     parser.add_argument("--ssh", type=int)
-    parser.add_argument("--management", action="store_true")
+    parser.add_argument("--management", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--public-key", type=Path, help="Trusted Ed25519 public key for create")
+    parser.add_argument("--identity", type=Path, help="External private key for SSH or a tunnel")
     parser.add_argument("--qualification",dest="test",action="store_true",
                         help="include functional probes in a new disposable guest")
     parser.add_argument("--tunnel", action="store_true")
@@ -226,6 +241,7 @@ def main():
     parser.add_argument("--to")
     args = parser.parse_args()
     require(not args.test or args.action=="create","QUALIFICATION-CREATE-ONLY")
+    require(not args.public_key or args.action=="create", "PUBLIC-KEY-CREATE-ONLY")
     BASE.mkdir(parents=True, mode=0o700, exist_ok=True)
     private(BASE)
     if args.action == "create":
@@ -239,6 +255,10 @@ def main():
     cfg = read(regular(vm/"config"))
     if args.action in ("snapshot", "restore"):
         require(cfg.get("network") == "nat", "NEW-CONNECTED-VM-REQUIRED")
+    if args.action == "ssh":
+        require(not cfg.get("checkpoint"), "RESTORE-TO-FRESH-ID")
+        opts = ssh(vm, cfg, key=args.identity)
+        os.execvp("ssh", [*opts, cfg["user"]+"@127.0.0.1"])
     if args.action == "attach" and args.tunnel:
         from .tunnel import tunnel
         return tunnel(vm, cfg, args)
@@ -254,6 +274,8 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.action == "start":
             require(not cfg.get("checkpoint"), "RESTORE-TO-FRESH-ID")
+            require(cfg.get("public") and cfg["public"] == read_public(vm/"identity.pub"),
+                    "Restore the matching SSH public key or use the original checkout for a legacy VM")
             sys.exit(serve(vm, cfg))
         elif args.action == "destroy":
             shutil.rmtree(vm)

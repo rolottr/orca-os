@@ -21,7 +21,7 @@ ARCH = "amd64"
 SERVICE = """[Unit]
 Wants=network-online.target chrony.service systemd-resolved.service dbus.service systemd-logind.service systemd-user-sessions.service
 After=network-online.target chrony.service systemd-resolved.service local-fs.target dbus.service systemd-logind.service systemd-user-sessions.service
-Before=serial-getty@ttyS0.service
+OnFailure=poweroff.target
 ConditionPathExists=!/etc/orcaos/configured
 [Service]
 Type=oneshot
@@ -94,7 +94,7 @@ def inject(work, profile, user, revision):
                 if f"/{name}/" not in existing]
     commands += [
         f"symlink {system}/{name} /dev/null" for name in
-        ("ssh.service", "ssh.socket")
+        ("ssh.service", "ssh.socket", "serial-getty@ttyS0.service")
     ] + [
         "rm /etc/hostname",
         f"rm /{APT_SOURCES}",

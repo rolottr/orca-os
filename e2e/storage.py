@@ -1,7 +1,3 @@
-import base64
-import hashlib
-import io
-import secrets
 from pathlib import Path
 import os
 import struct
@@ -40,47 +36,6 @@ def verify_media(path,args,commit):
                 intent["layer"] is args.layered and intent["profile"]==profile and intent["lock"]==plan["lock"],
                 "MEDIA-PROFILE-OR-REVISION")
         return sha(target)
-
-
-class Enrollment:
-    """The disposable console account exists only on this run's new disk."""
-    def __init__(self, isolated):
-        self.mode="isolated" if isolated else "connected"
-        self.password=secrets.token_urlsafe(27).encode()+b"!7aZ\n"
-
-    def begin(self,cycle):
-        self.done=False
-        self.steps=[(b"login: ",b"orca\n"),(b"Password: ",self.password)]
-        if cycle==1:
-            self.steps[:0]=[(b"OrcaOS local enrollment",b""),
-                            (b"New password: ",self.password),
-                            (b"Retype new password: ",self.password),
-                            (b"ORCAOS INTERNET UNAVAILABLE" if self.mode=="isolated" else b"ORCAOS READY",b"")]
-
-    def answer(self,buf,cycle,nonce):
-        while self.steps:
-            prompt,reply=self.steps[0]
-            if prompt not in buf:
-                return
-            self.steps.pop(0)
-            if reply:
-                return reply
-            buf=buf.split(prompt,1)[1]
-        if b"$ " not in buf:
-            return
-        self.done=True
-        if cycle==1:
-            from vm.payload import observer
-            stream=io.BytesIO()
-            observer(stream)
-            digest=hashlib.sha256(stream.getvalue()).hexdigest()
-            data=base64.encodebytes(stream.getvalue())
-            return (b"stty -echo; unset PROMPT_COMMAND; umask 077; mkdir .proof && cd .proof\n"
-                    b"base64 -d > observer.tgz <<'END'\n"+data+b"END\n"+
-                    f"echo '{digest}  observer.tgz' | sha256sum -c - && tar xzf observer.tgz && "
-                    f"python3 -u scenarios/guest.py Q7 {cycle} {nonce} {self.mode}\n".encode())
-        return (f"stty -echo; unset PROMPT_COMMAND; cd .proof && "
-                f"python3 -u scenarios/guest.py Q7 {cycle} {nonce} {self.mode}\n").encode()
 
 
 def fixture(path,args,media):

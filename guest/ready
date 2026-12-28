@@ -1,0 +1,16 @@
+"""Announce the installed VM on subsequent boots."""
+import sys
+
+sys.path.insert(0, "/opt/orcaos/rescue")
+from orcaos.common import guard
+from orcaos.guest import health
+from orcaos.network import announce, ready
+
+user = guard()
+try:
+    health(user)
+except ValueError:
+    print("ORCAOS SERVER UNAVAILABLE. Use SSH for recovery.", flush=True)
+    announce(user)
+    raise
+ready(user)

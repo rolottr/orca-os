@@ -64,35 +64,19 @@ sp.run(["umount", "/media"], check=True)
 for path in (dest, state/"cache"):
     sp.run(["chmod", "-R", "u+rwX,go+rX,go-w", path], check=True)
 Path("/etc/cloud/cloud-init.disabled").touch()
-console = info["console"]
-drop = Path("/etc/systemd/system")/("serial-getty@"+console+".service.d")
-drop.mkdir(parents=True, exist_ok=True)
-(drop/"orcaos.conf").write_text("[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin "+
-                              info["user"]+" --noclear %I linux\n")
-sp.run(["systemctl", "daemon-reload"], check=True)
-try:
-    from orcaos.guest import check_sudo_rules
-    check_sudo_rules()
-    candidate = Path("/etc/sudoers.d/99-orcaos.new")
-    candidate.write_text(info["user"]+" ALL=(ALL:ALL) NOPASSWD: ALL\n")
-    candidate.chmod(0o440)
-    sp.run(["visudo", "-cf", candidate], check=True, stdout=sp.DEVNULL)
-    candidate.replace(candidate.with_suffix(""))
-    sp.run(["visudo", "-c"], check=True, stdout=sp.DEVNULL)
-    with Path("/run/orcaos-apply.log").open("xb") as log:
-        os.fchmod(log.fileno(),0o600)
-        with sp.Popen(["/usr/local/bin/orcaos", "apply", "--profile", str(etc/"initial.json")],
-                      stdout=log, stderr=sp.STDOUT) as result:
-            while True:
-                try:
-                    result.wait(timeout=45)
-                    break
-                except sp.TimeoutExpired:
-                    print("ORCAOS APPLY IN PROGRESS",flush=True)
-    if result.returncode:
-        print("ORCAOS APPLY FAILED (see /run/orcaos-apply.log)", flush=True)
-        raise SystemExit(1)
-    from orcaos.network import ready
-    ready(info["user"])
-finally:
-    sp.run(["systemctl", "restart", "serial-getty@"+console+".service"], check=True)
+sp.run(["systemctl", "mask", "--now", "serial-getty@"+info["console"]+".service"], check=True)
+with Path("/run/orcaos-apply.log").open("xb") as log:
+    os.fchmod(log.fileno(),0o600)
+    with sp.Popen(["/usr/local/bin/orcaos", "apply", "--profile", str(etc/"initial.json")],
+                  stdout=log, stderr=sp.STDOUT) as result:
+        while True:
+            try:
+                result.wait(timeout=45)
+                break
+            except sp.TimeoutExpired:
+                print("ORCAOS APPLY IN PROGRESS",flush=True)
+if result.returncode:
+    print("ORCAOS APPLY FAILED (see /run/orcaos-apply.log)", flush=True)
+    raise SystemExit(1)
+from orcaos.network import ready
+ready(info["user"])

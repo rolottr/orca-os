@@ -7,8 +7,15 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess as sp
+import sys
 import tempfile
 import uuid
+
+if __package__:
+    from .keys import create_identity, identity, public_key, qemu_network, read_public
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from keys import create_identity, identity, public_key, qemu_network, read_public
 
 GUEST_SIZES = {"minimal": (2, 8), "developer": (4, 16)}
 QEMU_OVERHEAD_GIB = 2
@@ -28,7 +35,7 @@ def regular(path):
     return path
 
 
-def initialize(state, base, template, *, install=False, intent=None):
+def initialize(state, base, template, *, install=False, intent=None, provision=None):
     state.mkdir(mode=0o700, exist_ok=True)
     metadata = state.lstat()
     if (not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid()
@@ -63,6 +70,8 @@ def initialize(state, base, template, *, install=False, intent=None):
         prefix = f".initializing-{machine}-" if machine else "tmp"
         with tempfile.TemporaryDirectory(dir=state, prefix=prefix) as work:
             folder = Path(work)
+            if provision:
+                provision(folder)
             shutil.copyfile(template, folder/"efi")
             (folder/"uuid").write_text(machine or str(uuid.uuid4()))
             (folder/"base").write_text(identity)
@@ -94,6 +103,8 @@ def main(installer=None):
     parser.add_argument("--state", type=Path, required=bool(installer), default=Path("/state"))
     parser.add_argument("--cache", type=Path, help="Optional verified private cache ISO")
     parser.add_argument("--kvm", action="store_true")
+    parser.add_argument("--public-key", type=Path, help="Trusted Ed25519 public key file for a managed VM")
+    parser.add_argument("--ssh", type=int, default=2222, help="Loopback SSH port (default 2222)")
     parser.add_argument("--size", choices=GUEST_SIZES, default="developer",
                         help="Match the built profile on every boot (default: developer)")
     parser.add_argument("--memory", type=int, metavar="MiB",
@@ -118,13 +129,30 @@ def main(installer=None):
     firmware = Path("/usr/share/OVMF")
     if installer and not args.media and (args.cache or args.usb):
         parser.error("--cache and --usb require --media")
+    if not 1024 <= args.ssh <= 65535:
+        parser.error("--ssh must be between 1024 and 65535")
+    public = read_public(args.public_key) if args.public_key else None
+    if Path("/.dockerenv").exists():
+        if "ORCAOS_PUBLIC_KEY" in os.environ:
+            if args.public_key:
+                parser.error("Specify only one public key")
+            public = public_key(os.environ["ORCAOS_PUBLIC_KEY"])
+        if not public:
+            parser.error("Supply the host public key via ORCAOS_PUBLIC_KEY or --public-key")
     guest, machine = initialize(args.state, None if installer else regular(args.base),
                                 firmware/"OVMF_VARS_4M.fd", install=bool(installer and args.media),
-                                intent=intent)
+                                intent=intent, provision=lambda folder: create_identity(folder, public))
+    saved = read_public(guest/"identity.pub")
+    if public and saved != public:
+        parser.error("Public key mismatch. Restore the original key or use fresh state")
+    if os.path.lexists(guest/"identity"):
+        identity(guest)
+    elif not public:
+        parser.error("Supply the original --public-key or restore the host identity")
     if preparing:
         sp.run(["qemu-img", "check", "-q", "-f", "qcow2", guest/"disk.qcow2"], check=True)
         # Persist the new identity and directory rename before acknowledging the host.
-        for path in (guest/"uuid", guest/"base", guest/"efi", guest/"disk.qcow2", guest, args.state):
+        for path in (guest/"identity.pub", guest/"uuid", guest/"base", guest/"efi", guest/"disk.qcow2", guest, args.state):
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
             try:
                 os.fsync(fd)
@@ -136,7 +164,7 @@ def main(installer=None):
                "-cpu", "host" if args.kvm else "max", "-smp", str(cores), "-m", str(args.memory),
                "-uuid", machine, "-nodefaults", "-display", "none", "-monitor", "none",
                "-chardev", "stdio,id=tty,signal=off", "-serial", "chardev:tty",
-               "-nic", "user,model=virtio-net-pci,ipv6=off", "-rtc", "base=utc,clock=host",
+               *qemu_network(args.ssh, public=saved), "-rtc", "base=utc,clock=host",
                "-device", "virtio-rng-pci",
                "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={firmware}/OVMF_CODE_4M.fd",
                "-drive", "if=pflash,unit=1,format=raw,file=efi"]
@@ -146,6 +174,8 @@ def main(installer=None):
         command.extend(["-drive", "if=virtio,format=qcow2,file=disk.qcow2"])
         if args.cache:
             command.extend(["-drive", f"if=virtio,format=raw,readonly=on,file={regular(args.cache)}"])
+    if not (installer and args.media):
+        print(f"SSH on 127.0.0.1:{args.ssh} after ORCAOS READY. Verify the guest fingerprint below.", flush=True)
     os.chdir(guest)
     os.execvp(command[0], command)
 

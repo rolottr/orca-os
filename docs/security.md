@@ -1,8 +1,8 @@
 # Trust and recovery
 
-OrcaOS is a private VM experiment. The VM account, every agent, every SSH identity and anyone with access to the VM's console or PTY can become guest root without authentication. Use a separate VM for each trust domain. Do not mount host projects, agent sockets, credentials, devices or management endpoints. Keep the scratch directory private and outside Git. Only disposable virtual disks are supported.
+OrcaOS is a private VM experiment. The authenticated guest account, its agents and anyone controlling an active terminal can become guest root with passwordless sudo. Treat the hypervisor, Docker engine, state directory and interactive installer as trusted. Use a separate VM for each trust domain. Do not mount host projects, agent sockets, credentials, devices or management endpoints. Keep the scratch directory private and outside Git. Only disposable virtual disks are supported.
 
-All profiles require a NAT uplink. Apple Virtualization uses NAT and QEMU uses its user network. Docker adds a bridge outside QEMU. No new host ports or directory shares are needed. NAT does not isolate a guest from services it can reach on the host, container network, LAN or Internet. Assume agents can send any guest data off the VM. Keep sensitive services inaccessible from the guest network and use a separate environment for untrusted projects.
+All profiles require a NAT uplink. Apple Virtualization uses NAT and QEMU uses its user network. Docker adds a bridge outside QEMU. The default starter publishes no ports or directory shares. NAT does not isolate a guest from services it can reach on the host, container network, LAN or Internet. Assume agents can send any guest data off the VM. Keep sensitive services inaccessible from the guest network and use a separate environment for untrusted projects.
 
 Without a supplied cache, direct QCOW2 and Docker guests contact Ubuntu and vendor sites over HTTPS on first boot. Developer downloads all files in the [package records](../locks/amd64/apt.json) and [vendor list](../locks/amd64/vendor.json). Minimal skips Bun, pnpm and uv. Both profiles download shared dependencies and optional clients.
 
@@ -10,9 +10,30 @@ The ISO launcher prepares its cache on the operator’s machine. Installer media
 
 First boot and doctor send credential-free HTTPS probes to the npm registry and, if needed, PyPI. DNS, time synchronization and software you run also generate traffic. Hosted agents may require a separate account and paid access. Authenticate only in the intended private VM. Never put tokens in profiles, images, seed files or diagnostic output.
 
-Management remains optional. It uses a VZ vsock or a separate restricted QEMU adapter with one host-loopback SSH forward. The SSH daemon is key-only and scoped to the guest account. Protect and delete the generated identity when finished. No host configuration or ambient SSH agent is required. Check the public host key and fingerprint in the dedicated console before first attach. Do not copy a login, pair during qualification or save a pairing link. Explicit manual pairing is only for an authorized owner in a separate private session. Keep the matching client on the pinned version and verify the actual client version before passing it. Revoke devices using the guest's `orca-ide pair devices` and `orca-ide pair revoke ID` and close all forwards.
+## Private SSH
 
-The server is fixed to 127.0.0.1:6768 with automatic pairing off. The pinned ARM64 server also opens an ephemeral loopback port for agent hooks. An isolated listen trace and its matching server code confirmed the binding. Keep it private and exclude it from SSH forwarding. Recheck new releases. After provisioning, guest input and forward chains drop unsolicited traffic apart from DHCP replies and the explicit management path. Verify the actual nftables rules and listeners after every change. A synthetic console is an administrator. The installed ISO requires local enrollment. The Q7 install test creates a fresh synthetic local password in memory and discards the entire test disk and EFI state.
+Local launches create one Ed25519 keypair per VM. Managed launches accept
+one trusted public key. SSH allows only public-key authentication as the
+selected guest user. Root and user passwords stay locked. The installed
+serial console gives no shell. The installer still requires explicit
+confirmation of the blank disk.
+
+Keep private keys on the host in a 0700 directory with file mode 0600.
+Back up the identity separately from any exported VM. Loss of the key
+requires restoring a trusted backup or provisioning a new VM. Never put
+private keys in build contexts, environment variables, profiles, logs or
+images. Repeating setup with another public key cannot rotate access.
+
+VZ uses a private Unix socket backed by vsock. QEMU forwards only loopback
+to a restricted management adapter. In Docker that loopback belongs to the
+container. The starter reaches it with `docker exec`. The starter and
+`bin/orcaos-vm` pin the guest host key from the private serial channel and
+require a match on reconnect. On manual launches compare the displayed
+fingerprint on first connection. Stop on any mismatch. Do not forward
+your SSH agent. Keep account pairing separate and revoke mobile devices
+using `orca-ide pair devices` and `orca-ide pair revoke ID`.
+
+The server is fixed to 127.0.0.1:6768 with automatic pairing off. The pinned ARM64 server also opens an ephemeral loopback port for agent hooks. An isolated listen trace and its matching server code confirmed the binding. Keep it private and exclude it from SSH forwarding. Recheck new releases. After provisioning, guest input and forward chains drop unsolicited traffic apart from DHCP replies and the explicit management path. Verify the actual nftables rules and listeners after every change.
 
 The guest uses a separate sshd service for each accepted connection. Completed connections, including disconnected clients, are collected through [systemd socket activation](https://man7.org/linux/man-pages/man5/systemd.socket.5.html). The journal retains the connection status. Doctor checks the active socket, SSH configuration, competing listeners and failed units.
 

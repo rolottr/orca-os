@@ -31,13 +31,7 @@ def configure(user):
     user_unit = f"user@{pw.pw_uid}.service"
     console = info["console"]
     if console in ("ttyS0", "ttyAMA0"):
-        # Start the lingering manager outside login's 60 s PAM window. A
-        # failed manager must not prevent a password login for recovery.
-        system = Path("/etc/systemd/system")
-        getty = system/f"serial-getty@{console}.service.d"
-        getty.mkdir(exist_ok=True)
-        atomic(getty/"90-orcaos-login.conf", f"[Unit]\nWants={user_unit}\nAfter={user_unit}\n")
-        manager_dir = system/(user_unit+".d")
+        manager_dir = Path("/etc/systemd/system")/(user_unit+".d")
         manager_dir.mkdir(exist_ok=True)
         atomic(manager_dir/"90-orcaos-start.conf", "[Service]\nTimeoutStartSec=180\n")
     # Even a PAM session can start the user manager before enable-linger.

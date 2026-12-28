@@ -8,6 +8,7 @@ import tarfile
 
 from orcaos.common import ROOT, username, require, sha, read
 from orcaos.profile import resolve
+from .keys import read_public
 from orcaos.network import APT_POLICY, APT_SOURCES, MANUAL_APT, UBUNTU, netplan
 
 
@@ -25,13 +26,13 @@ LICENSE NOTICE.md bin/orcaos profiles/developer.json profiles/developer-blood.js
 catalog/agents/candidates.json catalog/modules/workloads.json catalog/packages.json
 locks/amd64/apt.json locks/amd64/vendor.json locks/arm64/apt.json locks/arm64/vendor.json
 locks/images.json locks/media.json locks/tailscale.json
-guest/AGENTS.md guest/browser guest/browser.cjs guest/docker-ready guest/firewall.nft guest/launch guest/monitor guest/server
+guest/AGENTS.md guest/browser guest/browser.cjs guest/docker-ready guest/firewall.nft guest/launch guest/monitor guest/ready guest/server
 guest/systemd/user/orcaos-desktop.service guest/systemd/user/orcaos-docker.service
 guest/systemd/user/orcaos-server.service guest/systemd/user/orcaos-t3.service
 orcaos/__init__.py orcaos/access.py orcaos/artifact.py orcaos/checkpoint.py orcaos/cli.py
 orcaos/common.py orcaos/desktop/__init__.py orcaos/desktop/adapter.py orcaos/doctor.py orcaos/guest.py
 orcaos/modules/__init__.py orcaos/modules/tailscale.py orcaos/network.py orcaos/packages.py orcaos/profile.py orcaos/recovery.py
-orcaos/transaction.py orcaos/wizard.py vm/__init__.py vm/acquire.py
+orcaos/transaction.py orcaos/wizard.py vm/__init__.py vm/acquire.py vm/keys.py
 """.split()
 
 
@@ -85,11 +86,10 @@ def seed(vm, arch, profile, user="orca", backend="vz", test=False, update=None, 
     with tarfile.open(path/"files.tgz", "w:gz") as archive:
         archive.add(path/"payload", arcname="payload")
     shutil.rmtree(path/"payload")
-    if (vm/"identity.pub").exists():
-        info["public"] = " ".join((vm/"identity.pub").read_text().split()[:2])
+    info["public"] = read_public(vm/"identity.pub")
     (path/"instance.json").write_text(json.dumps(info))
     (path/"meta-data").write_text("instance-id: "+instance+"\nlocal-hostname: orcaos\n")
-    private_nic = backend == "qemu" and "public" in info
+    private_nic = backend == "qemu"
     (path/"network-config").write_text(json.dumps(netplan(mac, private_nic))+"\n")
     (path/"profile.json").write_text(json.dumps(profile))
     shutil.copyfile(source("vm/seed/bootstrap.py"), path/"bootstrap.py")

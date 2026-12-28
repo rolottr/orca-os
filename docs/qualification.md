@@ -1,6 +1,6 @@
 # Qualifying OrcaOS in disposable VMs
 
-**Qualification is incomplete.** Review the selected commit and its supplier evidence independently. Use disposable guests, synthetic projects and blank virtual disks only. The VM console signs in automatically and the guest account has passwordless sudo. Keep projects, credentials, host devices, agent sockets and real accounts out of the lab. Read [security](security.md) and [source and licensing](../NOTICE.md) first.
+**Qualification is incomplete.** Review the selected commit and its supplier evidence independently. Use disposable guests, synthetic projects and blank virtual disks only. Only the enrolled SSH identity can log in. The guest account has passwordless sudo. Keep projects, credentials, host devices, agent sockets and real accounts out of the lab. Read [security](security.md) and [source and licensing](../NOTICE.md) first.
 
 Use a non-root account with Git, Bash 3.2 or later, Python 3.9 or later and an isolated Docker environment with working resource limits. The Linux replay also needs cgroup v2 and non-root Docker access. The native Apple silicon path needs the macOS command line developer tools and a volume that supports file cloning. Run the Bash blocks in order in the same shell unless marked as alternatives or guest commands. Keep scratch outside the checkout on a volume with enough space. Choose a short absolute path without commas so Docker mounts and VM console sockets work.
 
@@ -160,9 +160,9 @@ bin/orcaos-vm create pilot --profile developer --arch arm64
 bin/orcaos-vm start pilot
 ```
 
-Start runs in the foreground. In a second terminal change to the same extracted directory and set the same `ORCAOS_HOME` and `ORCAOS_IMAGES`. Run `bin/orcaos-vm attach pilot`. Wait for `ORCAOS READY`. Require `dhcp`, `dns`, `https`, `clock` and `firewall` to read `ok` in doctor. Run the [Internet checks](../README.md#check-internet-access-inside-the-guest) inside the VM and repeat after a seedless restart. Investigate any network wait timeout, `ORCAOS INTERNET UNAVAILABLE` or failed unit.
+Start runs in the foreground. In a second terminal change to the same extracted directory and set the same `ORCAOS_HOME` and `ORCAOS_IMAGES`. Wait for `ORCAOS READY` and the private shell command. Run `bin/orcaos-vm ssh pilot`. Require `dhcp`, `dns`, `https`, `clock` and `firewall` to read `ok` in doctor. Run the [Internet checks](../README.md#check-internet-access-inside-the-guest) inside the VM and repeat after a seedless restart. Investigate any network wait timeout, `ORCAOS INTERNET UNAVAILABLE` or failed unit.
 
-Inside the guest require a healthy `orcaos doctor --json` and check `sudo -k` then `sudo -n id -u` returns 0. Console sudo alone does not demonstrate managed-terminal sudo. Leave with Control-]. Use `bin/orcaos-vm stop pilot`, wait for the foreground process to exit and run `bin/orcaos-vm detach-seed pilot`. Repeat start and attach. See [checkpoints and recovery](../UPDATING.md). Rehearse a separate Minimal pilot.
+Inside the guest require a healthy `orcaos doctor --json` and check `sudo -k` then `sudo -n id -u` returns 0. SSH sudo alone does not demonstrate managed-terminal sudo. Leave with `exit`. Use `bin/orcaos-vm stop pilot`, wait for the foreground process to exit and run `bin/orcaos-vm detach-seed pilot`. Repeat start and SSH. See [checkpoints and recovery](../UPDATING.md). Rehearse a separate Minimal pilot.
 
 For a fresh VM, `bin/orcaos-vm create` selects 4 vCPUs and 16 GiB for Developer or 2 vCPUs and 8 GiB for Minimal. A Minimal profile with the desktop or in-guest Docker needs at least 12 GiB.
 
@@ -170,15 +170,32 @@ Run `python3 e2e/run.py Q2 --arch arm64` on the host for an instrumented fresh g
 
 ### Optional private management
 
-Use a fresh disposable desktop profile with `--management --qualification` on VZ. On QEMU, `--ssh 2222` adds a second, restricted network adapter for SSH. The NAT uplink supplies the only default route and DNS. Keep SSH and the client inside the same private runner with bridge egress for this separate exercise. Never publish host ports or pair accounts in tests. Obtain the public host key with `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub` and the SHA256 fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` at the trusted guest console. Verify both before connecting. For the host tunnel, install the matching client independently and check its version against the architecture's `orca-ide` pin. Run `bin/orcaos-vm attach ID --tunnel --host-key "$PUBLIC" --fingerprint "$FINGERPRINT"` using the actual VM ID, public key and fingerprint. The command checks both client and server versions and opens a loopback forward.
+Use a fresh disposable desktop profile with `--qualification`. The launcher
+uses VZ vsock or the restricted QEMU management link. The NAT uplink supplies
+the only default route and DNS. Keep SSH and the client inside the same
+private runner for QEMU. Never publish ports or pair accounts in tests.
 
-For an independent SSH shell follow the pinned host alias, per-VM known-hosts file, generated identity and VZ socket proxy or restricted QEMU port in `vm/tunnel.py`. Keep strict host checking enabled and agent forwarding disabled. The tunnel itself opens no shell. In the guest console create a synthetic worktree with `(cd /opt/scenarios && python3 -c 'from core import worktree; worktree()')`. Run `python3 /opt/scenarios/management.py doctor` from that console and through private SSH. Require identical digests of the stable fields.
+For the optional loopback tunnel, install the matching client independently
+and check its version against the architecture’s `orca-ide` pin. Obtain
+the public host key and fingerprint from the pinned record.
+
+```bash
+PUBLIC=$(cut -d' ' -f2,3 "$ORCAOS_HOME/pilot/known")
+FINGERPRINT=$(printf '%s\n' "$PUBLIC" | ssh-keygen -lf - | cut -d' ' -f2)
+bin/orcaos-vm attach pilot --tunnel --host-key "$PUBLIC" --fingerprint "$FINGERPRINT"
+```
+
+The command checks both client and server versions. Use
+`bin/orcaos-vm ssh pilot` in another terminal for a shell. Create a synthetic
+worktree with `(cd /opt/scenarios && python3 -c 'from core import worktree; worktree()')`.
+Run `python3 /opt/scenarios/management.py doctor` in two independent SSH
+sessions. Require identical digests of the stable fields.
 
 Run `python3 /opt/scenarios/management.py viewer` only through private SSH. It uses a real managed terminal, rejects a wrong ticket, sends the ticket and [RFB 3.8](https://www.rfc-editor.org/rfc/rfc6143.html) greeting in one write and authenticates to TigerVNC using the synthetic session's in-memory password and the [OpenSSL EVP API](https://docs.openssl.org/3.5/man3/EVP_EncryptInit/). Require both `viewer-pixel` for the expected random X11 color and `viewer-gateway` after stop and replay denial. Keep the host-side tunnel and local client compatibility exercise separate. Never include these probes in a personal guest.
 
 ### Additional guest gates
 
-On a clean Developer guest created with `--qualification` and no Docker selection, wait for READY and run the following at its private console. It verifies live cpu, memory and pids delegation before install, the rootless API and Compose in a new managed terminal, and removal with the same user manager, a clean socket and healthy diagnostics. Q4 also runs this on the newer disk after recovery.
+On a clean Developer guest created with `--qualification` and no Docker selection, wait for READY and run the following in its private SSH terminal. It verifies live cpu, memory and pids delegation before install, the rootless API and Compose in a new managed terminal, and removal with the same user manager, a clean socket and healthy diagnostics. Q4 also runs this on the newer disk after recovery.
 
 ```bash
 cd /opt/scenarios
@@ -257,9 +274,9 @@ For a single amd64 connectivity check, use the verified tools, matching raw disk
 vm/linux-run "$TOOL" "$LAB/images" "$LAB/results" amd64 internet
 ```
 
-This one rehearsal uses Docker bridge egress, the normal QEMU user network and a Developer guest. It keeps the same read-only mounts, non-root UID, resource caps and cleanup checks. It publishes no ports. Require `verdict: pass`, `isolated: false`, distinct `internet` observations for cycles 0 and 1 with both `shell` and `managed` true, one consistent instance, two successful exits and confirmed cleanup. The guest checks DNS and verified HTTPS from its console and a managed terminal, runs `npm ping`, and requires healthy diagnostics. Cycle 1 boots from the disk alone. This is separate from application qualification and provider authentication.
+This one rehearsal uses Docker bridge egress, the normal QEMU user network and a Developer guest. It keeps the same read-only mounts, non-root UID, resource caps and cleanup checks. It publishes no ports. Require `verdict: pass`, `isolated: false`, distinct `internet` observations for cycles 0 and 1 with both `shell` and `managed` true, one consistent instance, two successful exits and confirmed cleanup. The guest checks DNS and verified HTTPS from its SSH shell and a managed terminal, runs `npm ping`, and requires healthy diagnostics. Cycle 1 boots from the disk alone. This is separate from application qualification and provider authentication.
 
-This check uses a preverified cache. To evaluate [automatic first boot](distribution.md#first-boot-and-reuse) separately, start a fresh Developer disk without `--cache`. Verify acquisition, `ORCAOS READY`, doctor and server status in the guest. Create a Git project, run a Python script and check `codex --version` without signing in. Restart with the same state and require the project, working network and healthy server to persist. A login prompt alone is insufficient.
+This check uses a preverified cache. To evaluate [automatic first boot](distribution.md#first-boot-and-reuse) separately, start a fresh Developer disk without `--cache`. Verify acquisition, `ORCAOS READY`, doctor and server status in the guest. Create a Git project, run a Python script and check `codex --version` without signing in. Restart with the same state and require the project, working network and healthy server to persist. Require a successful SSH login with the same key and pinned guest identity.
 
 ### Isolated reproducibility runs
 

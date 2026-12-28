@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -20,22 +21,14 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from orcaos.common import ROOT, atomic, read, require, sha, unique
 from vm import run as vm
 from vm.launch import guest_size, QEMU_OVERHEAD_GIB
+from vm.keys import create_identity
+from vm.tunnel import pin_host, ssh
 
 MATRIX=read(ROOT/"e2e/matrix.json")
 SCALARS={"step","index","elapsed","shell","managed","terminal_handle","session","marker","observed",
          "exit_code","processors","v3","pending",
          "agent","tool","cycle","lock","instance","count","kernel","arch","listeners","disk_used",
          "memory_available","screens","broker_restart","sandbox","compose","rpc","cache","writer","wizard"}
-
-# Bash may put bracketed-paste shutdown and systemd's PS0 on the first output
-# line. Only consume the pinned command envelope at the actual line boundary.
-UUID=rb"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
-COMMAND_PREFIX=re.compile(
-    rb"\A(?:\x1b\[\?2004l\r)?"
-    rb"(?:\x1b\]3008;start="+UUID+rb";type=command(?:;machineid=[0-9a-f]{32})?"
-    rb";user=[a-z][a-z0-9_-]{1,30};hostname=[A-Za-z0-9._-]{1,255};bootid="+UUID+
-    rb";pid=[1-9][0-9]{0,19};cwd=/[A-Za-z0-9._/-]{0,254}\x1b\\)?")
-
 
 def observation(line,cycle,cfg):
     require(len(line)<4096 and b"\r" not in line,"PROBE-FRAME")
@@ -95,7 +88,28 @@ def limits(row, connected):
     require(shutil.disk_usage(vm.BASE).free >= 24<<30,"CAPACITY")
 
 
-def execute(path,cfg,row,cycle,report,deadline,media=None,refusal=None,owner=None,stop_enrollment=False):
+def probes(path, cfg, row, cycle, nonce, mode, host_key):
+    from vm.payload import observer
+    alias = cfg.get("instance", path.name)
+    pin_host(path, alias, host_key)
+    key = path.parent/"identity" if path.name == "recovered" else None
+    opts = ssh(path, dict(cfg, instance=alias), key=key)
+    script = "/opt/scenarios/guest.py"
+    if row == "Q7":
+        script = ".proof/scenarios/guest.py"
+        if cycle == 1:
+            stream = io.BytesIO()
+            observer(stream)
+            digest = hashlib.sha256(stream.getvalue()).hexdigest()
+            sp.run([*opts, "-T", "orca@127.0.0.1",
+                    "umask 077 && mkdir .proof && cd .proof && cat > observer.tgz && "
+                    f"echo '{digest}  observer.tgz' | sha256sum -c - && tar xzf observer.tgz"],
+                   input=stream.getvalue(), capture_output=True, check=True, timeout=180)
+    return sp.Popen([*opts, "-tt", "orca@127.0.0.1", "python3", "-u", script, row, str(cycle), nonce, mode],
+                    stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.DEVNULL)
+
+
+def execute(path,cfg,row,cycle,report,deadline,media=None,refusal=None,stop_enrollment=False):
     if media:
         attempts=report["media_attempts"]
         attempt=dict(index=len(attempts)+1,expected=media,wrong_rtc=cfg["wrong_rtc"],
@@ -107,11 +121,10 @@ def execute(path,cfg,row,cycle,report,deadline,media=None,refusal=None,owner=Non
     confirmed=False
     secured=False
     identified=False
-    enrollment=False
-    login=False
+    client=None
     marker=b"ORCAOS INTERNET UNAVAILABLE" if report["isolated"] else b"ORCAOS READY"
     mode="isolated" if report["isolated"] else "connected"
-    ready=cycle!=0
+    ready=False
     sent=False
     guest_seen=False
     proof=False
@@ -125,10 +138,12 @@ def execute(path,cfg,row,cycle,report,deadline,media=None,refusal=None,owner=Non
         while proc.poll() is None:
             now=time.monotonic()
             require(now<deadline and now-last<2400,"WATCHDOG")
-            if not select.select([proc.stdout],[],[],3)[0]:
+            source = client.stdout if client else proc.stdout
+            if not select.select([source],[],[],3)[0]:
                 continue
-            data=os.read(proc.stdout.fileno(),8192)
+            data=os.read(source.fileno(),8192)
             if not data:
+                require(not client or proof, failed or "SSH-PROBE-DISCONNECTED")
                 break
             last=now
             if sent:
@@ -136,34 +151,24 @@ def execute(path,cfg,row,cycle,report,deadline,media=None,refusal=None,owner=Non
             buf=(buf+data)[-65536:]
             if stop_enrollment:
                 require(b"ORCAOS READY" not in buf and b"ORCAOS INTERNET UNAVAILABLE" not in buf and b"login: " not in buf,"EARLY-LOGIN")
-                enrollment=enrollment or b"OrcaOS local enrollment" in buf
-                if enrollment and b"New password: " in buf and not proof:
+                if b"OrcaOS enrolling SSH key" in buf and not proof:
                     vm.poweroff(path,cfg,proc)
                     proof=True
-                    report["interrupted_at"]="enrollment-prompt"
+                    report["interrupted_at"]="key-enrollment"
                 continue
-            if owner and not sent:
-                response = owner.answer(buf, cycle, nonce)
-                if response:
-                    proc.stdin.write(response)
-                    proc.stdin.flush()
-                    buf=b""
-                    sent=owner.done
-                    continue
             if not report["isolated"] and b"ORCAOS INTERNET UNAVAILABLE" in buf:
                 failed_checks=re.search(rb"ORCAOS INTERNET UNAVAILABLE((?: (?:dhcp|dns|https|clock))+)\r?\n",buf)
                 if failed_checks:
                     report["failed_checks"]=failed_checks[1].decode().split()
                     raise ValueError("GUEST-INTERNET")
             ready = ready or marker in buf
-            login = login or (not owner and ready and b"automatic login" in buf)
-            if not sent and not media and not refusal and login and b"$ " in buf:
-                cmd=f"stty -echo; unset PROMPT_COMMAND; python3 -u /opt/scenarios/guest.py {row} {cycle} {nonce} {mode}\n"
-                proc.stdin.write(cmd.encode())
-                proc.stdin.flush()
-                sent=True
-                buf=b""
-                continue
+            if not sent and not media and not refusal and ready:
+                host = re.search(rb"(?m)^ORCAOS SSH orca (ssh-ed25519 [A-Za-z0-9+/]{68})\r*\n", buf)
+                if host:
+                    client = probes(path,cfg,row,cycle,nonce,mode,host[1].decode())
+                    sent=True
+                    buf=b""
+                    continue
             if media and media != "READ-ONLY" and not selected and b"Install on blank virtual disk" in buf:
                 proc.stdin.write(b"\x1b[B\r")
                 proc.stdin.flush()
@@ -206,8 +211,6 @@ def execute(path,cfg,row,cycle,report,deadline,media=None,refusal=None,owner=Non
                     if proof:
                         # Keep the legacy last matching refusal alongside the ordered attempts.
                         report["refusal"]=failed
-                if sent:
-                    line=COMMAND_PREFIX.sub(b"",line,count=1)
                 if sent and line.startswith(b"PROBE "):
                     safe=observation(line,cycle,cfg)
                     if safe.get("step")=="guest":
@@ -253,6 +256,10 @@ def execute(path,cfg,row,cycle,report,deadline,media=None,refusal=None,owner=Non
                 except sp.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+        if client:
+            if client.poll() is None:
+                client.terminate()
+            client.wait(15)
         report["stopped"]=proc.poll() is not None
 
 
@@ -327,15 +334,13 @@ def main():
                 report["media_attempts"][-1]["unchanged"]=len(before)
             else:
                 require(sha(path/"disk.raw")!=before["disk.raw"],"NO-INSTALL")
-                from e2e.storage import Enrollment
-                owner=Enrollment(report["isolated"])
-                cfg["drives"]=["disk.raw"]
+                create_identity(path)
+                cfg.update(drives=["disk.raw"], ssh=2222)
                 if args.case=="enroll-restart":
                     execute(path,cfg,args.row,0,report,min(start+args.timeout,time.monotonic()+2400),
                             stop_enrollment=True)
                 for cycle in (1,2):
-                    owner.begin(cycle)
-                    execute(path,cfg,args.row,cycle,report,start+args.timeout,owner=owner)
+                    execute(path,cfg,args.row,cycle,report,start+args.timeout)
                 verify_cycles(report,(1,2))
         else:
             profile=root/(name+".json")

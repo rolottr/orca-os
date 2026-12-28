@@ -4,7 +4,7 @@ import shutil
 import socket
 import time
 from orcaos.common import ROOT, require
-from orcaos.network import MANAGEMENT_MAC, MANAGEMENT_SUBNET, MANAGEMENT_ADDRESS
+from .keys import qemu_network, read_public, UPLINK_MAC
 
 
 def cpu_model(cfg):
@@ -40,13 +40,11 @@ def command(vm, cfg):
         args += ["-rtc", "base=2020-01-01T00:00:00,clock=vm"]
     else:
         args += ["-rtc", "base=utc,clock=host"]
-    uplink = "user,model=virtio-net-pci,ipv6=off"
-    if "mac" in cfg:
-        uplink += ",mac="+cfg["mac"]
-    args += ["-nic", uplink]
     if cfg.get("ssh"):
-        args += ["-nic", f"user,model=virtio-net-pci,mac={MANAGEMENT_MAC},restrict=on,ipv6=off,"
-                 f"net={MANAGEMENT_SUBNET},hostfwd=tcp:127.0.0.1:{cfg['ssh']}-{MANAGEMENT_ADDRESS}:22"]
+        args += qemu_network(cfg["ssh"], cfg.get("mac", UPLINK_MAC),
+                             read_public(vm/"identity.pub") if "instance" not in cfg else None)
+    else:
+        args += ["-nic", "user,model=virtio-net-pci,ipv6=off"]
     for i, path in enumerate(cfg["drives"]):
         ro = ",readonly=on" if path.endswith(".iso") else ""
         args += ["-drive", f"file={path},if=none,id=d{i},format=raw{ro}"]

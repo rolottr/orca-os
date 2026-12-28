@@ -18,7 +18,7 @@ review. There are no published downloads or physical installation instructions.
 
 ## Build the portable archive
 
-Use a regular account with Bash, Git, Python 3.9+, Docker with Linux containers,
+Use a regular account with Bash, Git, Python 3.9+, OpenSSH client tools, Docker with Linux containers,
 tar, gzip, cmp, split, grep, cut and `shasum` (Perl Digest::SHA on Linux).
 Allow 30 GiB free in the private workspace plus Docker storage for images
 and volumes. The disk builder stages its raw image and filesystem in the
@@ -186,9 +186,9 @@ Append `--kvm` to each launch for hardware acceleration.
 python3 -m vm.installer --state "$lab/installation"
 ```
 
-The installed system enables serial login only after enrollment succeeds.
-If it fails, save the console error privately. Do not expect a login
-prompt. Start again with a fresh blank guest if recovery is needed.
+The installed guest enrolls the public key automatically. Use
+[private SSH](#private-ssh-access) after setup. If setup fails, save the
+console error privately. Keep the disk and retry without installer media.
 The [qualification guide](qualification.md) tracks remaining installer checks.
 
 ## Start the clean disk directly
@@ -216,7 +216,7 @@ together on their original engine. Resume older images that reject
 `--size` with the checkout that built them.
 
 For manual packaging, start with a fresh context containing only the
-launcher and clean base.
+launcher, key helper and clean base.
 The QEMU process must run on the Docker engine’s native Linux platform.
 Use `linux/arm64` on Apple silicon and `linux/amd64` on x86-64. In both
 cases QEMU runs the same x86-64 guest. For custom builds, match the
@@ -224,7 +224,7 @@ cases QEMU runs the same x86-64 guest. For custom builds, match the
 1000. The guest handles downloads on first boot.
 
 ```bash
-cp vm/launch.py "$lab/context/"
+cp vm/launch.py vm/keys.py "$lab/context/"
 cp "$lab/out/$name.qcow2" "$lab/context/base.qcow2"
 tag="orcaos:${rev:0:12}-amd64"
 archive="$name.docker.tar.gz"
@@ -253,14 +253,16 @@ the block creates a different guest, even under the same account and revision.
 
 ```bash
 guest=$(mktemp -d "$lab/guest.XXXXXXXX")
+ssh-keygen -q -t ed25519 -N '' -C '' -f "$guest/identity"
 volume="orcaos-$(id -u)-${rev:0:12}-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
 docker volume create "$volume" > "$guest/volume"
 printf 'Keep this receipt for restarts %s\n' "$guest/volume"
 printf '%s\n' "$tag" > "$guest/tag"
 ```
 
-Keep Docker logging disabled for interactive sessions so sign-in links and
-mobile QR codes stay out of Docker logs. Use a private, unrecorded console.
+For a managed guest, skip `ssh-keygen` and use the operator’s trusted
+public key file below. The private key stays on the connecting host.
+Keep Docker logging disabled and use a private, unrecorded terminal.
 QEMU uses user-mode NAT through Docker’s bridge. Do not publish ports or
 use host networking. Keep stdin attached across `sudo reboot`. After
 `sudo poweroff` restart from this block with `guest` set to the directory
@@ -275,7 +277,9 @@ safe=(--platform "$platform" --pull=never --read-only --cap-drop ALL
       --security-opt no-new-privileges --pids-limit 128)
 volume=$(cat "$guest/volume")
 docker volume inspect "$volume" > /dev/null
-run=(docker run --rm -it --log-driver=none --network=bridge "${safe[@]}"
+public=$(python3 -B -c 'from pathlib import Path; import sys; from vm.keys import read_public; print(read_public(Path(sys.argv[1])))' "$guest/identity.pub")
+run=(docker run --rm -it --name "$volume" --log-driver=none --network=bridge "${safe[@]}"
+     -e "ORCAOS_PUBLIC_KEY=$public"
      --memory 18g --cpus 4 -v "$volume:/state")
 "${run[@]}" "$tag"
 ```
@@ -316,10 +320,54 @@ cat "$lab/parts/$name.iso.part-"* > "$lab/parts/$name.iso"
 (cd "$lab/parts" && grep -F "  $name.iso" "$lab/out/SHA256SUMS" | shasum -a 256 -c -)
 ```
 
+## Private SSH access
+
+The [starter](../README.md#build-and-start-a-vm) opens the shell for you.
+These instructions cover the manual launches above. Keep the console
+running. The guest creates its own host key on first boot and prints its
+SHA256 fingerprint. Open a second private terminal after `ORCAOS READY`.
+On the first connection compare the fingerprint before accepting it.
+Stop if it differs. Preserve the resulting `known` file for future boots.
+
+**Direct QCOW2 and installer.** Each new state directory gets a separate
+keypair by default. To use a managed key, add
+`--public-key /private/operator.pub` on every launch, including installation.
+Supply one plain OpenSSH Ed25519 public key. If port 2222 is busy, choose
+another loopback port with `--ssh PORT` and match it below.
+
+Set `state` to the same absolute state path as the launch command. Use
+`$lab/installation` for the installer or `$lab/my-vm` for a direct disk.
+Substitute the corresponding host private key path for a managed guest
+and the selected username for a custom build.
+
+```bash
+state="$lab/my-vm"
+ssh -F /dev/null -o IdentitiesOnly=yes -o IdentityAgent=none -o ForwardAgent=no \
+  -o "UserKnownHostsFile=$state/guest/known" -o GlobalKnownHostsFile=/dev/null \
+  -i "$state/guest/identity" -p 2222 orca@127.0.0.1
+```
+
+**Manual Docker.** Set `guest` to the private receipt directory. SSH
+connects via the same local Docker engine without publishing any ports.
+
+```bash
+volume=$(cat "$guest/volume")
+ssh -F /dev/null -o IdentitiesOnly=yes -o IdentityAgent=none -o ForwardAgent=no \
+  -o "UserKnownHostsFile=$guest/known" -o GlobalKnownHostsFile=/dev/null \
+  -o "ProxyCommand=docker exec -i $volume nc 127.0.0.1 2222" \
+  -i "$guest/identity" orca@127.0.0.1
+```
+
+For unattended operation pin the guest host public key from the trusted
+private serial stream (`ORCAOS SSH USER ssh-ed25519 …`) under a unique
+`HostKeyAlias` and use `StrictHostKeyChecking=yes` with that known-hosts
+file. Never accept an unverified network key. Keep all private keys and
+guest state outside the source and build context. See [security](security.md).
+
 ## First boot and reuse
 
-Choose a fresh local password at the serial prompt. The VM creates its own
-machine ID, instance UUID and SSH host key. SSH stays disabled.
+Passwords stay locked and the installed serial console provides no shell.
+The VM creates its own machine ID, instance UUID and SSH host key.
 On QCOW2 and Docker, an interruption just after `useradd` succeeds but
 before the enrollment marker is written leaves an account that setup
 cannot identify as its own. A retry refuses the existing user. Start a
@@ -336,7 +384,7 @@ the same guest to reuse verified inputs. An invalid supplied cache fails
 setup. Replace it with a verified copy. Never substitute newer releases
 if a pinned file is unavailable.
 
-Wait for `ORCAOS READY` and log in. Check the online CPU count with
+Wait for `ORCAOS READY` and use [private SSH](#private-ssh-access). Check the online CPU count with
 `getconf _NPROCESSORS_ONLN` and usable RAM with `grep ^MemTotal: /proc/meminfo`.
 Expect the count in the [size table](#choose-the-guest-size) and slightly
 less RAM than the allocation because Linux reserves some memory.
@@ -348,12 +396,12 @@ before using the VM and after restart. A configured guest must also pass
 doctor. Check the host connection, Docker bridge or QEMU user network if
 DHCP, DNS, UTC time or verified HTTPS fails. Sign in only inside an authorized
 guest with your own provider account. For Orca account sign-in or mobile
-pairing, run `orcaos connect` as your regular guest user in a private
-console. Keep links and QR codes private. See [security](security.md).
+pairing, run `orcaos connect` as your regular guest user in the private
+SSH terminal. Keep links and QR codes private. See [security](security.md).
 On an enrolled QCOW2 or Docker guest, also check
 `sudo journalctl -b -u orcaos-firstboot.service`. Try the [first project](../README.md#first-boot-and-reuse).
 Use `sudo reboot` to test persistence and `sudo poweroff` to exit. Restart
 with the same state and base. Once setup succeeds you can omit the cache.
-Log in at the prompt and check doctor again.
+Reconnect with the same SSH identity and check doctor again.
 Never distribute initialized disks, EFI state, overlays, volumes, console
 logs or the private cache.

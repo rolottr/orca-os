@@ -5,7 +5,7 @@ Use one guest per trust domain. A managed terminal is an administrator. Keep the
 ## Connect your Orca account or phone (optional)
 
 After `ORCAOS READY`, log in as the guest operator and run **`orcaos connect`** without sudo.
-Use a private, unrecorded guest console. Avoid managed terminals, screen sharing and session logs.
+Use a private, unrecorded SSH terminal. Avoid managed terminals, screen sharing and session logs.
 You need Internet access and the running guest server. Press Enter to skip.
 
 1. **Sign in** connects this guest to your Orca account. Open the link in a trusted browser,
@@ -14,7 +14,7 @@ You need Internet access and the running guest server. Press Enter to skip.
 2. **Pair Orca Mobile** signs in if needed, then shows a QR code and link for
    [Orca Relay](https://github.com/stablyai/orca/blob/v1.4.314/docs/site/content/docs/mobile.mdx#firewalls-and-orca-relay).
    Relay uses outbound connections. Leave the guest server on loopback with no port forwarding.
-   Enlarge the console or zoom out to see the entire QR. Tap **Pair** in Orca Mobile, scan it
+   Enlarge the terminal or zoom out to see the entire QR. Tap **Pair** in Orca Mobile, scan it
    and confirm the connection on the phone. Treat both the QR and link like passwords.
    A paired phone can control guest terminals and become guest root.
 
@@ -27,7 +27,7 @@ and check the list again. Closing the terminal does not revoke access.
 
 For projects, use normal package commands such as `npm install` in a trusted Developer worktree or `sudo apt-get update` followed by a reviewed `sudo apt-get install` in the guest. Preview changes with `apt-get -s install PACKAGE` and review any upgrades to catalog packages before accepting them. Replacing pinned packages can make doctor fail and complicate recovery. The [OrcaOS catalog](../UPDATING.md) uses its own checked cache. Automatic APT upgrades are disabled, so plan guest security maintenance separately.
 
-Before changing modules, take a [checkpoint](../UPDATING.md), close managed sessions and use the guest console. A viewer requires [private management](qualification.md#optional-private-management) configured when creating the VM.
+Before changing modules, take a [checkpoint](../UPDATING.md), close managed sessions and use the private SSH shell. A viewer requires a [private tunnel](qualification.md#optional-private-management).
 
 Add desktop with `sudo orcaos add desktop`. From a live managed shell run `orcaos desktop start`, then `orcaos desktop exec xterm`, `orcaos desktop screenshot shot.png` or `orcaos desktop attach`. Attach displays a private ticket and a separate VNC password on a TTY. With the verified local Orca client on PATH, use `--viewer PORT` on a separate private tunnel, entering the ticket only at its hidden prompt. Connect one VNC client on loopback with the password. Reattaching replaces the ticket. Stopping the lease or replacing the display revokes the forward. Keep terminal transcripts private. Same-UID sessions can deliberately bypass these boundaries. A replaced terminal needs a new lease.
 
@@ -45,8 +45,7 @@ Choose `tailscale` under **modules** in the wizard or run `sudo orcaos add tails
 The guest downloads the [pinned Linux archive](../locks/tailscale.json) on first selection,
 even with a private cache ISO. Installation leaves it disconnected. Keep NAT enabled.
 
-Log in as the guest operator on a private, unrecorded guest console or the configured
-private SSH terminal. Run `orcaos tailscale` commands without sudo or redirection.
+Log in as the guest operator on a private, unrecorded SSH terminal. Run `orcaos tailscale` commands without sudo or redirection.
 Every guest agent can use the guest's tailnet access, so restrict this device to the
 destinations it needs in your tailnet policy.
 
