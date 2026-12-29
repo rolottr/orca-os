@@ -1,42 +1,165 @@
 #!/usr/bin/env python3
-"""Run only inside a disposable Ubuntu 26.04 acquisition container after apt-get update."""
+"""Resolve a full catalog from signed Ubuntu indexes, without installing packages."""
+import argparse
 import json
+import os
 from pathlib import Path
+import re
 import subprocess as sp
 import sys
+import tempfile
 from urllib.parse import unquote, urlsplit
 
-arch, catalog, dest = sys.argv[1:]
-if arch not in ("arm64", "amd64") or not Path("/.dockerenv").exists():
-    sys.exit("Use an isolated acquisition container")
-opts = ["-o", "APT::Architecture="+arch, "-o", "Dir::State::status=/dev/null"]
-groups = json.loads(Path(catalog).read_text())
-packages = sorted(set(" ".join(groups.values()).split()))
-uris = sp.check_output(["apt-get", *opts, "--no-install-recommends", "--print-uris",
-                        "-y", "install", *packages], stdin=sp.DEVNULL, text=True)
-need = set()
-for row in uris.splitlines():
-    if row.startswith("'http"):
-        url = urlsplit(row.split("'")[1])
-        prefix, sep, name = unquote(url.path).partition("/pool/")
-        if prefix not in ("/ubuntu", "/ubuntu-ports") or not sep or ".." in name.split("/"):
-            sys.exit("Unexpected repository layout")
-        need.add("pool/"+name)
-if len(need) < len(packages):
-    sys.exit("Incomplete Ubuntu index")
-found = {}
-proc = sp.Popen(["apt-cache", *opts, "dumpavail"], stdin=sp.DEVNULL, stdout=sp.PIPE, text=True)
-fields = {}
-for line in proc.stdout:
-    if line.strip():
-        if not line.startswith(" "):
-            key, _, value = line.partition(": ")
-            fields[key] = value.strip()
-        continue
-    path = fields.get("Filename")
-    if path in need and fields.get("Architecture") in (arch,"all"):
-        found[fields["Package"]] = [fields[k] for k in ("Version", "Filename", "SHA256", "Size")]
-    fields.clear()
-if proc.wait() or len(found) != len(need):
-    sys.exit("Missing signed package records "+str(need-{v[1] for v in found.values()})[:256])
-Path(dest).write_text(json.dumps(found, sort_keys=True, indent=1)+"\n")
+ROOT = Path(__file__).resolve().parents[1]
+MIRROR = {"amd64": "https://archive.ubuntu.com/ubuntu/",
+          "arm64": "https://ports.ubuntu.com/ubuntu-ports/"}
+
+# The pinned Ubuntu base has APT, dpkg and the archive keyring, but no Python
+# or CA bundle. Pass public roots on stdin and keep all lists on tmpfs.
+UPDATE = r"""
+set -euo pipefail
+arch=$1
+mirror=$2
+shift 2
+cat >/tmp/roots.pem
+mkdir -p /tmp/lists/partial /tmp/cache/archives/partial
+echo '#clear APT::Update::Post-Invoke;' >/tmp/isolated.conf
+for suite in resolute resolute-updates resolute-security; do
+    age=''
+    if [ "$suite" != resolute ]; then age='valid-until-max=604800'; fi
+    echo "deb [arch=$arch signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg $age] $mirror $suite main universe"
+done >/tmp/ubuntu.list
+opts=(-c /tmp/isolated.conf -o APT::Architecture="$arch" -o Dir::State::status=/dev/null
+      -o Dir::Etc::sourcelist=/tmp/ubuntu.list -o Dir::Etc::sourceparts=-
+      -o Dir::State::lists=/tmp/lists -o Dir::Cache=/tmp/cache
+      -o Acquire::https::CaInfo=/tmp/roots.pem -o Acquire::Languages=none
+      -o Acquire::Retries=2 -o Acquire::https::Timeout=30
+      -o APT::Get::Always-Include-Phased-Updates=true)
+apt-get "${opts[@]}" --error-on=any update >&2
+for suite in resolute resolute-updates resolute-security; do
+    release=(/tmp/lists/*_dists_"$suite"_InRelease)
+    grep -Fx "Suite: $suite" "${release[0]}" >&2
+    grep '^Date: ' "${release[0]}" >&2
+    sha256sum "${release[0]}" >&2
+done
+apt-get "${opts[@]}" --no-install-recommends --print-uris -y install "$@" > /tmp/uris
+grep "^'" /tmp/uris
+echo END-URIS
+mapfile -t names < <(grep "^'" /tmp/uris | cut -d' ' -f2 | cut -d_ -f1)
+apt-cache "${opts[@]}" show "${names[@]}"
+"""
+
+COMPARE = r"""
+set -eu
+while read -r pkg version old; do
+    dpkg --compare-versions "$version" gt "$old" || {
+        echo "Refusing $pkg $old -> $version" >&2
+        exit 1
+    }
+done
+"""
+
+
+def fresh(arch, packages, previous):
+    # The reviewed cache also covers dependencies of the installed base image.
+    # An empty-status solve of just the catalog can silently drop those.
+    old = json.loads(previous.read_text())
+    packages = sorted(set(packages) | old.keys())
+    if not all(re.fullmatch(r"[a-z0-9][a-z0-9+.-]*", name) for name in packages):
+        sys.exit("Invalid Ubuntu package name")
+    endpoint = os.environ.get("DOCKER_HOST")
+    if not endpoint or os.environ.get("DOCKER_CONTEXT"):
+        endpoint = sp.check_output(["docker", "context", "inspect", "--format",
+                                    "{{.Endpoints.docker.Host}}"], text=True).strip()
+    if not endpoint.startswith("unix:///") or not os.getuid():
+        sys.exit("Use a local Docker socket and an unprivileged user")
+    image = (ROOT/"vm/runner.Dockerfile").read_text().splitlines()[0].removeprefix("FROM ")
+    if not re.fullmatch("ubuntu@sha256:[a-f0-9]{64}", image):
+        sys.exit("Expected a pinned Ubuntu base in vm/runner.Dockerfile")
+    roots = next((p.read_bytes() for p in (Path("/etc/ssl/certs/ca-certificates.crt"),
+                                          Path("/etc/ssl/cert.pem")) if p.is_file()), None)
+    if not roots or b"PRIVATE KEY" in roots:
+        sys.exit("Public system CA bundle required")
+    with tempfile.TemporaryDirectory() as config:
+        box = ["docker", "--host", endpoint, "--config", config, "run", "--rm", "-i",
+               "--user", "1000:1000", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+               "--read-only", "--log-driver=none", "--pids-limit=64", "--cpus=2",
+               "--memory=1g", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=512m"]
+        result = sp.check_output([*box, "--network=bridge", image, "bash", "-c", UPDATE,
+                                  "--", arch, MIRROR[arch], *packages], input=roots).decode()
+        urls, records = result.split("\nEND-URIS\n", 1)
+        found = resolve(arch, packages, urls, records, MIRROR[arch])
+        changes = [f"{name} {found[name][0]} {old[name][0]}\n"
+                   for name in old if old[name] != found[name]]
+        if changes:
+            sp.run([*box, "--network=none", "--pull=never", image, "bash", "-c", COMPARE],
+                   input="".join(changes), text=True, check=True)
+        return found
+
+
+def resolve(arch, packages, urls, records, mirror=None):
+    need = set()
+    for row in urls.splitlines():
+        if not row.startswith("'"):
+            continue
+        url = row.split("'")[1]
+        parsed = urlsplit(url)
+        prefix, sep, suffix = unquote(parsed.path).partition("/pool/")
+        name = "pool/"+suffix
+        if ((mirror and not url.startswith(mirror)) or parsed.scheme not in ("https", "http")
+                or prefix not in ("/ubuntu", "/ubuntu-ports") or not sep or ".." in name.split("/") or
+                not re.fullmatch(r"pool/(main|universe)/[A-Za-z0-9+._~/-]+_(all|"+arch+r")\.deb", name)):
+            sys.exit("Unexpected repository URL or architecture")
+        need.add(name)
+    found = {}
+    for paragraph in records.split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in paragraph.splitlines()
+                      if not line.startswith(" ") and ": " in line)
+        if fields.get("Filename") not in need:
+            continue
+        pkg = fields["Package"]
+        item = [fields[k] for k in ("Version", "Filename", "SHA256", "Size")]
+        if (not re.fullmatch(r"[a-z0-9][a-z0-9+.-]*", pkg) or
+                not re.fullmatch(r"[0-9][A-Za-z0-9.:+~-]*", item[0]) or
+                fields["Architecture"] not in (arch, "all") or
+                not item[1].endswith("_"+fields["Architecture"]+".deb") or
+                not re.fullmatch("[a-f0-9]{64}", item[2]) or int(item[3]) <= 0 or
+                found.get(pkg, item) != item):
+            sys.exit("Invalid or conflicting package record for "+pkg)
+        found[pkg] = item
+    if len(found) != len(need) or not set(packages) <= found.keys():
+        missing = (need-{v[1] for v in found.values()}) | (set(packages)-found.keys())
+        sys.exit("Missing signed package records "+str(missing)[:256])
+    return found
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("arch", choices=MIRROR)
+    parser.add_argument("catalog", type=Path)
+    parser.add_argument("dest", type=Path)
+    parser.add_argument("--fresh", type=Path, metavar="OLD_LOCK",
+                        help="fetch new indexes in local Docker and reject downgrades")
+    args = parser.parse_args()
+    groups = json.loads(args.catalog.read_text())
+    packages = sorted(set(" ".join(groups.values()).split()))
+    if args.fresh:
+        found = fresh(args.arch, packages, args.fresh)
+    else:
+        if not Path("/.dockerenv").exists():
+            sys.exit("Use an isolated Ubuntu acquisition container with updated target indexes or --fresh")
+        opts = ["-o", "APT::Architecture="+args.arch, "-o", "Dir::State::status=/dev/null"]
+        urls = sp.check_output(["apt-get", *opts, "--no-install-recommends", "--print-uris",
+                                "-y", "install", *packages], stdin=sp.DEVNULL, text=True)
+        names = [row.split()[1].split("_")[0] for row in urls.splitlines() if row.startswith("'")]
+        records = sp.check_output(["apt-cache", *opts, "show", *names], text=True)
+        found = resolve(args.arch, packages, urls, records)
+    with args.dest.open("x") as out:
+        out.write(json.dumps(found, sort_keys=True, indent=1)+"\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except sp.CalledProcessError:
+        sys.exit("Ubuntu resolution failed. Inspect the APT and Docker messages above.")

@@ -17,7 +17,7 @@ if sp.check_output(["git","status","--porcelain"]) or dest.parent.stat().st_mode
 allow=("LICENSE NOTICE.md README.md UPDATING.md docs/qualification.md docs/setup-by-hand.md "
        "docs/security.md docs/daily-use.md docs/distribution.md docs/assets/orca-os-social.png "
        "setup bin catalog locks profiles guest orcaos vm stick e2e "
-       "tools/export tools/catalog-bump tools/resolve-apt").split()
+       "tools/export tools/catalog-bump tools/resolve-apt tools/refresh_vendor.py").split()
 commit=sp.check_output(["git","rev-parse","HEAD"]).strip()+b"\n"
 paths=sp.check_output(["git","ls-files","-z","--",*allow]).decode().split("\0")
 with dest.open("xb") as file, tarfile.open(fileobj=file,mode="w:gz") as archive:
