@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess as sp
 import sys
 import uuid
 
@@ -31,7 +32,32 @@ def check_packages(plan, changed):
             "PREINSTALLED-PACKAGES")
 
 
-def prepare():
+def factory_phase(phase):
+    print("\nORCAOS FACTORY PHASE "+phase, flush=True)
+
+
+def factory_run(action):
+    try:
+        action()
+    except Exception as error:
+        # Report only a bounded diagnostic code. Never forward command arguments or stderr.
+        if isinstance(error, (sp.CalledProcessError, sp.TimeoutExpired)):
+            command = Path(error.cmd[0]).name.upper()
+            status = "TIMEOUT" if isinstance(error, sp.TimeoutExpired) else "EXIT-"+str(error.returncode)
+            code = command+"-"+status
+        elif isinstance(error, OSError):
+            code = "OS-ERROR-"+str(error.errno)
+        elif type(error) is ValueError and re.fullmatch("[A-Z][A-Z0-9-]{1,63}", str(error)):
+            code = str(error)
+        else:
+            code = type(error).__name__.upper()
+        if not re.fullmatch("[A-Z0-9][A-Z0-9.-]{0,63}", code):
+            code = "UNEXPECTED-ERROR"
+        print("\nORCAOS FACTORY FAILED "+code, flush=True)
+        raise SystemExit(1) from None
+
+
+def prepare(*, factory=False):
     # A running VM and its live root are never valid build targets.
     require(os.getuid() == 0 and ROOT == OPT/"rescue" and
             not os.path.samefile("/", "/proc/1/root") and
@@ -48,13 +74,22 @@ def prepare():
     os.umask(0o022)
     for pin in plan["vendor"].values():
         verify(CACHE/pin["sha256"], pin["sha256"], pin["size"])
-    print("OrcaOS installing locked packages in the offline target", flush=True)
+    if factory:
+        factory_phase("APT-PREFLIGHT")
+    else:
+        print("OrcaOS installing locked packages in the offline target", flush=True)
     before = installed()
-    changes, added = apt_apply(plan, apt_preflight(plan), in_target=True)
+    prepared = apt_preflight(plan)
+    if factory:
+        factory_phase("APT-INSTALL")
+    changes, added = apt_apply(plan, prepared, in_target=True)
     check_packages(plan, changes)
     owned = set(added) | (plan["packages"].keys() - before.keys())
     shutil.rmtree(STATE/"repo")
-    print("OrcaOS staging verified vendor tools in the offline target", flush=True)
+    if factory:
+        factory_phase("VENDOR")
+    else:
+        print("OrcaOS staging verified vendor tools in the offline target", flush=True)
     stage(None, plan, PREPARED)
     atomic(RECEIPT, dict(plan=plan, packages=changes, owned=sorted(owned), manifest=info["manifest"],
                          commit=info["commit"]))
@@ -100,4 +135,7 @@ def activate_preinstalled(info):
 
 
 if __name__ == "__main__":
-    prepare()
+    if sys.argv[1:] == ["--factory"]:
+        factory_run(lambda: prepare(factory=True))
+    else:
+        prepare()

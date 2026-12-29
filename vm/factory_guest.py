@@ -1,5 +1,6 @@
 """Run only on the disposable, disconnected QEMU appliance, never on a published disk."""
 import contextlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -7,8 +8,9 @@ import subprocess as sp
 import sys
 
 sys.path.insert(0, "/opt/orcaos/rescue")
-from orcaos.common import read, require, run
+from orcaos.common import read, require, run, unique
 from orcaos.packages import copy_cache, verify
+from orcaos.preinstall import factory_phase, factory_run
 from orcaos.profile import resolve
 
 TARGET = Path("/mnt")
@@ -25,14 +27,22 @@ def mount(source, directory, *options):
 
 
 def filesystem_check():
-    code = sp.call(["e2fsck", "-pf", "/dev/vdb1"], stdin=sp.DEVNULL)
+    code = sp.call(["e2fsck", "-pf", "/dev/vdb1"], stdin=sp.DEVNULL, timeout=900)
     require(code in (0, 1), "TARGET-FILESYSTEM")
+
+
+def check_signatures(device):
+    # Listing signatures uses --output. Lowercase -o selects an offset for erasure.
+    probe = sp.run(["wipefs", "--json", "--output", "TYPE", device], stdin=sp.DEVNULL,
+                   capture_output=True, timeout=60, check=True)
+    require(not probe.stderr and json.loads(probe.stdout, object_pairs_hook=unique) == {"signatures": []},
+            "TARGET-SIGNATURE")
 
 
 def install(plan):
     state = TARGET/"var/lib/orcaos"
     cache = state/"cache"
-    print("OrcaOS copying and verifying locked archives", flush=True)
+    factory_phase("CACHE")
     copy_cache(MEDIA/"cache", cache, "amd64")
     if "tailscale" in plan["groups"]:
         pin = plan["vendor"]["tailscale"]
@@ -55,9 +65,11 @@ def install(plan):
         ssh = Path("/run/offline-ssh")
         run("cp", "-a", TARGET/"etc/ssh", ssh)
         mounts.enter_context(mount(ssh, TARGET/"etc/ssh", "--bind"))
+        factory_phase("PREINSTALL")
         sp.run(["chroot", TARGET, "/usr/bin/env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
                 "HOME=/root", "LC_ALL=C", "SYSTEMD_OFFLINE=1", "/usr/bin/python3", "-I",
-                "/opt/orcaos/rescue/orcaos/preinstall.py"], stdin=sp.DEVNULL, check=True)
+                "/opt/orcaos/rescue/orcaos/preinstall.py", "--factory"], stdin=sp.DEVNULL, check=True)
+    factory_phase("AUDIT")
     policy.unlink()
     for path in ssh.glob("ssh_host_*"):
         path.unlink()
@@ -86,6 +98,7 @@ def install(plan):
 
 
 def main():
+    factory_phase("PREFLIGHT")
     require(os.getuid() == 0 and run("systemd-detect-virt", "--vm") == "qemu" and
             Path("/sys/class/dmi/id/product_serial").read_text().strip() == "orcaos-factory", "FACTORY-ONLY")
     run("udevadm", "settle", "--timeout=120")
@@ -95,10 +108,10 @@ def main():
             run("lsblk", "-dn", "-o", "SERIAL", "/dev/vdc") == "orcaos-inputs" and
             Path("/sys/class/block/vdc/ro").read_text().strip() == "1" and
             run("lsblk", "-nr", "-o", "NAME", "/dev/vdb") == "vdb" and
-            run("blockdev", "--getsize64", "/dev/vdb") == str(64 << 30) and
-            not run("wipefs", "-n", "-o", "TYPE", "/dev/vdb"), "FACTORY-ONLY")
+            run("blockdev", "--getsize64", "/dev/vdb") == str(64 << 30), "FACTORY-ONLY")
+    check_signatures("/dev/vdb")
     with mount("/dev/vdc", MEDIA, "-t", "iso9660", "-o", "ro,nodev,nosuid,noexec"):
-        print("OrcaOS preparing the unbooted target", flush=True)
+        factory_phase("COPY")
         zeros = bytes(4 << 20)
         with (MEDIA/"base.raw").open("rb") as source, open("/dev/vdb", "r+b") as disk:
             while chunk := source.read(len(zeros)):
@@ -108,26 +121,29 @@ def main():
                     disk.write(chunk)
             disk.flush()
             os.fsync(disk.fileno())
+        factory_phase("PARTITION")
         run("blockdev", "--rereadpt", "/dev/vdb")
         run("udevadm", "settle")
         run("growpart", "/dev/vdb", "1")
         run("udevadm", "settle")
         require(int(Path("/sys/class/block/vdb1/size").read_text()) * 512 > 32 << 30,
                 "TARGET-PARTITION")
+        factory_phase("RESIZE")
         filesystem_check()
         run("resize2fs", "/dev/vdb1", timeout=600)
+        factory_phase("MOUNT")
         with mount("/dev/vdb1", TARGET), contextlib.ExitStack() as mounts:
             for number, label, directory in ((13, "BOOT", "boot"), (15, "UEFI", "boot/efi")):
                 device = f"/dev/vdb{number}"
-                require(run("blkid", "-s", "LABEL", "-o", "value", device) == label, "BOOT-LAYOUT")
+                require(run("blkid", "-p", "-s", "LABEL", "-o", "value", device) == label, "BOOT-LAYOUT")
                 mounts.enter_context(mount(device, TARGET/directory))
             info = read(TARGET/"etc/orcaos/distribution.json")
             install(resolve(info["profile"]))
+        factory_phase("FINAL-CHECK")
         filesystem_check()
     run("sync")
-    print("ORCAOS FACTORY SEALED", flush=True)
+    print("\nORCAOS FACTORY SEALED", flush=True)
 
 
 if __name__ == "__main__":
-    main()
-    sp.run(["systemctl", "poweroff", "--no-block"], check=True)
+    factory_run(main)

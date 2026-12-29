@@ -2,10 +2,11 @@
 import argparse
 import os
 from pathlib import Path
+import re
+import select
 import shutil
 import subprocess as sp
-import sys
-import tempfile
+import time
 
 from orcaos.common import ROOT, read, require, run, sha
 from orcaos.packages import hashes, verify
@@ -15,6 +16,20 @@ from .distribute import ARCH, build_disk, download
 
 INPUTS = ROOT.parent/"inputs"
 CACHE = INPUTS/"cache"/ARCH
+PHASES = {
+    b"PREFLIGHT": ("checking the appliance and blank target", 300),
+    b"COPY": ("copying the unbooted disk", 1200),
+    b"PARTITION": ("growing the target partition", 600),
+    b"RESIZE": ("checking and expanding the filesystem", 1600),
+    b"MOUNT": ("checking the boot partitions", 600),
+    b"CACHE": ("copying and verifying the archives", 1200),
+    b"PREINSTALL": ("checking the offline installation plan", 600),
+    b"APT-PREFLIGHT": ("indexing and simulating locked packages", 1800),
+    b"APT-INSTALL": ("installing locked packages", 2100),
+    b"VENDOR": ("staging verified vendor tools", 1800),
+    b"AUDIT": ("checking the target for enrollment state", 900),
+    b"FINAL-CHECK": ("checking and syncing the unmounted disk", 1200),
+}
 
 
 def collect(plan):
@@ -26,6 +41,73 @@ def collect(plan):
     if "tailscale" in plan["groups"]:
         pin = plan["vendor"]["tailscale"]
         fetch(INPUTS/"tailscale", pin["url"], pin["sha256"], pin["size"])
+
+
+def watch(proc, target):
+    start = phase_start = time.monotonic()
+    phase, limit = "booting the appliance", 900
+    seen = set()
+    sealed = False
+    tail = b""
+    report_at = start + 120
+    previous_size = 0
+    while True:
+        now = time.monotonic()
+        deadline = min(phase_start + limit, start + 10800)
+        require(now < deadline, f"FACTORY-TIMEOUT while {phase} after {int(now-phase_start)}s")
+        if now >= report_at:
+            size = target.stat().st_size >> 20
+            if size > previous_size:
+                print(f"OrcaOS factory {phase} ({int(now-phase_start)}s, target {size} MiB)", flush=True)
+                previous_size = size
+            report_at = now + 120
+        if not select.select([proc.stdout], [], [], min(deadline, report_at)-now)[0]:
+            continue
+        chunk = os.read(proc.stdout.fileno(), 16384)
+        if not chunk:
+            break
+        lines = (tail+chunk).split(b"\n")
+        tail = lines.pop()[:256]
+        for line in lines:
+            line = line.rstrip(b"\r")
+            if line.startswith(b"ORCAOS FACTORY FAILED") or b"Failed to start orcaos-firstboot.service" in line:
+                match = re.fullmatch(rb"ORCAOS FACTORY FAILED ([A-Z0-9][A-Z0-9.-]{0,63})", line)
+                reason = match[1].decode("ascii") if match else "SERVICE"
+                raise ValueError(f"FACTORY-FAILED while {phase} ({reason})")
+            if sealed:
+                continue
+            if line == b"ORCAOS FACTORY SEALED":
+                sealed = True
+                phase, limit = "waiting for appliance shutdown", 120
+            elif line.startswith(b"ORCAOS FACTORY PHASE "):
+                key = line.removeprefix(b"ORCAOS FACTORY PHASE ")
+                if key not in PHASES or key in seen:
+                    continue
+                seen.add(key)
+                phase, limit = PHASES[key]
+            else:
+                continue
+            phase_start = time.monotonic()
+            print(f"OrcaOS factory {phase} (+{int(phase_start-start)}s, limit {limit}s)", flush=True)
+    try:
+        code = proc.wait(timeout=5)
+    except sp.TimeoutExpired:
+        raise ValueError(f"FACTORY-SERIAL-CLOSED while {phase}") from None
+    require(code == 0 and sealed, f"FACTORY-FAILED while {phase} (QEMU exit {code}, sealed={sealed})")
+    print("ORCAOS FACTORY SEALED", flush=True)
+
+
+def run_appliance(command, work):
+    with sp.Popen(command, cwd=work, stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.STDOUT) as proc:
+        try:
+            watch(proc, work/"target.qcow2")
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except sp.TimeoutExpired:
+                    proc.kill()
 
 
 def appliance(work, offset, output, plan):
@@ -44,7 +126,8 @@ def appliance(work, offset, output, plan):
     service = "/etc/systemd/system/orcaos-firstboot.service"
     (work/"factory.service").write_text("""[Unit]
 After=local-fs.target systemd-udev-trigger.service
-OnFailure=poweroff.target
+FailureAction=poweroff-force
+SuccessAction=poweroff-force
 [Service]
 Type=oneshot
 TimeoutStartSec=0
@@ -73,28 +156,11 @@ ExecStart=/usr/bin/python3 -I /opt/orcaos/factory.py
                "-drive", "if=none,id=inputs,format=raw,file=inputs.iso,readonly=on",
                "-device", "virtio-blk-pci,drive=inputs,serial=orcaos-inputs"]
     print("OrcaOS starting disconnected QEMU factory", flush=True)
-    with tempfile.TemporaryFile(dir=work) as log:
-        with sp.Popen(command, cwd=work, stdin=sp.DEVNULL, stdout=log) as proc:
-            try:
-                for _ in range(240):
-                    try:
-                        proc.wait(timeout=45)
-                        break
-                    except sp.TimeoutExpired:
-                        print("OrcaOS factory in progress", flush=True)
-                else:
-                    raise ValueError("FACTORY-TIMEOUT")
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-        log.seek(0)
-        lines = log.read().decode(errors="replace").splitlines()
-        if proc.returncode != 0 or "ORCAOS FACTORY SEALED" not in lines:
-            print("\n".join(lines[-80:]), file=sys.stderr)
-            raise ValueError("FACTORY-FAILED")
-        for line in lines:
-            if line.startswith(("OrcaOS ", "ORCAOS FACTORY")):
-                print(line, flush=True)
+    try:
+        run_appliance(command, work)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    print("OrcaOS checking and compressing the sealed disk", flush=True)
     run("qemu-img", "check", "-f", "qcow2", "target.qcow2", cwd=work)
     run("qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", "-c", "-o", "compression_type=zstd",
         "target.qcow2", output,
