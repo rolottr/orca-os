@@ -12,6 +12,7 @@ import uuid
 sys.path.insert(0, "/opt/orcaos/rescue")
 from orcaos.common import ARCH, CACHE, ETC, ROOT, STATE, atomic, guard, read, require, run, username
 from orcaos.packages import copy_cache
+from orcaos.preinstall import activate_preinstalled
 from orcaos.network import checks, ready, wait_dhcp
 from orcaos.profile import ON_DEMAND, hardware, resolve
 from orcaos.transaction import apply
@@ -23,9 +24,13 @@ def enroll(info):
     user = username(info["user"])
     public = firmware_key()
     require(run("findmnt", "-n", "-o", "SOURCE", "/") == "/dev/vda1", "ROOT-DISK")
-    if int(Path("/sys/class/block/vda1/size").read_text()) * 512 < 32 << 30:
-        run("growpart", "/dev/vda", "1")
-    run("resize2fs", "/dev/vda1")
+    small = int(Path("/sys/class/block/vda1/size").read_text()) * 512 < 32 << 30
+    if "preinstalled" in info:
+        require(not small, "PREINSTALLED-DISK-SIZE")
+    else:
+        if small:
+            run("growpart", "/dev/vda", "1")
+        run("resize2fs", "/dev/vda1")
     machine = Path("/etc/machine-id").read_text().strip()
     marker = ETC/"enrolling.json"
     owner = dict(user=user, machine=machine, public=public)
@@ -72,6 +77,13 @@ def main():
     if not (ETC/"instance.json").exists():
         enroll(info)
     user = guard()
+    if "preinstalled" in info:
+        require(not Path("/sys/class/block/vdb").exists(), "DETACH-CACHE")
+        print("OrcaOS activating preinstalled tools", flush=True)
+        activate_preinstalled(info)
+        (ETC/"configured").touch()
+        return ready(user)
+    require(not (ETC/"preinstalled.json").exists(), "UNEXPECTED-PREINSTALL")
     if not CACHE.exists():
         incoming = STATE/"incoming"
         if Path("/sys/class/block/vdb").exists():

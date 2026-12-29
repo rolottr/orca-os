@@ -60,7 +60,14 @@ def unpack(src, dest):
 
 
 def verify_elf(user, path):
-    head = as_user(user,"readelf", "-h", "-l", "-n", path)
+    def inspect(*args):
+        if user is None:
+            # The offline target has no operator, user session or instance metadata.
+            return run("setpriv", "--reuid=nobody", "--regid=nogroup", "--clear-groups",
+                       "--no-new-privs", "env", "-i", "PATH=/usr/bin:/bin", "LC_ALL=C", *args)
+        return as_user(user, *args)
+
+    head = inspect("readelf", "-h", "-l", "-n", path)
     require("ELF64" in head and "little endian" in head and "x86-64-v4" not in head, "ELF-ABI")
     require(("AArch64" if ARCH == "arm64" else "Advanced Micro Devices X86-64") in head,
             "ELF-ARCH")
@@ -68,7 +75,7 @@ def verify_elf(user, path):
     if interp:
         loader = interp.group(1)
         require(loader == ("/lib/ld-linux-aarch64.so.1" if ARCH=="arm64" else "/lib64/ld-linux-x86-64.so.2"), "ELF-ABI")
-        require("not found" not in as_user(user, loader, "--list", path), "ELF-LIBS")
+        require("not found" not in inspect(loader, "--list", path), "ELF-LIBS")
 
 
 def blood(user, plan, dest):

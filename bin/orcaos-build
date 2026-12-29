@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Build a versioned private amd64 disk and a native Docker runtime."""
+import argparse
+import contextlib
+import fcntl
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess as sp
+import sys
+import tarfile
+import tempfile
+import uuid
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from orcaos.common import ROOT, atomic, read, require, sha
+from orcaos.packages import hashes
+from vm.prebuilt import (FILES, HOME, IMAGE_ID, checksums, engine, labels, location, output,
+                         private, receipt, selection, verify_image, version)
+
+CLOUD = "ubuntu-26.04-minimal-cloudimg-amd64.img"
+
+
+def inputs(source, build):
+    # Reuse only the selected inputs. The factory checks signatures and every digest again.
+    paths = {}
+    if source:
+        private(source)
+    archives = hashes("amd64")
+    pins = archives.copy()
+    if "tailscale" in build["profile"]["modules"]:
+        pin = read(ROOT/"locks/tailscale.json")["amd64"]
+        pins[pin["sha256"]] = pin["size"]
+    for digest, size in pins.items():
+        name = "cache/amd64/"+digest if digest in archives else "tailscale"
+        options = [HOME/"blobs"/digest]
+        if source:
+            options.insert(0, source/"cache/amd64"/digest)
+        for option in options:
+            if os.path.lexists(option):
+                require(stat.S_ISREG(option.lstat().st_mode) and option.stat().st_size == size and
+                        sha(option) == digest, "Bad retained input "+digest)
+                paths[name] = option
+                break
+    clouds = [HOME/build["cloud"]]
+    if source:
+        clouds.insert(0, source/"cloud")
+    for cloud in clouds:
+        names = [CLOUD, "SHA256SUMS", "SHA256SUMS.gpg"]
+        if all((cloud/n).is_file() and not (cloud/n).is_symlink() for n in names) and sha(cloud/CLOUD) == build["cloud"]:
+            paths.update({"cloud/"+n: cloud/n for n in names})
+            break
+    return paths
+
+
+def seed(box, tool, archive, selected, paths):
+    with sp.Popen([*box, "-i", "--network=none", tool, "tar", "-xf", "-", "-C", "/work"],
+                  stdin=sp.PIPE) as proc:
+        with proc.stdin, tarfile.open(fileobj=proc.stdin, mode="w|") as stream:
+            for directory in ("src", "inputs", "inputs/cache", "inputs/cache/amd64", "inputs/cloud", "out"):
+                info = tarfile.TarInfo(directory)
+                info.type = tarfile.DIRTYPE
+                info.mode = 0o700
+                stream.addfile(info)
+            with tarfile.open(archive, "r:gz") as source:
+                for entry in source:
+                    require(entry.isfile() and not entry.name.startswith("/") and ".." not in Path(entry.name).parts,
+                            "Unsafe export file")
+                    file = source.extractfile(entry)
+                    entry.name = "src/"+entry.name
+                    stream.addfile(entry, file)
+            stream.add(selected, "inputs/selected.json")
+            for name, file in paths.items():
+                stream.add(file, "inputs/"+name, recursive=False)
+        require(proc.wait() == 0, "Factory input transfer failed.")
+
+
+def remember(box, tool, build, supplied):
+    # Cache only downloads from this run. An explicitly supplied tree stays untouched.
+    missing = {"cache/amd64/"+digest: HOME/"blobs"/digest for digest in hashes("amd64")}
+    if "tailscale" in build["profile"]["modules"]:
+        missing["tailscale"] = HOME/"blobs"/read(ROOT/"locks/tailscale.json")["amd64"]["sha256"]
+    for name in (CLOUD, "SHA256SUMS", "SHA256SUMS.gpg"):
+        missing["cloud/"+name] = HOME/build["cloud"]/name
+    for name in supplied:
+        del missing[name]
+    if not missing:
+        return
+    with sp.Popen([*box, "--network=none", tool, "tar", "-C", "/work/inputs", "-cf", "-", *missing],
+                  stdout=sp.PIPE) as proc:
+        with tarfile.open(fileobj=proc.stdout, mode="r|") as stream:
+            for entry in stream:
+                require(entry.isfile() and entry.name in missing, "Unexpected input returned by factory.")
+                dest = missing.pop(entry.name)
+                dest.parent.mkdir(exist_ok=True)
+                private(dest.parent)
+                with tempfile.NamedTemporaryFile(dir=dest.parent) as tmp:
+                    shutil.copyfileobj(stream.extractfile(entry), tmp)
+                    tmp.flush()
+                    if dest.parent.name == "blobs":
+                        require(sha(Path(tmp.name)) == dest.name, "Cache transfer digest mismatch.")
+                    if not os.path.lexists(dest):
+                        os.link(tmp.name, dest)
+        proc.stdout.read()
+        require(proc.wait() == 0 and not missing, "Factory download cache transfer failed.")
+
+
+@contextlib.contextmanager
+def factory(docker, platform, lab):
+    name = "orcaos-factory-"+uuid.uuid4().hex
+    build = [*docker, "build", "--platform", platform, "--provenance=false"]
+    sp.run([*build, "--iidfile", lab/"tool.id", "-t", name, "-"],
+           input=(ROOT/"vm/runner.Dockerfile").read_bytes(), check=True)
+    try:
+        tool = (lab/"tool.id").read_text().strip()
+        require(IMAGE_ID.fullmatch(tool) and
+                output(*docker, "image", "inspect", "--format", "{{.Id}}", name) == tool, "Invalid tool ID.")
+        output(*docker, "volume", "create", name)
+        try:
+            box = [*docker, "run", "--rm", "--pull=never", "--platform", platform, "--read-only",
+                   "--cap-drop=ALL", "--security-opt=no-new-privileges", "--log-driver=none",
+                   "--user=1000:1000", "--tmpfs=/tmp:rw,nosuid,nodev,size=256m",
+                   "--memory=6g", "--cpus=2", "--pids-limit=128", "-v", name+":/work"]
+            yield box, tool, name
+        finally:
+            sp.run([*docker, "volume", "rm", name], check=True, stdout=sp.DEVNULL)
+    finally:
+        sp.run([*docker, "image", "rm", "--no-prune", name], check=True, stdout=sp.DEVNULL)
+
+
+def assemble(docker, build, lab, ready, source):
+    supplied = inputs(source, build)
+    archive, selected = lab/"source.tar.gz", lab/"selected.json"
+    atomic(selected, build["profile"], 0o600)
+    require(output(ROOT/"tools/export", archive) == sha(archive)+"  "+archive.name, "Invalid source export.")
+    with tarfile.open(archive) as src:
+        require(src.extractfile("REVISION").read().decode().strip() == build["revision"], "Revision changed.")
+    platform = build["platform"]
+    with factory(docker, platform, lab) as (box, tool, name):
+        print(f"Reusing {len(supplied)} inputs. Fetching missing pins.", flush=True)
+        seed(box, tool, archive, selected, supplied)
+        command = ["-w", "/work/src", tool, "python3", "-m", "vm.factory"]
+        sp.run([*box, "--network=bridge", *command, "collect"], check=True)
+        remember(box, tool, build, supplied)
+        offline = [*box, "--network=none"]
+        with (ready/"packages.tsv").open("xb") as file:
+            sp.run([*offline, tool, "cat", "/usr/share/orcaos-tools.tsv"], stdout=file, check=True)
+        with sp.Popen([*offline, *command, "build"], stdout=sp.PIPE, text=True) as proc:
+            last = None
+            for line in proc.stdout:
+                last = line.strip()
+                print(last, flush=True)
+            require(proc.wait() == 0, "Offline factory failed.")
+        disk = ready/"base.qcow2"
+        with disk.open("xb") as file:
+            sp.run([*offline, tool, "cat", "/work/out/base.qcow2"], stdout=file, check=True)
+        digest = sha(disk)
+        require(last == digest+"  base.qcow2", "Disk transfer checksum failed.")
+        print("Packaging the private native Docker runtime.", flush=True)
+        context = lab/"context"
+        context.mkdir()
+        os.link(disk, context/disk.name)
+        for script in ("launch.py", "keys.py"):
+            shutil.copyfile(ROOT/"vm"/script, context/script)
+        require(version(build["profile"], platform) == build, "Source changed during build.")
+        recipe = "FROM "+name+"\n"+(ROOT/"vm/runtime.Dockerfile").read_text()
+        label_args = [arg for key, value in labels(build, digest).items() for arg in ("--label", key+"="+value)]
+        sp.run([*docker, "build", "--platform", platform, "--provenance=false", "--network=none",
+                "--iidfile", lab/"runtime.id", *label_args, "-f", "-", context], input=recipe.encode(), check=True)
+        image = (lab/"runtime.id").read_text().strip()
+        require(IMAGE_ID.fullmatch(image), "Invalid runtime image ID.")
+        with (ready/"runtime.tar").open("xb") as file:
+            sp.run([*docker, "image", "save", image], stdout=file, check=True)
+        digests = {key: sha(ready/key) for key in FILES}
+        require(digests[disk.name] == digest, "Disk changed during packaging.")
+        record = dict(build=build, image=image, tool=tool, sha256=digests)
+        verify_image(docker, record)
+        atomic(ready/"build.json", record, 0o600)
+        atomic(ready/"SHA256SUMS", checksums(ready, digests), 0o600)
+        (context/disk.name).unlink()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", default="developer", help="developer, minimal, or a profile JSON path")
+    parser.add_argument("--inputs", type=Path, help="Reuse matching signed cloud/ and cache/amd64/ inputs read-only")
+    parser.add_argument("--output", type=Path, help="New private image directory (default: ~/.orcaos-images/...)")
+    args = parser.parse_args()
+    require(os.getuid(), "Use a regular account.")
+    os.umask(0o077)
+    docker, platform = engine()
+    build = version(selection(args.profile), platform)
+    HOME.mkdir(exist_ok=True)
+    private(HOME)
+    dest = (args.output or location(build)).absolute()
+    require(not any((p/".git").exists() for p in dest.parents), "Save images outside Git.")
+    lock = os.open(HOME, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.path.lexists(dest):
+            receipt(dest, platform, build["profile"], full=True)
+            print("Verified existing private build.")
+        else:
+            with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
+                lab = Path(folder)
+                ready = lab/"image"
+                ready.mkdir()
+                (lab/"config").mkdir()
+                # Preserve the local Buildx executable without passing registry auth or proxy settings.
+                plugin = Path(os.environ.get("DOCKER_CONFIG", Path.home()/".docker"))/"cli-plugins/docker-buildx"
+                if plugin.is_file():
+                    (lab/"config/cli-plugins").mkdir()
+                    (lab/"config/cli-plugins/docker-buildx").symlink_to(plugin.resolve())
+                assemble([*docker, "--config", lab/"config"], build, lab, ready, args.inputs)
+                require(not os.path.lexists(dest), "Output appeared during build.")
+                ready.rename(dest)
+        print("Private image directory", dest)
+        print("Build receipt SHA256", sha(dest/"build.json"))
+    finally:
+        os.close(lock)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except BlockingIOError:
+        sys.exit("Another build is using the private image directory.")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, sp.SubprocessError, tarfile.TarError) as error:
+        sys.exit(f"OrcaOS build failed. {error}")

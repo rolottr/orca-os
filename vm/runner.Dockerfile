@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     qemu-system-x86_64 -machine none -netdev help | grep -qx user && \
     qemu-system-aarch64 -machine none -netdev help | grep -qx user && \
     dpkg-query -W >/usr/share/orcaos-tools.tsv && rm -rf /var/lib/apt/lists/*
+RUN install -d -m 700 -o 1000 -g 1000 /work
 WORKDIR /src
 USER 1000:1000
 ENV HOME=/runbox PYTHONDONTWRITEBYTECODE=1 ORCAOS_HOME=/runbox

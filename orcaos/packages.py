@@ -121,24 +121,25 @@ def apt_preflight(plan, remove=()):
     return cmd, args, changes, [n for n in changes if "ii  "+n not in installed]
 
 
-def apt_apply(plan, prepared):
+def apt_apply(plan, prepared, *, in_target=False):
     cmd, args, changes, added = prepared
     if "docker" in plan["groups"]:
         for unit in ["docker.service", "docker.socket", "containerd.service"]:
-            run("systemctl", "mask", unit)
+            run("systemctl", *(["--root=/"] if in_target else []), "mask", unit)
     run(*cmd, "-y", *args, timeout=1800, env=dict(os.environ, DEBIAN_FRONTEND="noninteractive",
                                                   NEEDRESTART_MODE="l"))
-    # Ubuntu triggers PID 1 re-exec asynchronously. Wait for its manager bus.
-    for _ in range(120):
-        try:
-            if run("systemctl", "show", "-p", "Version", "--value",
-                   timeout=5, stderr=sp.DEVNULL):
-                break
-        except sp.SubprocessError:
-            pass
-        time.sleep(.5)
-    else:
-        raise ValueError("SYSTEM-MANAGER-UNAVAILABLE")
+    if not in_target:
+        # Ubuntu triggers PID 1 re-exec asynchronously. Wait for its manager bus.
+        for _ in range(120):
+            try:
+                if run("systemctl", "show", "-p", "Version", "--value",
+                       timeout=5, stderr=sp.DEVNULL):
+                    break
+            except sp.SubprocessError:
+                pass
+            time.sleep(.5)
+        else:
+            raise ValueError("SYSTEM-MANAGER-UNAVAILABLE")
     run(*cmd, "check")
     require(not run("dpkg", "--audit"), "DPKG-AUDIT")
     return changes, added

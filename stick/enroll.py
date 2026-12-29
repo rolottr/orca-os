@@ -21,6 +21,10 @@ if not (ETC/"instance.json").exists():
     meta.mkdir(parents=True,exist_ok=True)
     atomic(meta/"instance-id",instance)
     atomic(ETC/"instance.json",dict(intent,instance=instance,machine=Path("/etc/machine-id").read_text().strip()))
-apply(intent["profile"],resume=(STATE/"pending").exists())
+if "preinstalled" in intent:
+    from orcaos.preinstall import activate_preinstalled
+    activate_preinstalled(intent)
+else:
+    apply(intent["profile"],resume=(STATE/"pending").exists())
 (ETC/"enrolled").touch()
 ready(name)

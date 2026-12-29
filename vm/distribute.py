@@ -64,7 +64,7 @@ def cache_image(cache, output):
     iso(cache, output, "ORCAOS")
 
 
-def inject(work, profile, user, revision):
+def inject(work, profile, user, revision, *, preinstalled=False):
     def inspect(command):
         return run("debugfs", "-R", command, "root", cwd=work)
 
@@ -75,8 +75,10 @@ def inject(work, profile, user, revision):
         (rescue/name).chmod(0o755)
     shutil.copyfile(ROOT/"vm/firstboot.py", rescue.parent/"firstboot.py")
     (tree/"etc/orcaos").mkdir(parents=True)
-    atomic(tree/"etc/orcaos/distribution.json", dict(arch=ARCH, user=user, profile=profile,
-           commit=revision, manifest=manifest, console="ttyS0"))
+    info = dict(arch=ARCH, user=user, profile=profile, commit=revision, manifest=manifest, console="ttyS0")
+    if preinstalled:
+        info["preinstalled"] = resolve(profile, ARCH)["lock"]
+    atomic(tree/"etc/orcaos/distribution.json", info)
     system = "/etc/systemd/system"
     unit = system+"/orcaos-firstboot.service"
     (tree/"etc/systemd/system").mkdir(parents=True)
@@ -126,7 +128,7 @@ def inject(work, profile, user, revision):
             "UNCLEAN-DISK")
 
 
-def build_disk(cloud, output, profile, user, revision):
+def build_disk(cloud, output, profile, user, revision, *, factory=None):
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         work = Path(tmp)
         for name in ("SHA256SUMS", "SHA256SUMS.gpg", "ubuntu-26.04-minimal-cloudimg-amd64.img"):
@@ -144,12 +146,15 @@ def build_disk(cloud, output, profile, user, revision):
         offset, size = first*512, (last-first+1)*512
         run("dd", "if=amd64.raw", "of=root", "bs=4M", f"skip={offset}B", f"count={size}B",
             "conv=sparse", cwd=work, timeout=1800)
-        inject(work, profile, user, revision)
+        inject(work, profile, user, revision, preinstalled=factory is not None)
         run("e2fsck", "-fn", "root", cwd=work, timeout=1800)
         run("dd", "if=root", "of=amd64.raw", "bs=4M", f"seek={offset}B", "conv=notrunc",
             cwd=work, timeout=1800)
-        run("qemu-img", "convert", "-c", "-f", "raw", "-O", "qcow2", raw, output, timeout=1800)
-        run("qemu-img", "resize", "-f", "qcow2", output, "64G")
+        if factory is None:
+            run("qemu-img", "convert", "-c", "-f", "raw", "-O", "qcow2", raw, output, timeout=1800)
+            run("qemu-img", "resize", "-f", "qcow2", output, "64G")
+        else:
+            factory(work, offset, output, resolve(profile, ARCH))
         run("qemu-img", "check", "-f", "qcow2", output)
 
 

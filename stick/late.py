@@ -60,6 +60,15 @@ generators.mkdir(exist_ok=True)
 (generators/"systemd-ssh-generator").symlink_to("/dev/null")
 sp.run(["systemctl","--root",target,"mask","ssh.socket","ssh.service",f"serial-getty@{tty}.service"],check=True)
 stage_network(target)
+# Blood needs the enrolled home and Tailscale has a separate, online pin.
+profile = intent["profile"]
+if "blood" not in profile["languages"] and "tailscale" not in profile["modules"]:
+    intent["preinstalled"] = intent["lock"]
+    (etc/"intent.json").write_text(json.dumps(intent))
+    sp.run(["curtin", "in-target", "--target=/target", "--", "python3", "-I",
+            "/opt/orcaos/rescue/orcaos/preinstall.py"], check=True)
+    for key in (target/"etc/ssh").glob("ssh_host_*"):
+        key.unlink()
 sp.run(["systemctl","--root",target,"enable","systemd-networkd","systemd-resolved",
         "systemd-networkd-wait-online","chrony"],check=True)
 with open("/dev/console","w") as console:
