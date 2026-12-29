@@ -8,6 +8,29 @@ to pick up your projects where you left off.
 **[Download OrcaOS 0.0.1a Alpha](https://github.com/rolottr/orca-os/releases/tag/0.0.1a)** ·
 [Choose an installation method](#install-the-alpha) · [Build with tools preinstalled](#build-and-start-a-vm)
 
+## Sign in to Orca and pair your phone
+
+After `ORCAOS READY`, run this **inside the VM** as your regular user, without
+`sudo`. Use the private SSH shell that `bin/orcaos-start` opens for you, or
+[connect over SSH](docs/distribution.md#private-ssh-access) if you downloaded an image.
+
+```sh
+orcaos connect
+```
+
+Choose **2 — Pair Orca Mobile** to do both in one go.
+
+- **Sign in.** If prompted, open the link in your browser. Approve only if
+  the codes match. There’s nothing to paste back into the terminal.
+- **Pair your phone.** Open **Orca Mobile**, tap **Pair**, scan the QR code
+  in the terminal and confirm the connection on your phone.
+
+For account sign-in only, choose **1** instead. Press **Enter** to skip
+setup and run `orcaos connect` again later.
+
+Keep the terminal private and unrecorded. A paired phone has administrator
+access to the VM. [Review or revoke access](docs/daily-use.md#connect-your-orca-account-or-phone-optional).
+
 ## What’s installed
 
 The [quickstart](#build-and-start-a-vm) uses **Developer**. Both profiles
@@ -15,7 +38,7 @@ include Orca Server and the same five coding clients. Bring your own provider ac
 
 | Included in both profiles | Tools |
 | --- | --- |
-| Orca | Orca Server (`orca-ide`), guest management (`orcaos`), [account sign-in and mobile pairing](#connect-an-orca-account-or-phone) |
+| Orca | Orca Server (`orca-ide`), guest management (`orcaos`), [account sign-in and mobile pairing](#sign-in-to-orca-and-pair-your-phone) |
 | Coding agents | Claude Code (`claude`), Codex (`codex`), Antigravity (`agy`), Grok (`grok`), OpenCode (`opencode2`) |
 | Command line | Git, Python 3, curl, sudo, Binutils, Brotli and XZ |
 | Networking | OpenSSH for private key-only login, nftables and iproute2 |
@@ -120,20 +143,9 @@ and keep using that name. See [private SSH](docs/distribution.md#private-ssh-acc
 for manually managed keys and [refresh a build](UPDATING.md#refresh-the-next-build)
 for reviewed lock changes.
 
-### Connect an Orca account or phone
-
-This step is optional. Run `orcaos connect` as `orca` in the private SSH
-shell, without `sudo`, screen sharing or recording.
-
-- **1 — Sign in.** Open the link in a trusted browser and approve only if
-  the codes match. There’s nothing to paste back.
-- **2 — Pair Orca Mobile.** Sign in if prompted. Tap **Pair** in Orca Mobile,
-  scan the QR code and confirm on your phone. Orca Relay uses outbound
-  connections. Leave Orca Server on guest loopback without forwarding ports.
-- **3 or Enter — Skip.** Run `orcaos connect` again whenever you’re ready.
-
-Keep links and codes private. A paired phone can control guest terminals
-and become guest root. [Review or revoke access](docs/daily-use.md#connect-your-orca-account-or-phone-optional).
+To sign in or pair a phone, run [`orcaos connect`](#sign-in-to-orca-and-pair-your-phone)
+in that shell. Orca Relay uses outbound connections. Leave Orca Server
+on guest loopback without forwarding ports.
 
 ### Try a first project
 
