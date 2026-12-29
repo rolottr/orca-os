@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Preview updated locks for both architectures or apply a reviewed local preview."""
+import argparse
+import difflib
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess as sp
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path[:0] = [str(ROOT), str(ROOT/"tools")]
+from orcaos.common import read, require, sha, unique
+from refresh_vendor import VENDORS, refresh
+
+ARCHES = ("amd64", "arm64")
+TARGETS = {f"locks/{arch}/{kind}.json" for arch in ARCHES for kind in ("apt", "vendor")}
+
+
+def clean_head():
+    def git(*args):
+        return sp.check_output(["git", *args], text=True, stdin=sp.DEVNULL).strip()
+
+    require(Path(git("rev-parse", "--show-toplevel")).resolve() == ROOT
+            and not git("status", "--porcelain", "--untracked-files=all"),
+            "Start from a clean Git checkout at the reviewed commit")
+    return git("rev-parse", "--verify", "HEAD")
+
+
+def render(changes):
+    lines = []
+    for path, data in sorted(changes.items()):
+        require(path in TARGETS and not Path(path).is_symlink(), "Unexpected lock path")
+        lines.extend(difflib.unified_diff(Path(path).read_text().splitlines(True),
+                     data.splitlines(True), "a/"+path, "b/"+path))
+    return "".join(lines)
+
+
+def preview(base, selected, output):
+    require(output.is_dir() and output != ROOT and ROOT not in output.parents,
+            "Choose an existing output directory outside the checkout")
+    catalogs = {arch: read(ROOT/"locks"/arch/"vendor.json") for arch in ARCHES}
+    manual = sorted(set().union(*catalogs.values()) - set(VENDORS))
+    print("Manual pins:", ", ".join(manual + ["tailscale", "images", "media", "firmware", "runner"]))
+    changes = {}
+    if "apt" in selected:
+        with tempfile.TemporaryDirectory() as work:
+            for arch in ARCHES:
+                path = f"locks/{arch}/apt.json"
+                dest = Path(work)/arch
+                print(f"Resolving Ubuntu for {arch}", flush=True)
+                sp.run(["tools/resolve-apt", arch, "catalog/packages.json", dest, "--fresh", path],
+                       stdin=sp.DEVNULL, check=True)
+                old, new = read(Path(path)), read(dest)
+                require(old.keys() <= new.keys(), "Refusing to remove locked packages")
+                upgrades = sum(old[k] != new[k] for k in old)
+                print(f"{arch}: {len(new)} packages, {upgrades} upgraded, {len(new)-len(old)} added")
+                if old != new:
+                    changes[path] = dest.read_text()
+
+    for name in sorted(set(selected) - {"apt"}):
+        before = catalogs["amd64"][name]["version"]
+        print(f"Checking {name} {before}", flush=True)
+        refresh(name, catalogs)
+        after = catalogs["amd64"][name]["version"]
+        if before != after:
+            print(f"  -> {after}")
+            if name == "pnpm":
+                print("Check the Q4 forward-update fixture before qualification. See UPDATING.md.")
+    for arch, data in catalogs.items():
+        path = f"locks/{arch}/vendor.json"
+        if data != read(Path(path)):
+            changes[path] = json.dumps(data, sort_keys=True, indent=2)+"\n"
+
+    require(base == clean_head(), "Checkout changed during resolution")
+    if not changes:
+        print("Selected locks are current. No files written.")
+        return
+    diff = render(changes)
+    review = Path(tempfile.mkdtemp(prefix="orcaos-refresh-", dir=output))
+    proposal = review/"candidate.json"
+    (review/"locks.diff").write_text(diff)
+    proposal.write_text(json.dumps(dict(base=base, changes=changes), sort_keys=True)+"\n")
+    print("Review", review/"locks.diff", "against", base)
+    print("After independent review, apply from this checkout with")
+    print(shlex.join(["bin/orcaos-refresh", "--apply", str(review), "--sha256", sha(proposal)]))
+
+
+def apply(base, review, digest):
+    raw = (review/"candidate.json").read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == digest, "Candidate digest mismatch")
+    candidate = json.loads(raw, object_pairs_hook=unique)
+    changes = candidate["changes"]
+    require(candidate["base"] == base and changes and set(changes) <= TARGETS,
+            "Stale or unexpected candidate. Preview again.")
+    require((review/"locks.diff").read_bytes() == render(changes).encode(), "Review diff mismatch")
+    # Prepare all replacements and rollback links on the checkout filesystem.
+    with tempfile.TemporaryDirectory(dir="locks") as work:
+        staged = Path(work)
+        for i, (path, data) in enumerate(changes.items()):
+            json.loads(data, object_pairs_hook=unique)
+            os.link(path, staged/f"old{i}")
+            (staged/str(i)).write_text(data)
+        replaced = []
+        try:
+            for i, path in enumerate(changes):
+                replaced.append((i, path))
+                os.replace(staged/str(i), path)
+        except BaseException:
+            for i, path in reversed(replaced):
+                os.replace(staged/f"old{i}", path)
+            raise
+    print("Applied reviewed locks. Inspect git diff -- locks and commit the approved changes yourself.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only", choices=["apt", *VENDORS], nargs="+",
+                        help="limit preview to these inputs (default: all supported)")
+    parser.add_argument("--out", type=Path, help="existing parent for a new private review directory (default: home)")
+    parser.add_argument("--apply", type=Path, metavar="REVIEW", help="apply a reviewed preview offline")
+    parser.add_argument("--sha256", help="candidate digest printed by the trusted preview")
+    args = parser.parse_args()
+    if (args.apply is None) != (args.sha256 is None) or args.apply and (args.only or args.out):
+        parser.error("Use --apply REVIEW --sha256 HASH together, without preview options")
+    require(os.getuid(), "Use a regular account")
+    os.umask(0o077)
+    output = (args.out or Path.home()).resolve()
+    review = args.apply.resolve() if args.apply else None
+    os.chdir(ROOT)
+    lock = os.open("locks", os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        base = clean_head()
+        if review:
+            apply(base, review, args.sha256)
+        else:
+            preview(base, args.only or ["apt", *VENDORS], output)
+    finally:
+        os.close(lock)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except BlockingIOError:
+        sys.exit("Another refresh is in progress")
+    except (OSError, ValueError, TypeError, KeyError, sp.CalledProcessError) as error:
+        sys.exit(f"Refresh failed: {error}")

@@ -4,12 +4,16 @@ import argparse
 import difflib
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
+from urllib.parse import urlsplit
+
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vm.acquire import ROOT, fetch
-from orcaos.artifact import unpack
-from orcaos.common import read, sha, require
+from orcaos.common import read, require
+from refresh_vendor import MAX_ARCHIVE, check_integrity, entry_digest
 
 parser = argparse.ArgumentParser()
 parser.add_argument("arch", choices=("arm64","amd64"))
@@ -19,15 +23,28 @@ args = parser.parse_args()
 path = ROOT/"locks"/args.arch/"vendor.json"
 lock = read(path)
 record = read(args.proposal)
-require(set(record) == set(lock[args.name]) and record["verification"], "INVALID-PIN")
+old = lock[args.name]
+require(args.name != "grok", "Independently verify the Brotli payload before changing Grok")
+require(set(record) == set(old) and record["verification"] and
+        re.fullmatch("[a-f0-9]{64}", record["sha256"]) and
+        type(record["size"]) is int and 0 < record["size"] <= MAX_ARCHIVE, "INVALID-PIN")
+url = urlsplit(record["url"])
+require(url.scheme == "https" and url.netloc == urlsplit(old["url"]).netloc and
+        re.fullmatch(r"/[A-Za-z0-9_@./+-]+", url.path) and ".." not in url.path.split("/")
+        and not url.query and not url.fragment, "INVALID-PIN-URL")
+proposed = record["version"].split(".")
+current = old["version"].split(".")
+require(len(proposed) == len(current) and all(part.isdecimal() for part in proposed)
+        and tuple(map(int, proposed)) > tuple(map(int, current)), "FORWARD-PIN-REQUIRED")
 with tempfile.TemporaryDirectory() as work:
     src = Path(work)/"archive"
     fetch(src, record["url"], record["sha256"], record["size"])
+    require(src.stat().st_size == record["size"], "ARTIFACT-SIZE")
+    if url.netloc == "registry.npmjs.org":
+        check_integrity(src, record["verification"].removeprefix("npm "))
     if "entry" in record:
-        require(args.name != "grok", "Verify decompressed Brotli in target guest first")
-        dest = Path(work)/args.name
-        unpack(src, dest)
-        require(sha(dest/record["entry"]) == record["executable"], "EXECUTABLE-DIGEST")
+        require(entry_digest(src, args.name, args.arch, record["entry"]) == record["executable"],
+                "EXECUTABLE-DIGEST")
 lock[args.name] = record
 print("".join(difflib.unified_diff(path.read_text().splitlines(True),
       (json.dumps(lock, sort_keys=True, indent=2)+"\n").splitlines(True))))

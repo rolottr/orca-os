@@ -34,7 +34,7 @@ if (lab/"receipts/export.sha256").read_text().split() != [digest, archive.name]:
 allowed = ("LICENSE NOTICE.md README.md UPDATING.md docs/qualification.md docs/setup-by-hand.md "
            "docs/security.md docs/daily-use.md docs/distribution.md docs/assets/orca-os-social.png "
            "setup bin catalog locks profiles guest orcaos vm stick e2e "
-           "tools/export tools/catalog-bump tools/resolve-apt")
+           "tools/export tools/catalog-bump tools/resolve-apt tools/refresh_vendor.py")
 entries = sp.check_output(["git","ls-tree","-rz",rev,"--",*allowed.split()])
 expected = {"REVISION": (0o644, (rev+"\n").encode())}
 for row in entries.decode().split("\0"):
@@ -129,7 +129,7 @@ for arch in sys.argv[1:]:
 PY
 ```
 
-Before proceeding, match the package records to authenticated Ubuntu indexes for each architecture and review vendor provenance and licensing. A digest check alone cannot authenticate a supplier. For a separately reviewed lock refresh, `tools/resolve-apt ARCH catalog/packages.json OUT` requires an acquisition container with the target architecture's signed APT indexes. Compare the closure against real guest simulation. `tools/catalog-bump ARCH NAME proposal.json` verifies proposed bytes and shows a diff. Do not refresh locks as part of qualification.
+Before proceeding, match the package records to authenticated Ubuntu indexes for each architecture and review vendor provenance and licensing. A digest check alone cannot authenticate a supplier. Compare the closure against real guest simulation, including packages already installed on the selected base. Use the [maintainer refresh workflow](../UPDATING.md#refresh-the-next-build) in a separate clean checkout before selecting a candidate. Do not refresh locks during qualification.
 
 ## Build the VM inputs offline
 
@@ -143,7 +143,7 @@ done
 export ORCAOS_IMAGES="$LAB/images"
 ```
 
-Q4 needs `images/qualification-pnpm.tgz`. Check the [pnpm 10.29.3 release](https://github.com/pnpm/pnpm/releases/tag/v10.29.3) and `e2e/pnpm-forward.json`. Only the Q4 qualification seed includes this fixture. The default pnpm pin stays unchanged. This tests SHA-256, npm SHA-512 integrity, activation and persistence. Publisher signatures and provenance require separate evidence.
+Q4 needs `images/qualification-pnpm.tgz`. Check the [pnpm 10.29.3 release](https://github.com/pnpm/pnpm/releases/tag/v10.29.3) and `e2e/pnpm-forward.json`. Only the Q4 qualification seed includes this fixture. Confirm the fixture is strictly newer than the approved pnpm pin on both architectures. If a refresh has overtaken it, review a new forward fixture separately before running Q4. This tests SHA-256, npm SHA-512 integrity, activation and persistence. Publisher signatures and provenance require separate evidence.
 
 ## Native ARM64
 
