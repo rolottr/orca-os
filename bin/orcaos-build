@@ -17,8 +17,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from orcaos.common import ROOT, atomic, read, require, sha
 from orcaos.packages import hashes
-from vm.prebuilt import (FILES, HOME, IMAGE_ID, checksums, engine, labels, location, output,
-                         private, receipt, selection, verify_image, version)
+from vm.prebuilt import (FILES, HOME, archive_digests, built_image, checksums, engine, labels,
+                         location, output, private, receipt, selection, verify_image, version)
 
 CLOUD = "ubuntu-26.04-minimal-cloudimg-amd64.img"
 
@@ -113,10 +113,8 @@ def factory(docker, platform, lab):
     build = [*docker, "build", "--platform", platform, "--provenance=false"]
     sp.run([*build, "--iidfile", lab/"tool.id", "-t", name, "-"],
            input=(ROOT/"vm/runner.Dockerfile").read_bytes(), check=True)
+    tool = built_image(docker, name, platform, lab/"tool.id")["Id"]
     try:
-        tool = (lab/"tool.id").read_text().strip()
-        require(IMAGE_ID.fullmatch(tool) and
-                output(*docker, "image", "inspect", "--format", "{{.Id}}", name) == tool, "Invalid tool ID.")
         output(*docker, "volume", "create", name)
         try:
             box = [*docker, "run", "--rm", "--pull=never", "--platform", platform, "--read-only",
@@ -127,7 +125,8 @@ def factory(docker, platform, lab):
         finally:
             sp.run([*docker, "volume", "rm", name], check=True, stdout=sp.DEVNULL)
     finally:
-        sp.run([*docker, "image", "rm", "--no-prune", name], check=True, stdout=sp.DEVNULL)
+        if output(*docker, "image", "inspect", "--format", "{{.Id}}", name) == tool:
+            sp.run([*docker, "image", "rm", "--no-prune", name], check=True, stdout=sp.DEVNULL)
 
 
 def assemble(docker, build, lab, ready, source):
@@ -165,18 +164,26 @@ def assemble(docker, build, lab, ready, source):
         for script in ("launch.py", "keys.py"):
             shutil.copyfile(ROOT/"vm"/script, context/script)
         require(version(build["profile"], platform) == build, "Source changed during build.")
+        base = built_image(docker, name, platform, lab/"tool.id")
+        require(base["Id"] == tool, "Factory image changed during build.")
         recipe = "FROM "+name+"\n"+(ROOT/"vm/runtime.Dockerfile").read_text()
         label_args = [arg for key, value in labels(build, digest).items() for arg in ("--label", key+"="+value)]
+        runtime = "orcaos-runtime-"+uuid.uuid4().hex
         sp.run([*docker, "build", "--platform", platform, "--provenance=false", "--network=none",
-                "--iidfile", lab/"runtime.id", *label_args, "-f", "-", context], input=recipe.encode(), check=True)
-        image = (lab/"runtime.id").read_text().strip()
-        require(IMAGE_ID.fullmatch(image), "Invalid runtime image ID.")
+                "--iidfile", lab/"runtime.id", "-t", runtime, *label_args, "-f", "-", context],
+               input=recipe.encode(), check=True)
+        packaged = built_image(docker, runtime, platform, lab/"runtime.id")
+        image = packaged["Id"]
+        layers = base["RootFS"]["Layers"]
+        require(layers and packaged["RootFS"]["Layers"][:len(layers)] == layers, "Runtime base mismatch.")
         with (ready/"runtime.tar").open("xb") as file:
             sp.run([*docker, "image", "save", image], stdout=file, check=True)
+        identities = archive_digests(ready/"runtime.tar", image)
+        require((lab/"runtime.id").read_text().strip() in identities.values(), "Runtime export ID mismatch.")
         digests = {key: sha(ready/key) for key in FILES}
         require(digests[disk.name] == digest, "Disk changed during packaging.")
-        record = dict(build=build, image=image, tool=tool, sha256=digests)
-        verify_image(docker, record)
+        record = dict(build=build, image=image, image_digests=identities, tool=tool, sha256=digests)
+        verify_image(docker, record, image)
         atomic(ready/"build.json", record, 0o600)
         atomic(ready/"SHA256SUMS", checksums(ready, digests), 0o600)
         (context/disk.name).unlink()

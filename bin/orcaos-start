@@ -70,6 +70,17 @@ def session(docker, name, command, state):
     require(proc.wait() == 0 and opened, "The VM stopped before completing the session.")
 
 
+def same_image(container, saved):
+    image = saved["image"]
+    if container["Image"] == image:
+        return True
+    # Accept a separately reported config only alongside the exact launched manifest.
+    digests = saved.get("prebuilt", {}).get("image_digests", {})
+    descriptor = container.get("ImageManifestDescriptor") or {}
+    return (digests.get("manifest") == image == descriptor.get("digest")
+            and container["Image"] == digests["config"] and container["Config"]["Image"] == image)
+
+
 def start(docker, platform, state, slot, profile, path, requested, fresh, lock):
     pending_file = state/"initializing.json"
     receipt_file = state/"guest.json"
@@ -85,8 +96,7 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock):
             require(path.exists(), f"No matching preinstalled image at {path}. Run bin/orcaos-build first.")
             private(HOME)
             requested = receipt(path, platform, build["profile"])
-        load(docker, path, requested)
-        image = requested["image"]
+        image = load(docker, path, requested)
         cores, memory = guest_size(requested["build"]["profile"])
         check_resources(docker, platform, image, state, cores, memory + QEMU_OVERHEAD_GIB)
         machine = str(uuid.uuid4())
@@ -108,11 +118,10 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock):
     if "prebuilt" in saved:
         record = saved["prebuilt"]
         build = record["build"]
-        require(record["image"] == image and IMAGE_ID.fullmatch(image)
-                and (requested is None or requested == record)
+        require((requested is None or requested == record)
                 and version(profile or build["profile"], platform) == build,
                 "This guest belongs to another build. Use its matching checkout or a fresh --name.")
-        verify_image(docker, record)
+        verify_image(docker, record, image)
         expected["prebuilt"] = record
         profile = build["profile"]
         cores, memory = guest_size(profile)
@@ -138,7 +147,7 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock):
             "Volume mismatch. "+recover)
     if not pending and output(*docker, "ps", "-q", "--filter", "name=^/"+name+"$"):
         container, = json.loads(output(*docker, "container", "inspect", name))
-        require(container["Image"] == image and any(m.get("Name") == name and m["Destination"] == "/state"
+        require(same_image(container, saved) and any(m.get("Name") == name and m["Destination"] == "/state"
                 for m in container["Mounts"]), recover)
         sys.exit(shell(docker, name, state))
     require(lock is not None, "Another launch is in progress.")
