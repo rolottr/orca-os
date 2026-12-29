@@ -5,6 +5,9 @@
 OrcaOS runs coding agents in an Ubuntu 26.04 VM. Keep the VM and its disk
 to pick up your projects where you left off.
 
+**[Download OrcaOS 0.0.1a Alpha](https://github.com/rolottr/orca-os/releases/tag/0.0.1a)** ·
+[Choose an installation method](#install-the-alpha) · [Build with tools preinstalled](#build-and-start-a-vm)
+
 ## What’s installed
 
 The [quickstart](#build-and-start-a-vm) uses **Developer**. Both profiles
@@ -46,11 +49,27 @@ reach services on your host or local network. Keep projects with different
 access needs in separate VMs. Keep host credentials, directories, sockets
 and devices out of the VM. [Read the security guide](docs/security.md).
 
+## Install the alpha
+
+Open the [0.0.1a release](https://github.com/rolottr/orca-os/releases/tag/0.0.1a)
+and download the **installer kit**, **SHA256SUMS** and one format from the
+Developer or Minimal column. The release page has the verification and
+launch commands. Use the kit from the same release to set up SSH access.
+
+| If you want to… | Choose |
+| --- | --- |
+| Run a VM directly on Linux | **QCOW2** with QEMU. Add `--kvm` on compatible x86-64 hosts. |
+| Run a VM through Docker | **Docker/QEMU** for your engine’s architecture, AMD64 or ARM64. Both run an x86-64 guest. |
+| Install onto a blank virtual disk | **Bootable ISO**. Join both parts for your profile before attaching it as a virtual DVD or USB drive. |
+
+QCOW2 and Docker downloads install tools on first boot. The ISO launcher
+prepares a local package cache before installation. To start multiple VMs
+with the tools already installed, build a private image once as shown below.
+
 ## Build and start a VM
 
-Build once in a **clean checkout**. The private image already contains the
-installed Ubuntu packages, verified tools and archives for later changes.
-Keep it private. There are no public binary downloads.
+This option builds from source. Keep the resulting image private because
+it contains installed Ubuntu packages, verified tools and cached archives.
 
 Use a regular macOS or Linux account, a private unrecorded terminal, Git,
 Python 3.9+, OpenSSH client tools and local Docker with Buildx and a Unix
@@ -58,9 +77,11 @@ socket. Use native Linux containers on amd64 or ARM64. Both run an amd64 VM.
 Allow 30 GiB free on the host plus Docker storage for builds and VM state.
 Keep your home directory outside Git and avoid commas or colons in its path.
 
-Run these commands **on the host** from the reviewed checkout.
+Run these commands **on the host** to build the alpha from a clean checkout.
 
 ```sh
+git clone --branch 0.0.1a --single-branch https://github.com/rolottr/orca-os.git
+cd orca-os
 bin/orcaos-build
 bin/orcaos-start
 ```
@@ -81,7 +102,9 @@ bin/orcaos-start
 
 ## First boot and reuse
 
-The starter creates a private SSH keypair on the host. The guest receives
+For a downloaded image, use the [manual SSH instructions](docs/distribution.md#private-ssh-access).
+
+For a local build, `bin/orcaos-start` creates a private SSH keypair on the host. The guest receives
 only the public key. First boot creates the user, machine identity, SSH
 host key and Orca profile, then activates services and checks connectivity.
 It runs no package install, download or tool extraction. An archive import
@@ -154,7 +177,9 @@ See [outbound access and removal](docs/daily-use.md#join-a-tailnet-optional).
 
 ### Shut down and return
 
-Run `sudo poweroff` in the guest. To return, run `bin/orcaos-start` on
+Run `sudo poweroff` in the guest. For a downloaded image, reuse the
+[original launch command and saved VM state](docs/distribution.md#first-boot-and-reuse).
+For a local preinstalled build, run `bin/orcaos-start` on
 the host from the same checkout. For an in-place reboot, use `sudo reboot`
 and leave the starter running. Return to your project
 with `cd ~/projects/hello`.
@@ -223,8 +248,13 @@ older offline guest, keep its disk separate and create a fresh profile and VM.
 
 ## What’s been checked
 
-The results below used an earlier download catalog and login method.
-The preinstalled workflow still needs a timed VM rehearsal on each supported platform.
+The **0.0.1a preinstalled Developer build** reached `ORCAOS READY` in
+41 seconds on a Linux KVM host. SSH, Orca Server, Internet access and
+guest health checks passed after a reboot and a full stop and start.
+The public downloads were checked during assembly. These timings apply
+only to the preinstalled image.
+
+**Earlier builds** used a different download catalog and login method.
 
 On Linux amd64, both profiles reached `ORCAOS READY` on first boot under
 QEMU software emulation. `orcaos doctor --json` reported both guests healthy.

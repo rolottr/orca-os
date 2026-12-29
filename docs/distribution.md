@@ -1,6 +1,9 @@
 # Build and run the amd64 preview
 
-For a new guest use the **private preinstalled image** below. For an installer
+For the [0.0.1a Alpha downloads and launch commands](https://github.com/rolottr/orca-os/releases/tag/0.0.1a),
+choose the installer kit and the disk, ISO or Docker archive for your profile.
+To build locally with tools already installed, use the **private preinstalled image** below.
+For a custom installer
 ISO, a portable source archive, a custom username or a thin disk without
 bundled tools, follow [the manual source route](#build-the-portable-archive).
 All guests require NAT and Internet access. The enrolled account and its
@@ -368,7 +371,11 @@ Build the portable `$name.docker.tar.gz` for amd64 users on a native
 requires a native ARM64 engine. To switch platforms, use the same verified
 clean QCOW2 and matching launcher to build the runtime on the destination
 engine. Never run the x86-64 container under emulation on an ARM host.
-Keep both archives private pending redistribution review.
+Keep locally generated archives private. For a downloaded Docker archive,
+use the tag from the [release page](https://github.com/rolottr/orca-os/releases/tag/0.0.1a).
+After `docker load`, set `lab` to the absolute workspace path, `rev=fc5f28bf3f63`
+and `tag` to the loaded tag. Run the following commands in Bash from the
+extracted installer kit (`cd "$lab/src"`) so Python can import `vm.keys`.
 
 Run this block once per new guest. Keep the printed receipt path. Repeating
 the block creates a different guest, even under the same account and revision.
