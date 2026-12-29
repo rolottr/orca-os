@@ -1,22 +1,139 @@
 # Build and run the amd64 preview
 
-OrcaOS offers four local builds from one reviewed revision. The **builder** is a
-portable source archive for choosing a profile and username. The **ISO** boots
-a virtual installer. The **QCOW2** opens directly at local setup. The **Docker
-image** runs the same disk under QEMU. The default profile is Developer
-with the local account `orca`. All guests require outbound Internet access.
-Use fresh state and a matching build for every new guest. Keep one trust
-domain per VM.
-After provisioning, the account and agents have passwordless guest sudo.
+For a new guest use the **private preinstalled image** below. For an installer
+ISO, a portable source archive, a custom username or a thin disk without
+bundled tools, follow [the manual source route](#build-the-portable-archive).
+All guests require NAT and Internet access. The enrolled account and its
+agents have passwordless guest sudo. Use one trust domain per VM.
 
-Keep the [license and supplier notices](../NOTICE.md). No vendor bundles,
-passwords, enrolled machines or keys belong in these four files. The installer
-launcher prepares a private cache on the host. Direct QCOW2 and Docker guests
-download inputs on first boot. You can also supply a cache from this revision.
-Keep modified Ubuntu media and Docker images private pending redistribution
-review. There are no published downloads or physical installation instructions.
+## Use a preinstalled image
+
+Follow the [host requirements](../README.md#build-and-start-a-vm). Use a
+clean, reviewed Git checkout and a local Linux Docker engine with Buildx.
+Developer is the default. The native container architecture can be ARM64
+or amd64. The guest is always amd64.
+
+```sh
+bin/orcaos-build
+bin/orcaos-start
+```
+
+The builder prints the image directory and SHA-256 of `build.json`. The
+starter discovers the exact matching build in `~/.orcaos-images`. On the
+original engine it can use the installed image ID directly. If absent, it
+checks and loads the Docker archive locally. The starter has no build or
+download fallback. There is no registry push or published port.
+
+**Profiles.** Use `--profile minimal` on both commands for a smaller VM.
+For selected options, use a reviewed JSON file with the same fields as
+[Developer](../profiles/developer.json). Keep custom files outside Git or
+commit them before building. For example, from a private host shell run
+
+```bash
+umask 077
+lab=$(mktemp -d "$HOME/orcaos.XXXXXXXX")
+printf '%s\n' '{"schema":1,"preset":"minimal","languages":["go"],"modules":["browser"],"network":"nat"}' > "$lab/profile.json"
+bin/orcaos-build --profile "$lab/profile.json" --output "$lab/image"
+bin/orcaos-start --image "$lab/image" --name browser
+```
+
+Use a new output directory. Repeating a build checks all existing
+checksums and the complete revision, profile, platform and locks. An
+incompatible directory is refused. Choose another path for a different
+build. Tailscale is acquired only on selection and stays disconnected.
+Blood's installer requires a user home. Add it later with
+`sudo orcaos add blood` or use the thin manual route.
+
+**Acquisition and refresh.** The builder retains downloaded inputs under
+`~/.orcaos-images`. To supply an existing private input directory, add
+`--inputs "$lab/inputs"` to the build. Its `cloud/` directory should contain
+the locked image, `SHA256SUMS` and `SHA256SUMS.gpg`. Package and vendor
+archives use digest filenames in `cache/amd64/`. The builder copies only
+matching inputs and leaves the originals untouched. It fetches missing
+inputs and stops on a bad archive digest. For new locks, [preview with bin/orcaos-refresh](../UPDATING.md#refresh-the-next-build),
+review, apply and commit them locally. Run `bin/orcaos-build` from that
+clean commit and start with a fresh `--name`. Keep the old checkout and VM
+together. Never repoint an existing guest at another build.
+
+**Contents and trust.** The private directory contains the following files.
+
+| File | Purpose |
+| --- | --- |
+| `base.qcow2` | Unbooted 64 GiB growable disk with the chosen packages installed, selected tools extracted and the verified cache for later changes |
+| `runtime.tar` | Local Docker import archive containing the same disk and the native QEMU runner |
+| `build.json` | Full source revision, guest and engine architectures, profile, lock and cloud digests, tool and runtime image IDs and artifact hashes |
+| `packages.tsv` | Actual tool container package inventory |
+| `SHA256SUMS` | Checksums for the other four files |
+
+For a private transfer keep mode 0700 on the directory and 0600 on its
+files. Obtain the expected receipt hash independently from the trusted
+builder. A checksum stored beside an artifact cannot authenticate it.
+On the destination use the matching Git revision and native Docker
+architecture. Set `image` and `expected` to the trusted path and digest.
+
+```bash
+set -euo pipefail
+(cd "$image" && printf '%s  build.json\n' "$expected" | shasum -a 256 -c -)
+python3 -B -c 'from pathlib import Path
+import sys
+from orcaos.common import read, sha
+from vm.prebuilt import FILES, regular
+folder = Path(sys.argv[1])
+pins = read(folder/"build.json")["sha256"]
+if not all(sha(regular(folder/key)) == pins[key] for key in FILES):
+    raise SystemExit("Artifact digest mismatch")' "$image"
+bin/orcaos-start --image "$image" --name imported
+```
+
+For direct Linux QEMU, verify the same hashes, then follow
+[the standalone launch prerequisites](#start-the-clean-disk-directly)
+and [size table](#choose-the-guest-size). For Developer use
+`python3 vm/launch.py --base "$image/base.qcow2" --state "$lab/direct"`.
+Never attach a cache to a preinstalled guest. Keep the disk immutable.
+Use a fresh private overlay for every new guest.
+
+**How the build works.** The tool recipe pins the Ubuntu base digest,
+QEMU and firmware. Other runner dependencies use signed Ubuntu indexes.
+Keep the inventory. The guest starts from a Canonical-signed checksum list
+and a pinned cloud disk. Locked package archives come from signed Ubuntu
+indexes. Vendor assurance varies by pin, as described in [security](security.md).
+The builder streams the reviewed export and matching inputs to a temporary
+Docker volume. It runs the factory without a network or host devices in a
+non-root container with capabilities dropped. A disposable VM copies the
+clean disk to a separate blank virtual target, expands it and installs
+the offline plan in a chroot. SSH keys and machine identity stay outside
+the target. The factory checks the resulting inventory, tool digests and
+absence of enrollment state before shutting down. Only the target disk
+goes into the runtime. Neither a booted VM nor the appliance is exported.
+
+**First boot and timing.** Use a new `--name` and a private terminal.
+Measure elapsed time from invoking the starter to `ORCAOS READY` and to
+the first usable SSH prompt. Record the platform and whether an archive
+import was needed. Keep the build time separate. First boot generates the
+guest identity and operator account, activates the prepared tools, applies
+the firewall and sudo rules and checks Orca Server, SSH and connectivity.
+It runs no APT install, package download or extraction. Require the actual
+READY message and run `orcaos doctor --json` and `orca-ide status --json`
+inside the guest. The recovery shell may also open if networking fails.
+A shell without READY is not a successful health check.
+
+Repeat the same command or just `bin/orcaos-start --name imported` for the
+saved example. Keep `~/.orcaos-vm-imported/`, its host keys, the tagged
+image and named volume on that engine. Default Developer and Minimal
+use `~/.orcaos-developer/` and `~/.orcaos-minimal/`. A saved guest always
+uses its recorded disk and identity. The starter refuses an incompatible
+image or a missing initialized volume. Preserve any `initializing.json`
+and retry after correcting an interruption. Legacy Developer state can
+resume with its original runtime. Keep its original checkout for recovery.
+
+The [license and supplier notices](../NOTICE.md) apply. Do not publish
+vendor archives, generated images, recordings or enrolled state.
 
 ## Build the portable archive
+
+The remaining sections describe the separate source route. Its disk and
+Docker image install their packages at first boot. The ISO prepares an
+installed target under the live installer.
 
 Use a regular account with Bash, Git, Python 3.9+, OpenSSH client tools, Docker with Linux containers,
 tar, gzip, cmp, split, grep, cut and `shasum` (Perl Digest::SHA on Linux).
@@ -33,7 +150,7 @@ qemu-img and the Ubuntu OVMF layout with both `/usr/share/OVMF/OVMF_CODE_4M.fd` 
 `/usr/share/OVMF/OVMF_VARS_4M.fd`. Use the Docker image where these paths
 are unavailable.
 
-From a clean checkout of the reviewed public commit, use a private path without
+From a clean checkout of the reviewed commit, use a private path without
 commas. Run the sections in order in one Bash shell.
 
 ```bash
@@ -177,7 +294,13 @@ The default menu entry runs diagnostics. Select **Install on blank virtual disk*
 only after checking the empty target, then type the guest's fresh confirmation.
 Return cancels. The installer checks the cache against its own manifest.
 The live installer suppresses the virtio network driver so Subiquity uses
-local media. The installed OS enables DHCP from its first boot.
+local media. The installed OS enables DHCP from its first boot. The installer uses the
+verified cache to install packages and stage selected tools in the target
+before shutdown. The operator key, per-instance setup, service activation and
+health checks remain on the installed VM's first boot. Profiles selecting
+Blood or Tailscale keep the original first-boot install because they need
+the operator home or a separate online download. The ISO still performs a
+full Ubuntu installation. It does not import the preinstalled QCOW2.
 
 After a successful install and shutdown, enroll without either image.
 Keep the whole state directory. Use this same command on subsequent boots.
@@ -208,13 +331,11 @@ the separate installer layout.
 
 ## Package and start Docker
 
-The [one-command starter](../README.md#build-and-start-a-vm) always uses
-Developer. It checks for at least 4 CPUs, 19 GiB total RAM and 18 GiB
-available on the Linux engine before each launch. If the engine is busy,
-the starter stops. Retry on the same engine later. On a different machine,
-use a clean checkout to start a separate guest. Keep the original receipt and volume
-together on their original engine. Resume older images that reject
-`--size` with the checkout that built them.
+For a [preinstalled image](#use-a-preinstalled-image), use
+`bin/orcaos-start` and skip this section. The following recipe builds the
+thin source image manually. Keep each receipt and volume together on their
+original engine. Resume older images that reject `--size` with the checkout
+that built them.
 
 For manual packaging, start with a fresh context containing only the
 launcher, key helper and clean base.
@@ -374,7 +495,7 @@ before the enrollment marker is written leaves an account that setup
 cannot identify as its own. A retry refuses the existing user. Start a
 fresh guest with a new state directory or volume in that case.
 
-Without a supplied cache, a direct QCOW2 or Docker guest checks DHCP, DNS,
+Without a supplied cache, a thin source-built QCOW2 or Docker guest checks DHCP, DNS,
 trusted HTTPS and time before downloading inputs. Developer fetches all
 pinned packages and vendor files (about 2 GiB). Minimal skips Bun, pnpm
 and uv. Both profiles fetch shared inputs, including the private Node.js runtime
@@ -404,5 +525,5 @@ On an enrolled QCOW2 or Docker guest, also check
 Use `sudo reboot` to test persistence and `sudo poweroff` to exit. Restart
 with the same state and base. Once setup succeeds you can omit the cache.
 Reconnect with the same SSH identity and check doctor again.
-Never distribute initialized disks, EFI state, overlays, volumes, console
-logs or the private cache.
+Never distribute generated images, initialized disks, EFI state, overlays,
+volumes, console logs or the private cache.

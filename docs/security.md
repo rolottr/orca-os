@@ -4,9 +4,18 @@ OrcaOS is a private VM experiment. The authenticated guest account, its agents a
 
 All profiles require a NAT uplink. Apple Virtualization uses NAT and QEMU uses its user network. Docker adds a bridge outside QEMU. The default starter publishes no ports or directory shares. NAT does not isolate a guest from services it can reach on the host, container network, LAN or Internet. Assume agents can send any guest data off the VM. Keep sensitive services inaccessible from the guest network and use a separate environment for untrusted projects.
 
-Without a supplied cache, direct QCOW2 and Docker guests contact Ubuntu and vendor sites over HTTPS on first boot. Developer downloads all files in the [package records](../locks/amd64/apt.json) and [vendor list](../locks/amd64/vendor.json). Minimal skips Bun, pnpm and uv. Both profiles download files for the browser and T3 even when those modules are disabled.
+The private `bin/orcaos-build` image contains vendor tools and a package cache.
+A disposable QEMU appliance has no network adapter, host devices or operator key.
+It installs into an unbooted target, with temporary machine identity and SSH
+files isolated from the final disk. The target receives no operator account,
+SSH host keys, instance receipt, sign-in or running services. Its first boot
+requires Internet connectivity for health checks. Keep the entire build
+directory and Docker storage private. Verify a transferred receipt against
+an independently trusted digest before using either artifact.
 
-The ISO launcher prepares its cache on the operator’s machine. Installer media and shared caches use the full package and vendor lists even for Minimal. The guest fetches [Tailscale](../locks/tailscale.json) separately only when selected. Review the source URLs before starting. Keep caches private. Do not bypass a failed TLS or digest check.
+For thin source-built images without a supplied cache, QCOW2 and Docker guests contact Ubuntu and vendor sites over HTTPS on first boot. Developer downloads all files in the [package records](../locks/amd64/apt.json) and [vendor list](../locks/amd64/vendor.json). Minimal skips Bun, pnpm and uv. Both profiles download files for the browser and T3 even when those modules are disabled.
+
+The ISO launcher prepares its cache on the operator’s machine. Installer media and shared caches use the full package and vendor lists even for Minimal. The [Tailscale pin](../locks/tailscale.json) is fetched separately only on selection. Review the source URLs before starting. Keep caches private. Do not bypass a failed TLS or digest check.
 
 First boot and doctor send credential-free HTTPS probes to the npm registry and, if needed, PyPI. DNS, time synchronization and software you run also generate traffic. Hosted agents may require a separate account and paid access. Authenticate only in the intended private VM. Never put tokens in profiles, images, seed files or diagnostic output.
 

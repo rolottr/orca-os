@@ -44,8 +44,9 @@ A managed shell can start `orcaos desktop mcp` as a stdio subprocess. The adapte
 ## Join a tailnet (optional)
 
 Choose `tailscale` under **modules** in the wizard or run `sudo orcaos add tailscale`.
-The guest downloads the [pinned Linux archive](../locks/tailscale.json) on first selection,
-even with a private cache ISO. Installation leaves it disconnected. Keep NAT enabled.
+Selecting Tailscale in a preinstalled image fetches the [pinned Linux archive](../locks/tailscale.json)
+during the build. Otherwise the guest fetches it on first selection, even with a
+private cache ISO. Installation leaves it disconnected. Keep NAT enabled.
 
 Log in as the guest operator on a private, unrecorded SSH terminal. Run `orcaos tailscale` commands without sudo or redirection.
 Every guest agent can use the guest's tailnet access, so restrict this device to the

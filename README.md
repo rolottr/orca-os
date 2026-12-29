@@ -48,43 +48,54 @@ and devices out of the VM. [Read the security guide](docs/security.md).
 
 ## Build and start a VM
 
-On macOS or Linux, start Docker and open a private, unrecorded terminal.
-Use a regular account with Git, Python 3.9 or later, `tar`, `ssh` and `ssh-keygen`.
+Build once in a **clean checkout**. The private image already contains the
+installed Ubuntu packages, verified tools and archives for later changes.
+Keep it private. There are no public binary downloads.
 
-- Use a local Docker engine with a Unix socket and native Linux containers
-  for x86-64 or ARM64. Docker needs **at least 4 CPUs and 19 GiB of RAM
-  with 18 GiB available at each launch**.
-- Allow 30 GiB free in your home directory plus space for Docker images
-  and VM state. Docker needs access to a private build directory under
-  your home folder. Keep your home folder outside Git repositories and
-  avoid commas and colons in its path.
+Use a regular macOS or Linux account, a private unrecorded terminal, Git,
+Python 3.9+, OpenSSH client tools and local Docker with Buildx and a Unix
+socket. Use native Linux containers on amd64 or ARM64. Both run an amd64 VM.
+Allow 30 GiB free on the host plus Docker storage for builds and VM state.
+Keep your home directory outside Git and avoid commas or colons in its path.
 
-Run these commands **on the host**.
+Run these commands **on the host** from the reviewed checkout.
 
 ```sh
-git clone --branch main https://github.com/rolottr/orca-os.git
-cd orca-os
+bin/orcaos-build
 bin/orcaos-start
 ```
 
-The starter builds a Developer VM with 4 vCPUs and 16 GiB RAM. It creates a
-unique SSH keypair on your host and sends only the public key to the VM.
-If Docker lacks capacity, free up resources and retry, or
-[build a separate Minimal VM](#choose-an-amd64-build).
+- **Build once.** The builder acquires the locked inputs and runs an offline
+  QEMU factory with 2 vCPUs and 4 GiB RAM inside a 6 GiB container. This can
+  take a while, especially on ARM64. It writes a private disk, Docker archive
+  and checksums under `~/.orcaos-images/`. Keep the path and receipt digest.
+- **Start a VM.** If the matching image is already present, run only
+  `bin/orcaos-start`. It never builds. To use a verified private directory
+  copied from another machine with the same Docker architecture, run
+  `bin/orcaos-start --image /private/path/to/image`.
+  [Verify the receipt before import](docs/distribution.md#use-a-preinstalled-image).
+- **Size the engine.** Developer needs 4 CPUs and 19 GiB total with 18 GiB
+  available at launch. For a smaller guest use `bin/orcaos-build --profile minimal`
+  then `bin/orcaos-start --profile minimal`. Plain Minimal needs 2 CPUs and
+  11 GiB total with 10 GiB available. [More sizes and profiles](docs/distribution.md#choose-the-guest-size).
 
 ## First boot and reuse
 
-Leave the terminal open while the VM downloads and verifies about 2 GiB
-of pinned packages and tools, including files for optional modules.
-**At `ORCAOS READY`, the starter opens a private shell as `orca`.** There’s no password to set or key to copy. You can
-[try a project](#try-a-first-project) right away.
+The starter creates a private SSH keypair on the host. The guest receives
+only the public key. First boot creates the user, machine identity, SSH
+host key and Orca profile, then activates services and checks connectivity.
+It runs no package install, download or tool extraction. An archive import
+and software emulation can still take time. **At `ORCAOS READY`, the starter
+pins the host key and opens a private shell as `orca`.** There’s no password
+to set or key to copy. You can [try a project](#try-a-first-project) right away.
 
-Run `bin/orcaos-start` again from the same checkout to reconnect or start
-the saved guest. Keep the same host account, Docker engine and private
-`~/.orcaos-developer/` directory, including the SSH identity and guest host
-key record. Keep older images and caches with their original checkout. See the
-[manual guide](docs/distribution.md#private-ssh-access) to supply a trusted
-public key or run a separate VM.
+Repeat the same start command to reconnect or restart. Preserve the same
+host account, checkout, Docker engine, image, volume and private receipt
+directory (`~/.orcaos-developer/` or `~/.orcaos-minimal/`). A new build never
+upgrades a saved VM. To launch a second VM use `bin/orcaos-start --name lab`
+and keep using that name. See [private SSH](docs/distribution.md#private-ssh-access)
+for manually managed keys and [refresh a build](UPDATING.md#refresh-the-next-build)
+for reviewed lock changes.
 
 ### Connect an Orca account or phone
 
@@ -171,15 +182,16 @@ curl -qfsS4 --max-time 30 https://registry.npmjs.org/-/ping
 ```
 
 If you see `ORCAOS INTERNET UNAVAILABLE`, check the host connection,
-Docker bridge and clock. Reboot the same guest to reuse verified downloads.
+Docker bridge and clock. Reboot the same guest after restoring connectivity.
 On an enrolled Docker or QCOW2 guest, inspect
 `sudo journalctl -b -u orcaos-firstboot.service`.
 [See first boot and recovery](docs/distribution.md#first-boot-and-reuse).
 
 ## Choose an amd64 build
 
-Use the [manual build guide](docs/distribution.md) for a separate VM, a
-custom profile or another format. These are local build outputs. In each
+The [preinstalled build](docs/distribution.md#use-a-preinstalled-image) produces
+`base.qcow2` and `runtime.tar` together. The [manual build guide](docs/distribution.md#build-the-portable-archive)
+also covers the following **source and installer** formats. In each
 filename, `<rev12>` is the first 12 hexadecimal characters of the Git commit.
 
 | Format | Use it to | Local output |
@@ -204,7 +216,7 @@ The build determines which tools you get.
 
 **Virtual disks only.** Use one blank disposable target and never attach
 a host disk. The ISO launcher prepares and attaches a private cache before
-boot. Direct QCOW2 and Docker guests fetch their own inputs on first boot
+boot. The thin source-built QCOW2 and Docker guests fetch inputs on first boot
 unless you supply a [matching cache](docs/distribution.md#optional-private-cache).
 All profiles require `"network": "nat"` even with a cache. If you have an
 older offline guest, keep its disk separate and create a fresh profile and VM.
@@ -212,7 +224,7 @@ older offline guest, keep its disk separate and create a fresh profile and VM.
 ## What’s been checked
 
 The results below used an earlier download catalog and login method.
-This version still needs a VM rehearsal.
+The preinstalled workflow still needs a timed VM rehearsal on each supported platform.
 
 On Linux amd64, both profiles reached `ORCAOS READY` on first boot under
 QEMU software emulation. `orcaos doctor --json` reported both guests healthy.
@@ -252,7 +264,7 @@ Blood needs x86-64-v3.
 
 - [Use the desktop, browser, rootless Docker Compose and T3](docs/daily-use.md#projects-and-modules)
 - [Review VM checks and remaining limits](docs/qualification.md)
-- [Manage pinned updates and recover VMs created with `bin/orcaos-vm`](UPDATING.md)
+- [Preview approved updates and recover existing VMs](UPDATING.md)
 
 ## License
 
