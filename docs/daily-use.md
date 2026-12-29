@@ -25,6 +25,25 @@ An unused offer can be shown again. Review devices and links with `orca-ide pair
 If a code was exposed or a phone is lost, run `orca-ide pair revoke ID` with its listed ID
 and check the list again. Closing the terminal does not revoke access.
 
+## Bundled Orca skills
+
+On first setup, Minimal and Developer install the skills bundled with the guest’s
+Orca Server for Claude Code, Codex, Grok, Antigravity and OpenCode. This happens
+after operator enrollment, even when the tools were preinstalled. The installer
+uses the guest operator’s home and needs no network or provider login.
+
+**The 0.0.1a alpha predates this step.** To add the skills to an existing VM or
+retry after a setup warning, run this inside the VM as the guest operator
+without `sudo`.
+
+```sh
+orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2 --json
+```
+
+The command keeps matching copies and can skip folders with custom files.
+If `summary.leftAloneCount` is nonzero, review the skipped locations before
+changing anything. Start a new agent session to pick up newly installed skills.
+
 ## Projects and modules
 
 For projects, use normal package commands such as `npm install` in a trusted Developer worktree or `sudo apt-get update` followed by a reviewed `sudo apt-get install` in the guest. Preview changes with `apt-get -s install PACKAGE` and review any upgrades to catalog packages before accepting them. Replacing pinned packages can make doctor fail and complicate recovery. The [OrcaOS catalog](../UPDATING.md) uses its own checked cache. Automatic APT upgrades are disabled, so plan guest security maintenance separately.

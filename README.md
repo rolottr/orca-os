@@ -72,6 +72,20 @@ reach services on your host or local network. Keep projects with different
 access needs in separate VMs. Keep host credentials, directories, sockets
 and devices out of the VM. [Read the security guide](docs/security.md).
 
+### Bundled Orca skills
+
+On first setup, **Minimal** and **Developer** builds from this revision install
+Orca’s bundled skills for all five coding agents under the guest operator’s
+account. This also applies to images with tools preinstalled. No login is needed.
+
+**The 0.0.1a alpha predates automatic installation.** In an existing VM, run
+this as the guest operator without `sudo` to [add the skills](docs/daily-use.md#bundled-orca-skills)
+and keep custom files in place.
+
+```sh
+orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2 --json
+```
+
 ## Install the alpha
 
 Open the [0.0.1a release](https://github.com/rolottr/orca-os/releases/tag/0.0.1a)

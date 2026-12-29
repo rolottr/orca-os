@@ -3,6 +3,8 @@ import json
 import os
 import re
 import shutil
+import subprocess as sp
+import sys
 import time
 import uuid
 
@@ -85,8 +87,27 @@ def idle(user):
                         "orcaosdesk*.service","orcaosdesk*.slice"), "STOP-DESKTOPS")
 
 
+def install_skills(user):
+    try:
+        report = json.loads(as_user(user, "orca-ide", "skills", "install", "--all", "--agent",
+                                    "claude,codex,grok,antigravity,opencode2", "--json",
+                                    timeout=60, stderr=sp.DEVNULL))
+        summary = report["summary"]
+        if report["executed"] and summary["ok"] and not report["notInstalled"]:
+            if summary["leftAloneCount"]:
+                print("ORCAOS WARNING Some Orca skill locations were skipped. Check your existing skills.",
+                      file=sys.stderr, flush=True)
+            return
+    except (OSError, sp.SubprocessError, ValueError, KeyError, TypeError):
+        pass
+    print("ORCAOS WARNING Orca skill installation incomplete. Retry as the guest operator.",
+          file=sys.stderr, flush=True)
+
+
 def switch(user, generation, before, after, *, restore_t3=False):
     activate(OPT/generation)
+    if not before:  # Every existing generation includes core, including during rollback.
+        install_skills(user)
     if restore_t3 and "t3" in after and "t3" not in before:
         # A removal can be interrupted before its service stop. Stop only
         # the managed unit, then require a free port as for a fresh start.
