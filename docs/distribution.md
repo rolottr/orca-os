@@ -1,13 +1,235 @@
 # Build and run the amd64 preview
 
-For the [0.0.1a Alpha downloads and launch commands](https://github.com/rolottr/orca-os/releases/tag/0.0.1a),
-choose the installer kit and the disk, ISO or Docker archive for your profile.
-To build locally with tools already installed, use the **private preinstalled image** below.
+For the [0.0.1b Alpha downloads](https://github.com/rolottr/orca-os/releases/tag/0.0.1b),
+choose the installer kit and the disk, ISO or Docker archive for your profile,
+then [start the download](#start-a-download). To build locally with tools already installed, use the **private preinstalled image** below.
 For a custom installer
 ISO, a portable source archive, a custom username or a thin disk without
 bundled tools, follow [the manual source route](#build-the-portable-archive).
 All guests require NAT and Internet access. The enrolled account and its
 agents have passwordless guest sudo. Use one trust domain per VM.
+
+## Start a download
+
+Put the installer kit, `SHA256SUMS` and your QCOW2 disk or Docker archive in
+one folder, unpack the kit into `kit/` as shown in the
+[README](../README.md#install-the-alpha) and run the starter from that folder.
+
+```sh
+kit/bin/orcaos-start --download orcaos-<rev12>-amd64.docker.tar.gz
+kit/bin/orcaos-start --download orcaos-<rev12>-amd64-minimal.qcow2 --name lab
+```
+
+The starter does the following, and stops with an explanation on any mismatch.
+
+- **Checks the download.** It needs the original release file name, an
+  installer kit with the same revision and a matching line in `SHA256SUMS`
+  next to the file. Pass `--sums FILE` if the list is elsewhere.
+- **Docker archive.** It picks the archive for your engine (`runner-arm64`
+  on ARM64 engines), imports it with `docker load`, tags the image
+  `orcaos-<uuid>` for this VM, creates an SSH key in the VM folder and a
+  named volume for the disk, and runs the container with the profile’s
+  limits: 4 CPUs and 18 GiB for Developer, 2 CPUs and 10 GiB for Minimal. It
+  publishes no ports and reaches SSH through `docker exec` and `nc`.
+- **QCOW2 disk (Linux only).** It copies the verified disk to a read-only
+  `base.qcow2` in the VM folder and runs `vm/launch.py` with the profile’s size
+  and a free loopback SSH port. The launcher keeps the SSH key, overlay and
+  firmware variables under `qemu/guest/`. Install QEMU for x86-64,
+  `qemu-img` and Ubuntu’s OVMF firmware first.
+- **Opens the shell.** At `ORCAOS READY` it pins the host key printed on the
+  private console and opens a shell as `orca`. After you leave the shell,
+  Ctrl+C shuts the VM down cleanly. A second Ctrl+C stops it at once.
+
+**Restart and reconnect.** Repeat the same command. The starter then reuses
+the saved VM and never re-imports or re-checks the download. Without
+`--download`, `bin/orcaos-start` restarts the Developer VM, `--profile minimal`
+the Minimal VM and `--name NAME` a named VM. While a VM runs, the same command
+in a second terminal opens another shell.
+
+**If the first start stops.** If the first start stops before the VM
+exists, for example because the terminal closed while the image was
+imported, repeat the same command. The retry never deletes, overwrites or
+untags anything the stopped start left. It moves those files and folders,
+unchanged, into a new private folder in the VM folder,
+`~/.orcaos-PROFILE/set-aside-ID` (or `~/.orcaos-vm-NAME/set-aside-ID`),
+tells you its path, and starts again. Once the VM works, delete that folder
+yourself, for example with `rm -rf ~/.orcaos-minimal/set-aside-ID`. It can
+be as large as the download.
+
+The retry refuses instead, and changes nothing, when the VM folder holds
+something the stopped start did not make, or when a Docker tag it needs
+names another image or Docker cannot say which image it names. The message
+names the path and gives a command to run: an `mv -n` command that moves
+the path to a new name in your home folder, or for a tag, how to give that
+image another name and free the tag. Run it, check what you moved, then
+repeat the same command. If moving into the set-aside folder itself fails
+halfway, the starter stops at once and lists where every file now is;
+nothing is moved back or deleted.
+
+Every first start, not only a retry, checks the release's Docker tag before
+it imports the archive: it reuses the tag when it already names the image
+in the archive, and refuses, changing nothing, when it names another image.
+
+**A downloaded ISO.** The release splits each ISO into 1 GiB
+`.iso.part-*` files and lists them in `SHA256SUMS` with `NAME.iso.sha256`,
+which holds the digest of the whole ISO. Download all parts and the
+`.sha256` file into the folder, check them, join them and check the result
+under its exact name:
+
+```sh
+kit/tools/verify-release .
+name=orcaos-<rev12>-amd64          # orcaos-<rev12>-amd64-minimal for Minimal
+cat "$name.iso.part-"* > "$name.iso"
+shasum -a 256 -c "$name.iso.sha256"
+kit/tools/verify-release .
+```
+
+Both checks must pass before you [boot the installer](#boot-the-installer-as-optical-media-or-virtual-usb).
+The second `verify-release` also checks the joined ISO against
+`$name.iso.sha256`.
+
+**What to keep.** The VM folder, `~/.orcaos-developer/`, `~/.orcaos-minimal/`
+or `~/.orcaos-vm-NAME/`, holds the SSH key, the pinned host key and receipts.
+For QCOW2 it also holds the disk. A Docker VM also needs its image tag and
+named volume on the same engine.
+Keep the downloaded Docker archive too, or a backup: it reloads the image
+after a Docker prune.
+
+## Back up and restore a VM
+
+Shut the VM down first with `sudo poweroff` in the guest. Then, on the host,
+pass the same `--name` or `--profile minimal` you use to start it, and a new
+folder:
+
+```sh
+kit/bin/orcaos-start --backup ~/orcaos-backups/2026-12-30
+kit/bin/orcaos-start --profile minimal --backup ~/orcaos-backups/minimal-2026-12-30
+```
+
+The backup folder is private (mode 0700) and holds a `manifest.json` with the
+SHA-256 of every file. Every file is read back and compared after it is
+written, so a short write or a full disk fails the backup instead of
+saving a damaged copy.
+
+- **Docker VM.** The VM's receipt, SSH key and pinned host key, the guest
+  folder from the named volume as `volume.tar` and the image as `image.tar`.
+  Expect about the size of the image plus the disk.
+- **QCOW2 VM.** The receipt, the read-only base disk and the launcher's
+  guest folder: the overlay with your work, the firmware variables, the UUID
+  and keys. Sparse disks stay sparse on Linux.
+
+A backup fails, and leaves no folder, when the VM is open (including a QEMU
+launcher that outlived its terminal), when a file of the VM is missing, when
+the Docker volume is missing or belongs to another VM, or when the guest
+folder in the volume is incomplete or names another VM.
+
+A hash only proves that a copy matches what was read, and an empty disk
+matches its own hash. So backup, restore and every VM start also run a
+preliminary structural check of the guest disk and the UEFI variable file:
+the disk must be a QCOW2 overlay of the VM's base image whose header, tables
+and clusters lie inside the file, and the variable file an OVMF variable
+store of full length. This catches an empty file and the common cut-short
+files, not every one: a disk cut where no table or cluster it checks lies
+beyond the cut can pass. What it catches fails the backup, is refused by a
+restore before anything is imported, and stops the launcher before QEMU
+starts. It is not a consistency check: a disk with
+overlapping or inconsistent tables can pass it, and only `qemu-img check` on
+a stopped disk examines those. Keep more than one backup.
+
+The backup contains the VM's private SSH key and everything in the guest,
+including any signed-in sessions. Store it like the VM itself. The hashes in
+`manifest.json` detect damage but do not prove who made the backup. Restore
+only backups you made or received from someone you trust.
+
+To restore, use the backup folder. The starter checks that it holds exactly
+the expected files, as regular files without links, copies them into a
+private folder inside the new VM folder and verifies the copies. It restores
+only from those copies, then recreates the VM under its original name, or
+under `--name NAME`. A Docker restore needs free space for one extra copy of
+the backup while it runs:
+
+```sh
+kit/bin/orcaos-start --restore ~/orcaos-backups/2026-12-30
+kit/bin/orcaos-start --restore ~/orcaos-backups/2026-12-30 --name lab
+```
+
+A Docker restore needs an engine of the same platform (`linux/amd64` or
+`linux/arm64`). It loads the image, creates a new volume and fills it. A
+QCOW2 restore runs on a Linux host with QEMU. When restored to another folder
+it points the overlay at the new base disk with `qemu-img rebase -u`. A
+restore never replaces a VM: it needs an empty VM folder and, for Docker,
+refuses a volume that already exists on the engine. If the restore fails
+after it created the volume, it leaves the volume as it is. The receipt
+`guest.json` is written last, so the starter never uses a half-restored VM.
+If a restore stops abruptly, for example because the terminal closed,
+repeat the same command. The retry never deletes or overwrites what the
+stopped restore left. It moves those files and folders, unchanged, into a
+new private folder `set-aside-ID` in the VM folder, tells you its path, and
+restores again. Delete that folder yourself once the restored VM works. It
+can be as large as the backup. It refuses instead, changing nothing, when
+the VM folder holds something the restore did not make, and names the path
+and the `mv -n` command that moves it aside.
+
+A Docker restore never removes or reuses a Docker volume. If the stopped
+restore had already created the VM's volume, the retry refuses and names
+it. See it with `docker volume inspect NAME`. To keep it, leave it and
+restore on another engine. If you do not need it, remove it yourself with
+`docker volume rm NAME`, then repeat the same command. Before anything is
+set aside or imported, and again just before tagging, a Docker restore
+checks the VM's image tag: it reuses a tag that names the backup's image
+and refuses, changing nothing, when the tag names another image or Docker
+cannot say which image it names. If the restore stopped after its last
+step, the retry says so and gives the command that starts the VM; that
+start moves the restore's leftover record into a set-aside folder before
+the VM runs.
+A Minimal backup restores only as Minimal (`--profile minimal`) or under
+`--name`, and a Developer backup only as Developer or under `--name`. Two
+running copies of one VM would share its identity and SSH key, so restore a
+copy only after the original is gone, for example on a new host or after a
+lost volume. A Docker restore names its volume after the VM, also with
+`--name`, so it refuses to run while the original's volume is still on the
+same engine: restore on another engine, or after the original VM and its
+volume are gone. Then start it with the usual command.
+
+If the Docker volume is lost but the VM folder is still there, move the
+folder aside, restore, and delete the old folder once the restored VM works:
+
+```sh
+mv ~/.orcaos-minimal ~/.orcaos-minimal.lost
+kit/bin/orcaos-start --restore ~/orcaos-backups/minimal-2026-12-30
+kit/bin/orcaos-start --profile minimal
+```
+
+### Docker prunes
+
+The starter keeps a stopped container, `orcaos-<uuid>-keep`, that is never
+started. Because it uses the VM's image and volume, `docker image prune -a`
+and `docker volume prune -a` leave them alone, and `docker volume rm` refuses
+to delete the volume. Leave this container in place.
+
+If a container with that name exists but uses another image or volume, the
+starter stops and asks you to check and remove it.
+
+`docker container prune` and `docker system prune` remove that container.
+After that:
+
+- If only the image is gone, the volume with your work is unchanged. Repeat
+  the start command with `--download FILE` for the original archive, or keep
+  the local `bin/orcaos-build` folder for a preinstalled build (or pass it
+  with `--image`). The starter reloads the image, checks that its ID matches
+  the VM's receipt and starts the VM. The next start creates the holder
+  again. A download is checked against the name and digest the VM recorded
+  when it was created, so an archive from an older release still reloads
+  with a newer kit and needs no `SHA256SUMS`. The VM keeps its original
+  image: a newer kit does not update the guest, its launcher or its
+  features.
+- If the volume is gone too, for example after
+  `docker system prune -a --volumes` or `docker volume prune -a`, the guest
+  disk is lost. Move the VM folder aside and restore it from a backup with
+  `--restore`, as shown above.
+
+To delete a Docker VM on purpose, remove `orcaos-<uuid>-keep`, the volume
+`orcaos-<uuid>`, the image tag `orcaos-<uuid>` and the VM folder.
 
 ## Use a preinstalled image
 
@@ -55,8 +277,10 @@ archives use digest filenames in `cache/amd64/`. The builder copies only
 matching inputs and leaves the originals untouched. It fetches missing
 inputs and stops on a bad archive digest. For new locks, [preview with bin/orcaos-refresh](../UPDATING.md#refresh-the-next-build),
 review, apply and commit them locally. Run `bin/orcaos-build` from that
-clean commit and start with a fresh `--name`. Keep the old checkout and VM
-together. Never repoint an existing guest at another build.
+clean commit and start with a fresh `--name`. Never repoint an existing guest
+at another build. Creating a VM needs the clean checkout that matches the
+build. Restarting it doesn’t: the starter trusts the receipt saved in the VM
+folder and checks the Docker image, its labels and the volume against it.
 
 **Contents and trust.** The private directory contains the following files.
 
@@ -96,13 +320,15 @@ Never attach a cache to a preinstalled guest. Keep the disk immutable.
 Use a fresh private overlay for every new guest.
 
 **How the build works.** The tool recipe pins the Ubuntu base digest,
-QEMU and firmware. Other runner dependencies use signed Ubuntu indexes.
+QEMU and firmware. It installs every runner package from signed indexes
+of a dated Ubuntu snapshot, so later archive updates cannot remove the
+pinned QEMU and firmware builds.
 Keep the inventory. The guest starts from a Canonical-signed checksum list
 and a pinned cloud disk. Locked package archives come from signed Ubuntu
 indexes. Vendor assurance varies by pin, as described in [security](security.md).
 The builder streams the reviewed export and matching inputs to a temporary
 Docker volume. It runs the factory without a network or host devices in a
-non-root container with capabilities dropped. A disposable VM copies the
+non-root container with capabilities dropped. A temporary build VM copies the
 clean disk to a separate blank virtual target, expands it and installs
 the offline plan in a chroot. SSH keys and machine identity stay outside
 the target. The factory checks the resulting inventory, tool digests and
@@ -126,8 +352,10 @@ image and named volume on that engine. Default Developer and Minimal
 use `~/.orcaos-developer/` and `~/.orcaos-minimal/`. A saved guest always
 uses its recorded disk and identity. The starter refuses an incompatible
 image or a missing initialized volume. Preserve any `initializing.json`
-and retry after correcting an interruption. Legacy Developer state can
-resume with its original runtime. Keep its original checkout for recovery.
+and retry after correcting an interruption. Legacy Developer state from
+before saved receipts can resume with its original runtime. Keep its
+original checkout for recovery. A backup of such a VM restores into the
+Developer folder or, with `--name NAME`, into a named one, and starts there.
 
 The [license and supplier notices](../NOTICE.md) apply. Do not publish
 vendor archives, generated images, recordings or enrolled state.
@@ -146,15 +374,25 @@ output directory. Allow additional room for VM state. The Developer launches
 below use 4 vCPUs, 16 GiB RAM plus host overhead, SSE4.2 and a 64 GiB
 growable disk. Use a current RTC. The guest is x86-64 only. The Docker
 engine must run Linux natively on amd64 or ARM64.
-Software emulation is slower and can exceed service timeouts. KVM requires
-a Linux x86-64 host with working virtualization and permission on `/dev/kvm`.
+The launcher uses KVM automatically when `/dev/kvm` is usable, which needs a
+Linux x86-64 host with working virtualization and permission on `/dev/kvm`.
+Otherwise it prints that it is using software emulation, which is several
+times slower. `--accel kvm` refuses to start without KVM and `--accel tcg`
+always emulates. Under emulation the guest waits longer before it gives up:
+3 minutes instead of 1 for DHCP and for Internet checks on first boot,
+three times longer for each HTTPS probe, 5 minutes per skills install
+attempt and 10 minutes instead of 3 for Orca Server to answer.
 Native Linux launches below require QEMU with a `user` network backend,
 qemu-img and the Ubuntu OVMF layout with both `/usr/share/OVMF/OVMF_CODE_4M.fd` and
 `/usr/share/OVMF/OVMF_VARS_4M.fd`. Use the Docker image where these paths
 are unavailable.
 
 From a clean checkout of the reviewed commit, use a private path without
-commas. Run the sections in order in one Bash shell.
+commas. Run the sections in order in one Bash shell. Set `preset` to
+`developer` or `minimal`. File names and Docker tags follow from the revision
+and the profile, as `python3 -B -m vm.release names` prints them.
+`tools/export` gives the same bytes for the same commit, so two builders
+can compare the builder archive digests before they build.
 
 ```bash
 set -euo pipefail
@@ -162,21 +400,30 @@ umask 077
 lab=$(mktemp -d "$HOME/orcaos.XXXXXXXX")
 mkdir "$lab"/{src,out,inputs,context}
 rev=$(git rev-parse --verify HEAD)
-name="orcaos-${rev:0:12}-amd64"
-tools/export "$lab/out/$name.builder.tar.gz" > "$lab/builder.sha256"
+preset=developer                  # or minimal
+names=$(python3 -B -m vm.release names "$rev" "$preset" linux/amd64)
+read -r name kit _ _ <<< "$names"
+tools/export "$lab/out/$kit" > "$lab/builder.sha256"
 (cd "$lab/out" && shasum -a 256 -c "$lab/builder.sha256")
-tar -xzf "$lab/out/$name.builder.tar.gz" -C "$lab/src"
+tar -xzf "$lab/out/$kit" -C "$lab/src"
 cd "$lab/src"
 test "$(cat REVISION)" = "$rev"
-python3 -B -m unittest vm.test_distribution
-python3 -IB bin/orcaos plan --arch amd64 --profile profiles/developer.json
+python3 -B -m unittest discover -t . -s tests
+python3 -IB bin/orcaos plan --arch amd64 --profile "profiles/$preset.json"
 ```
+
+`$name` is `orcaos-<rev12>-amd64` for Developer and
+`orcaos-<rev12>-amd64-minimal` for Minimal. The disk is `$name.qcow2` and the
+ISO `$name.iso`. The kit `$kit` and the optional private cache are the same
+for both profiles.
 
 The version is the first 12 digits of the source commit. For an archive
 transfer, verify the expected full revision and digest independently before
 extracting. See the [complete source verification procedure](qualification.md).
 The dependency manifest comprises [Ubuntu media](../locks/media.json),
-[cloud images](../locks/images.json), [packages](../locks/amd64/apt.json),
+[cloud images](../locks/images.json), [packages](../locks/amd64/apt.json)
+with their [archive snapshot ID](../locks/amd64/apt-snapshot.json) and
+[planning index](../locks/amd64/apt-index.json),
 [vendor inputs](../locks/amd64/vendor.json) and the
 [tool recipe](../vm/runner.Dockerfile). Review the downloads before acquisition.
 The runner also uses e2fsprogs from its Ubuntu base. Retain the tool inventory.
@@ -210,8 +457,8 @@ offline() {
 }
 fetch download
 offline cat /usr/share/orcaos-tools.tsv > "$lab/packages.tsv"
-offline python3 -m vm.distribute iso
-offline python3 -m vm.distribute disk
+offline python3 -m vm.distribute iso --profile "profiles/$preset.json"
+offline python3 -m vm.distribute disk --profile "profiles/$preset.json"
 offline qemu-img check -f qcow2 "/out/$name.qcow2"
 ```
 
@@ -220,25 +467,34 @@ even when you skip Docker runtime packaging. In a fresh workspace replace
 the `iso` line above with these commands and skip the disk steps.
 
 ```bash
-offline python3 -m vm.distribute iso > "$lab/out/SHA256SUMS"
+offline python3 -m vm.distribute iso --profile "profiles/$preset.json" > "$lab/out/SHA256SUMS"
 (cd "$lab/out" && shasum -a 256 -c SHA256SUMS)
 ```
 
-For personalization, pass the same `--user tester --profile profiles/minimal.json`
-to both `iso` and `disk` in a fresh output directory. Review the selected plan
+For personalization, add the same `--user tester` to both `iso` and `disk`
+in a fresh output directory. Review the selected plan
 first. Keep customized builds separate from the generic artifacts.
 
 ### Choose the guest size
 
-The standalone launchers cannot read the profile from a disk or ISO.
-They default to Developer. For a custom Minimal build, append `--size minimal`
-to every `vm.installer` or `vm/launch.py` command, including restarts
-without media. For Docker, put the same option after the image name.
-This changes only the VM resources. The build determines the installed tools.
+The disk build names an internal QCOW2 snapshot after the profile size, for
+example `orcaos-size-minimal-8192` for plain Minimal (see `qemu-img snapshot -l`). Guests never
+start from it. `vm/launch.py` reads it on the first boot of a new guest and
+saves the size as `size.json` in the guest state. Later boots reuse the saved
+size. An explicit `--size` or `--memory` takes precedence and is saved too.
+The ISO and installer cannot carry the size, so pass `--size minimal` to the
+first `vm.installer` command. Disks from 0.0.1a and older carry no size.
+Started directly by this `vm/launch.py`, such a disk defaults to Developer
+until you pass `--size` once, which is then saved. A Docker image from
+0.0.1a or older runs its own older launcher inside the container. That
+launcher defaults to Developer and saves no size, so pass `--size minimal`
+on every run of such an image. `bin/orcaos-start` passes the size on every
+start itself. For Docker, put options after the image name. This changes only the VM resources. The build
+determines the installed tools.
 
-| Build | Guest | Launcher arguments | Docker limits before the image name |
+| Build | Guest | Launcher arguments (recorded builds need none) | Docker limits before the image name |
 | --- | --- | --- | --- |
-| Developer | 4 vCPUs, 16 GiB | `--size developer` (default) | `--cpus 4 --memory 18g` |
+| Developer | 4 vCPUs, 16 GiB | `--size developer` | `--cpus 4 --memory 18g` |
 | Minimal | 2 vCPUs, 8 GiB | `--size minimal` | `--cpus 2 --memory 10g` |
 | Minimal with desktop or Docker | 2 vCPUs, 12 GiB | `--size minimal --memory 12288` | `--cpus 2 --memory 14g` |
 
@@ -260,9 +516,10 @@ Never publish it.
 fetch acquire
 offline python3 -m vm.distribute cache > "$lab/cache.sha256"
 (cd "$lab/out" && shasum -a 256 -c "$lab/cache.sha256")
+cache="${kit%.builder.tar.gz}.cache.iso"
 ```
 
-Append `--cache "$lab/out/$name.cache.iso"` to the initial optical, USB or
+Append `--cache "$lab/out/$cache"` to the initial optical, USB or
 direct QEMU launch to attach this copy read-only. See below for Docker.
 
 ## Boot the installer as optical media or virtual USB
@@ -307,7 +564,7 @@ full Ubuntu installation. It does not import the preinstalled QCOW2.
 
 After a successful install and shutdown, enroll without either image.
 Keep the whole state directory. Use this same command on subsequent boots.
-Append `--kvm` to each launch for hardware acceleration.
+KVM is used automatically when available.
 
 ```bash
 python3 -m vm.installer --state "$lab/installation"
@@ -327,21 +584,45 @@ python3 vm/launch.py --base "$lab/out/$name.qcow2" --state "$lab/my-vm"
 ```
 
 Keep the original base file unchanged at the same path. The launcher creates
-an overlay, firmware variables and VM UUID in the private directory. Use a new
-directory for each new guest. Append `--kvm` for hardware acceleration.
+an overlay, firmware variables and VM UUID in the private directory.
+
+**Stopping from the host.** Prefer `sudo poweroff` in the guest. The
+launcher stays in charge of QEMU and listens on a private QMP socket,
+`qmp.sock`, in the guest state. On SIGTERM or SIGINT, for example
+`kill PID` from another terminal, `docker stop`, Docker Desktop's Stop
+button or Ctrl+C in `bin/orcaos-start`, it presses the virtual power
+button and waits up to 90 seconds for the guest to shut down. A second
+signal or the timeout stops QEMU at once and the launcher then exits with
+a failure status. SIGHUP, for example from a closed terminal, counts as a
+signal too, and a lost terminal or output pipe never stops the shutdown.
+QEMU runs in its own process group, which a forced stop ends as a whole:
+TERM to the group, then KILL to any member still running once QEMU has
+exited or after 10 seconds, and the launcher waits until none is left.
+On Linux QEMU also stops if the launcher is killed, and the launcher that
+`bin/orcaos-start` runs shuts the guest down if the starter is killed. Change the wait with
+`--stop-timeout SECONDS`. Docker sends SIGKILL after its own stop timeout,
+which defaults to 10 seconds, so start containers with `--stop-timeout 120`
+(the starter does this) or use `docker stop -t 120`. Ctrl+C typed in the
+direct QEMU console goes to the guest serial line, not to the launcher.
+Images from 0.0.1a and older run QEMU without this supervisor, so stopping
+them from the host still ends QEMU without a guest shutdown. Use a new
+directory for each new guest. KVM is used automatically when available.
 The cloud disk uses a single ext4 root. LVM snapshot commands apply only to
 the separate installer layout.
 
 ## Package and start Docker
 
-For a [preinstalled image](#use-a-preinstalled-image), use
-`bin/orcaos-start` and skip this section. The following recipe builds the
-thin source image manually. Keep each receipt and volume together on their
+For a [preinstalled image](#use-a-preinstalled-image) or a
+[download](#start-a-download), use `bin/orcaos-start` and skip this section.
+`bin/orcaos-start --download "$lab/out/$archive"` also starts an archive you
+package below, because `SHA256SUMS` sits next to it. The manual guest commands
+further down are needed only to attach an optional cache. The following recipe
+builds the thin source image manually. Keep each receipt and volume together on their
 original engine. Resume older images that reject `--size` with the checkout
 that built them.
 
 For manual packaging, start with a fresh context containing only the
-launcher, key helper and clean base.
+launcher, key and disk check helpers and clean base.
 The QEMU process must run on the Docker engine’s native Linux platform.
 Use `linux/arm64` on Apple silicon and `linux/amd64` on x86-64. In both
 cases QEMU runs the same x86-64 guest. For custom builds, match the
@@ -349,32 +630,37 @@ cases QEMU runs the same x86-64 guest. For custom builds, match the
 1000. The guest handles downloads on first boot.
 
 ```bash
-cp vm/launch.py vm/keys.py "$lab/context/"
+cp vm/launch.py vm/keys.py vm/diskcheck.py "$lab/context/"
 cp "$lab/out/$name.qcow2" "$lab/context/base.qcow2"
-tag="orcaos:${rev:0:12}-amd64"
-archive="$name.docker.tar.gz"
-if [[ $platform == linux/arm64 ]]; then
-  tag="$tag-runner-arm64"
-  archive="$name.runner-arm64.docker.tar.gz"
-fi
+names=$(python3 -B -m vm.release names "$rev" "$preset" "$platform")
+read -r _ _ archive tag <<< "$names"
 cat vm/runner.Dockerfile vm/runtime.Dockerfile | \
   docker build --provenance=false --platform "$platform" -t "$tag" -f - "$lab/context"
 docker save "$tag" | gzip -n > "$lab/out/$archive"
-artifacts=("$name.builder.tar.gz" "$name.qcow2" "$archive")
+artifacts=("$kit" "$name.qcow2" "$archive")
 if [[ -f $lab/out/$name.iso ]]; then artifacts+=("$name.iso"); fi
 (cd "$lab/out" && shasum -a 256 "${artifacts[@]}" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
 docker load -i "$lab/out/$archive"
 ```
 
-Build the portable `$name.docker.tar.gz` for amd64 users on a native
-`linux/amd64` engine. The separate `$name.runner-arm64.docker.tar.gz`
-requires a native ARM64 engine. To switch platforms, use the same verified
+This `SHA256SUMS` is for your own test build. A release folder is
+prepared with `tools/release-files` instead (see [releasing](releasing.md)).
+
+The tag is `orcaos:<rev12>-amd64` for Developer and
+`orcaos:<rev12>-amd64-minimal` for Minimal, with `-runner-arm64` added on
+ARM64 engines. The archive is `$name.docker.tar.gz`, or
+`$name.runner-arm64.docker.tar.gz` on ARM64. The starter reads the profile
+and platform from these names, so keep them. Build the portable
+`$name.docker.tar.gz` for amd64 users on a native `linux/amd64` engine. The
+separate `$name.runner-arm64.docker.tar.gz` requires a native ARM64 engine. To switch platforms, use the same verified
 clean QCOW2 and matching launcher to build the runtime on the destination
 engine. Never run the x86-64 container under emulation on an ARM host.
 Keep locally generated archives private. For a downloaded Docker archive,
-use the tag from the [release page](https://github.com/rolottr/orca-os/releases/tag/0.0.1a).
-After `docker load`, set `lab` to the absolute workspace path, `rev=fc5f28bf3f63`
-and `tag` to the loaded tag. Run the following commands in Bash from the
+check it with `tools/verify-release` first. After `docker load`, set `lab`
+to the absolute workspace path, `rev` to the 12-character revision in the
+archive's file name and `tag` to the tag `docker load` printed. It matches
+the tag `python3 -B -m vm.release names "$rev" PRESET PLATFORM` prints for
+the profile and engine in the file name. Run the following commands in Bash from the
 extracted installer kit (`cd "$lab/src"`) so Python can import `vm.keys`.
 
 Run this block once per new guest. Keep the printed receipt path. Repeating
@@ -408,14 +694,18 @@ volume=$(cat "$guest/volume")
 docker volume inspect "$volume" > /dev/null
 public=$(python3 -B -c 'from pathlib import Path; import sys; from vm.keys import read_public; print(read_public(Path(sys.argv[1])))' "$guest/identity.pub")
 run=(docker run --rm -it --name "$volume" --log-driver=none --network=bridge "${safe[@]}"
-     -e "ORCAOS_PUBLIC_KEY=$public"
+     --stop-timeout 120 -e "ORCAOS_PUBLIC_KEY=$public"
      --memory 18g --cpus 4 -v "$volume:/state")
 "${run[@]}" "$tag"
 ```
 
-For plain Minimal, use `--memory 10g --cpus 2` in the array above and
-run `"${run[@]}" "$tag" --size minimal`. Keep the size arguments after
-`"$tag"` when adding a cache or KVM.
+For plain Minimal, use `--memory 10g --cpus 2` in the array above. The
+image records its size, so the guest starts at 2 vCPUs and 8 GiB. A
+Minimal image from 0.0.1a or older records no size, and its own older
+launcher neither reads nor saves one. Start it with
+`"${run[@]}" "$tag" --size minimal` on every run, including after
+`sudo poweroff`; without the option it starts as Developer. Keep guest
+options after `"$tag"` when adding a cache.
 
 **Optional cache for Docker.** If you built a private cache, replace just
 the final command above for the first boot with this block. It streams the
@@ -424,35 +714,40 @@ copy, preserving mode 0600 on the host. The runtime mounts it read-only.
 
 ```bash
 docker volume create "$volume-cache"
-expected=$(shasum -a 256 "$lab/out/$name.cache.iso" | cut -d' ' -f1)
+expected=$(shasum -a 256 "$lab/out/$cache" | cut -d' ' -f1)
 docker run --rm -i --network=none "${safe[@]}" -v "$volume-cache:/state" --entrypoint /bin/sh "$tag" \
   -ec 'umask 077; set -C; cat > /state/cache.iso; chmod 0400 /state/cache.iso
        printf "%s  /state/cache.iso\n" "$1" | sha256sum -c -' sh "$expected" \
-  < "$lab/out/$name.cache.iso"
+  < "$lab/out/$cache"
 "${run[@]}" -v "$volume-cache:/inputs:ro" "$tag" --cache /inputs/cache.iso
 ```
 
 Only on native Linux x86-64 with KVM, add `--device=/dev/kvm --group-add "$(stat -c %g /dev/kvm)"`
-before the image and `--kvm` after it. Never grant privileged mode. Named
+before the image. The launcher then uses KVM automatically. `bin/orcaos-start`
+adds these options itself when a quick probe shows the engine can use them.
+Never grant privileged mode. Named
 volumes persist across container removal. Anyone controlling the Docker
 daemon can access them. Keep one trusted operator per daemon.
 
 Both the installer and the private cache may exceed a 2 GiB file limit.
-For transport through a size-limited store, split the installer locally,
-then reassemble in an empty directory and compare the original digest
-before booting. Never upload the private cache.
+For transport through a size-limited store, record the whole-ISO digest,
+split the installer locally, then join the parts in an empty directory and
+check the joined file under its exact name before booting. Never upload the
+private cache. For a release, `tools/release-files` does the split and
+writes the digest file.
 
 ```bash
-mkdir "$lab/parts"
+mkdir "$lab/parts" "$lab/joined"
+(cd "$lab/out" && shasum -a 256 "$name.iso" > "$lab/parts/$name.iso.sha256")
 split -b 1073741824 "$lab/out/$name.iso" "$lab/parts/$name.iso.part-"
-cat "$lab/parts/$name.iso.part-"* > "$lab/parts/$name.iso"
-(cd "$lab/parts" && grep -F "  $name.iso" "$lab/out/SHA256SUMS" | shasum -a 256 -c -)
+cat "$lab/parts/$name.iso.part-"* > "$lab/joined/$name.iso"
+(cd "$lab/joined" && shasum -a 256 -c "$lab/parts/$name.iso.sha256")
 ```
 
 ## Private SSH access
 
-The [starter](../README.md#build-and-start-a-vm) opens the shell for you.
-These instructions cover the manual launches above. Keep the console
+The [starter](#start-a-download) opens the shell for you, for downloads and
+local builds alike. These instructions cover only the manual launches above. Keep the console
 running. The guest creates its own host key on first boot and prints its
 SHA256 fingerprint. Open a second private terminal after `ORCAOS READY`.
 On the first connection compare the fingerprint before accepting it.
@@ -502,13 +797,27 @@ before the enrollment marker is written leaves an account that setup
 cannot identify as its own. A retry refuses the existing user. Start a
 fresh guest with a new state directory or volume in that case.
 
-Without a supplied cache, a thin source-built QCOW2 or Docker guest checks DHCP, DNS,
-trusted HTTPS and time before downloading inputs. Developer fetches all
-pinned packages and vendor files (about 2 GiB). Minimal skips Bun, pnpm
-and uv. Both profiles fetch shared inputs, including the private Node.js runtime
-for the browser. The guest verifies each file’s digest before installation.
+Without a supplied cache, a thin QCOW2 or Docker guest first asks APT which
+locked packages its profile installs, using the control fields in
+`locks/amd64/apt-index.json`. It then checks DHCP, DNS, trusted HTTPS and time
+and downloads only those archives and the profile’s own tools. Minimal skips
+the Developer tools and every optional module. `sudo orcaos add MODULE` later
+downloads what that module needs, with the same locked SHA-256 checks, so the
+VM needs Internet access then too. The guest verifies each file’s digest
+before installation.
 
-If a download stops, fix the connection or clock and reboot
+**If setup fails.** The console prints `ORCAOS SETUP FAILED while STEP:`
+with the reason. A failed download names every URL it tried. Setup then
+waits on the same console, which still offers no shell or login. Type
+`d` and Enter for details and hints, `r` to retry at once or `p` to power
+off. Without an answer the guest powers off after 10 minutes. Starting it
+again with the same command and state also retries. Finished downloads and
+the disk are kept. The bin/orcaos-start window shows the failure but cannot
+answer, so press Ctrl+C there to shut the guest down and repeat the same command. Each failure
+is appended to `/var/lib/orcaos/setup-failures.log` (root only) for a later
+SSH session. SSH stays closed until setup finishes.
+
+If a download stops, fix the connection or clock and retry
 the same guest to reuse verified inputs. An invalid supplied cache fails
 setup. Replace it with a verified copy. Never substitute newer releases
 if a pinned file is unavailable.
@@ -527,8 +836,8 @@ DHCP, DNS, UTC time or verified HTTPS fails. Sign in only inside an authorized
 guest with your own provider account. For Orca account sign-in or mobile
 pairing, run `orcaos connect` as your regular guest user in the private
 SSH terminal. Keep links and QR codes private. See [security](security.md).
-On an enrolled QCOW2 or Docker guest, also check
-`sudo journalctl -b -u orcaos-firstboot.service`. Try the [first project](../README.md#first-boot-and-reuse).
+After an earlier failed attempt, check
+`sudo cat /var/lib/orcaos/setup-failures.log`. Try the [first project](../README.md#first-boot-and-reuse).
 Use `sudo reboot` to test persistence and `sudo poweroff` to exit. Restart
 with the same state and base. Once setup succeeds you can omit the cache.
 Reconnect with the same SSH identity and check doctor again.

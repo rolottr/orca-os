@@ -1,5 +1,4 @@
 """Install the reviewed plan in an offline target. Activate only after enrollment."""
-import fcntl
 import os
 from pathlib import Path
 import re
@@ -12,7 +11,7 @@ if __name__ == "__main__":
     sys.path.insert(0, "/opt/orcaos/rescue")
 
 from orcaos.artifact import stage
-from orcaos.common import ARCH, CACHE, ETC, OPT, ROOT, STATE, atomic, guard, read, require, run, sha
+from orcaos.common import ARCH, CACHE, ETC, OPT, ROOT, STATE, atomic, guard, read, require, sha, writer
 from orcaos.guest import configure, health
 from orcaos.packages import apt_apply, apt_preflight, verify
 from orcaos.profile import hardware, resolve
@@ -99,8 +98,7 @@ def activate_preinstalled(info):
     user = guard()
     plan = resolve(info["profile"], overrides={})
     hardware(plan)
-    with (STATE/"writer").open("a") as mutex:
-        fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with writer(STATE):
         receipt = read(RECEIPT)
         require(not PENDING.exists() and receipt["plan"] == plan and plan["lock"] == info["preinstalled"]
                 and receipt["manifest"] == info["manifest"] and receipt["commit"] == info["commit"],

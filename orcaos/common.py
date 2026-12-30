@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
@@ -6,13 +8,20 @@ import platform
 import pwd
 import re
 import subprocess as sp
+import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 ETC = Path("/etc/orcaos")
 STATE = Path("/var/lib/orcaos")
 OPT = Path("/opt/orcaos")
 CACHE = STATE/"cache"
+# Written once, durably, when first setup has finished on any installation
+# route. SSH, the boot announcement and automatic security updates wait for it.
+COMPLETE = ETC/"setup-complete"
+# Ubuntu's daily APT services. OrcaOS runs them under the writer lock.
+APT_DAILY = ("apt-daily.service", "apt-daily-upgrade.service")
 PATH = "/opt/orcaos/current/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 ARCH = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64"}.get(platform.machine())
 
@@ -60,6 +69,56 @@ def run(*args, timeout=180, **kw):
     if kw.get("input") is None:
         kw.setdefault("stdin", sp.DEVNULL)
     return sp.run(args, check=True, stdout=sp.PIPE, text=True, timeout=timeout, **kw).stdout.strip()
+
+
+def updating():
+    """True while Ubuntu's automatic APT run holds or is about to take the writer lock."""
+    return any(run("systemctl", "show", "-p", "ActiveState", "--value", unit) in
+               ("active", "activating", "deactivating", "reloading") for unit in APT_DAILY)
+
+
+@contextmanager
+def writer(state=STATE, limit=1800, pause=5):
+    """Hold the lock that serialises every OrcaOS change and Ubuntu's automatic updates.
+
+    Another OrcaOS change is refused at once. A running security update is
+    waited for, up to limit seconds, since it holds the lock for its whole run.
+    """
+    with (state/"writer").open("a") as mutex:
+        deadline = time.monotonic()+limit
+        told = False
+        while True:
+            try:
+                fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                pass
+            if not updating():
+                # The holder may have just finished. Try once more before refusing.
+                try:
+                    fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    raise ValueError("WRITER-BUSY") from None
+            require(time.monotonic() < deadline, "SECURITY-UPDATE-RUNNING")
+            if not told:
+                print("OrcaOS waiting for automatic security updates to finish", file=sys.stderr, flush=True)
+                told = True
+            time.sleep(pause)
+        yield mutex
+
+
+def emulated():
+    """True in a guest that QEMU runs under software emulation (TCG), several times slower than KVM."""
+    try:
+        return run("systemd-detect-virt", "--vm", timeout=15) == "qemu"
+    except (OSError, sp.SubprocessError):
+        return False
+
+
+def scaled(seconds, factor=3):
+    """A wait that stretches under software emulation."""
+    return seconds*factor if emulated() else seconds
 
 
 def username(name):

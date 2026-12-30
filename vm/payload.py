@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 import platform
 import shutil
 import subprocess as sp
@@ -9,7 +8,7 @@ import tarfile
 from orcaos.common import ROOT, username, require, sha, read
 from orcaos.profile import resolve
 from .keys import read_public
-from orcaos.network import APT_POLICY, APT_SOURCES, MANUAL_APT, UBUNTU, netplan
+from orcaos.network import guest_files, netplan
 
 
 def iso(src, out, label):
@@ -24,14 +23,15 @@ def iso(src, out, label):
 PAYLOAD = """
 LICENSE NOTICE.md bin/orcaos profiles/developer.json profiles/developer-blood.json profiles/minimal.json
 catalog/modules/workloads.json catalog/packages.json
-locks/amd64/apt.json locks/amd64/vendor.json locks/arm64/apt.json locks/arm64/vendor.json
+locks/amd64/apt.json locks/amd64/apt-index.json locks/amd64/apt-snapshot.json locks/amd64/vendor.json
+locks/arm64/apt.json locks/arm64/apt-index.json locks/arm64/apt-snapshot.json locks/arm64/vendor.json
 locks/images.json locks/media.json locks/tailscale.json
 guest/AGENTS.md guest/browser guest/browser.cjs guest/docker-ready guest/firewall.nft guest/launch guest/monitor guest/ready guest/server
 guest/systemd/user/orcaos-desktop.service guest/systemd/user/orcaos-docker.service
 guest/systemd/user/orcaos-server.service guest/systemd/user/orcaos-t3.service
 orcaos/__init__.py orcaos/access.py orcaos/artifact.py orcaos/checkpoint.py orcaos/cli.py
-orcaos/common.py orcaos/desktop/__init__.py orcaos/desktop/adapter.py orcaos/doctor.py orcaos/guest.py
-orcaos/modules/__init__.py orcaos/modules/tailscale.py orcaos/network.py orcaos/packages.py orcaos/preinstall.py orcaos/profile.py orcaos/recovery.py
+orcaos/common.py orcaos/console.py orcaos/errors.py orcaos/desktop/__init__.py orcaos/desktop/adapter.py orcaos/doctor.py orcaos/guest.py
+orcaos/modules/__init__.py orcaos/modules/tailscale.py orcaos/network.py orcaos/packages.py orcaos/preinstall.py orcaos/profile.py orcaos/recovery.py orcaos/terminal.py orcaos/updates.py
 orcaos/transaction.py orcaos/wizard.py vm/__init__.py vm/acquire.py vm/keys.py
 """.split()
 
@@ -109,8 +109,7 @@ def seed(vm, arch, profile, user="orca", backend="vz", test=False, update=None, 
                   package_update=False, package_upgrade=False, apt={"preserve_sources_list": True},
                   # The Ubuntu SSH socket checks this sentinel before first activation.
                   write_files=[dict(path="/etc/ssh/sshd_not_to_be_run", content="OrcaOS\n"),
-                               dict(path="/"+APT_POLICY, content=MANUAL_APT),
-                               dict(path="/"+APT_SOURCES, content=UBUNTU)],
+                               *(dict(path="/"+name, content=content) for name, content in guest_files(arch))],
                   runcmd=[["sh", "-c", bootstrap]])
     (path/"user-data").write_text("#cloud-config\n"+json.dumps(config)+"\n")
     iso(path, vm/"seed.iso", "cidata")

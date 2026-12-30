@@ -7,30 +7,59 @@ import signal
 import subprocess as sp
 import sys
 
-from .common import ARCH, ETC, OPT, PATH, ROOT, STATE, atomic, guard, read, require, run, sha
+from .common import ARCH, ETC, OPT, PATH, ROOT, STATE, atomic, guard, read, require, run, sha, writer
 from .doctor import doctor, hwcheck
+from . import errors
 from .profile import AGENTS, CORE, MODULES, LANGUAGES, resolve, vendors
 from .recovery import rollback, update
+from .terminal import refusal
 from .transaction import apply
 from .wizard import wizard
 
 
+# With --json, a copy of the original stdout that only the result is written
+# to. Descriptor 1 itself then points at stderr, see result_only().
+RESULT = None
+
+
 def output(value, machine):
-    print(json.dumps(value, indent=None if machine else 2, sort_keys=True))
+    text = json.dumps(value, indent=None if machine else 2, sort_keys=True)+"\n"
+    if RESULT is None:
+        print(text, end="", flush=True)
+        return
+    data = text.encode()
+    while data:
+        data = data[os.write(RESULT, data):]
 
 
-def private_operator(action):
+def result_only():
+    """Keep the original stdout for the result alone. Progress lines and the
+    output of every child process (apt-get, dpkg, installers) go to stderr, so
+    --json output is always one valid JSON document."""
+    global RESULT
+    try:
+        real = sys.stdout.fileno() == 1
+    except (AttributeError, OSError, ValueError):
+        real = False  # stdout replaced in-process, as by a test
+    if real:
+        sys.stdout.flush()
+        RESULT = os.dup(1)
+        os.dup2(2, 1)
+
+
+def private_operator(action, ssh=True, multiplexer=True):
     if ROOT != OPT/"rescue" or not (ETC/"profile.json").is_file() or (STATE/"pending").exists():
         sys.exit(f"Run orcaos {action} inside the guest after full setup (ORCAOS READY).")
     info = read(ETC/"instance.json")
     user = pwd.getpwnam(info["user"])
     if not (os.getuid() == os.geteuid() == user.pw_uid >= 1000) or "SUDO_USER" in os.environ:
         sys.exit(f"Log in as the guest operator and run orcaos {action} without sudo.")
-    tty = os.ttyname(0) if os.isatty(0) else None
-    if (not tty or not info.get("public") or tty != os.getenv("SSH_TTY") or
-            not all(os.isatty(fd) and os.ttyname(fd) == tty for fd in (1, 2)) or
-            os.tcgetpgrp(0) != os.getpgrp() or "ORCA_TERMINAL_HANDLE" in os.environ):
-        sys.exit("Use a private, unrecorded SSH terminal without redirection.")
+    if not info.get("public"):
+        sys.exit(f"This guest has no enrolled SSH key, so orcaos {action} is not available. "
+                 "Use a guest set up with your SSH public key.")
+    problem = refusal("orcaos "+action, ssh=ssh, multiplexer=multiplexer)
+    if problem:
+        sys.exit(problem)
     return info, user
 
 
@@ -132,7 +161,33 @@ def connect():
         print("Confirm on the phone. Review access with orca-ide pair devices.")
 
 
+def version():
+    """The OrcaOS source commit and, in a set-up guest, its lock, profile and tool generation."""
+    if (ETC/"build.json").is_file():
+        build = read(ETC/"build.json")
+        result = dict(commit=build["commit"], lock=build["lock"], profile=build["profile"].get("preset"))
+        try:
+            result["generation"] = read(STATE/"state.json")["generation"]
+        except OSError:
+            pass  # Not set up yet, or not readable without sudo.
+        return result
+    revision = ROOT/"REVISION"
+    if revision.is_file():
+        return dict(commit=revision.read_text().strip())
+    try:
+        return dict(commit=run("git", "-C", str(ROOT), "rev-parse", "HEAD", timeout=10))
+    except (OSError, sp.SubprocessError):
+        return dict(commit="unknown")
+
+
 def main():
+    if sys.argv[1:2] == ["--version"]:
+        info = version()
+        if sys.argv[2:] == ["--json"]:
+            return output(info, True)
+        extra = ", ".join(f"{key} {info[key]}" for key in ("profile", "lock", "generation") if info.get(key))
+        print(f"OrcaOS {info['commit'][:12]}" + (f" ({extra})" if extra else ""))
+        return
     if sys.argv[1:2] == ["desktop"]:
         from .desktop import main as desktop
         return desktop(sys.argv[2:])
@@ -147,8 +202,9 @@ def main():
         except (ValueError, KeyError, TypeError, IndexError, OSError, sp.SubprocessError):
             sys.exit("Cannot verify Orca Server. Check orcaos doctor and retry orcaos connect.")
     parser = argparse.ArgumentParser(prog="orcaos",
-        epilog="After setup, use orcaos connect to sign in or pair Orca Mobile.")
-    parser.add_argument("action", choices="install plan apply list add remove update rollback profile doctor hwcheck agents snapshot tailscale".split())
+        epilog="After setup, use orcaos connect to sign in or pair Orca Mobile. "
+               "orcaos --version shows the OrcaOS commit.")
+    parser.add_argument("action", choices="install plan apply list add remove update rollback profile doctor hwcheck agents snapshot tailscale security-update".split())
     parser.add_argument("target", nargs="?")
     parser.add_argument("--arch", default=ARCH, choices=("amd64","arm64"))
     parser.add_argument("--profile", type=Path)
@@ -164,12 +220,16 @@ def main():
         os.execv("/usr/bin/sudo", ["sudo", "-n", "/usr/local/bin/orcaos", *sys.argv[1:]])
     try:
         if action == "tailscale":
-            from .modules.tailscale import ACTIONS
-            private_operator("tailscale")
+            from .modules.tailscale import ACTIONS, STOP_ACTIONS
             require(args.target in ACTIONS, "Use orcaos tailscale "+"|".join(ACTIONS))
+            # The same terminal rules as the helper: any private terminal, and no
+            # multiplexer for up and status, which can show a login link.
+            private_operator("tailscale "+args.target, ssh=False, multiplexer=args.target not in STOP_ACTIONS)
             os.execv("/usr/bin/sudo", ["sudo", "-n", "/usr/bin/python3", "-I",
                                       str(ROOT/"orcaos/modules/tailscale.py"), args.target])
-        if action in ("apply", "update", "rollback", "add", "remove", "doctor"):
+        if args.json:
+            result_only()
+        if action in ("apply", "update", "rollback", "add", "remove", "doctor", "security-update"):
             guard()
         current = read(ETC/"profile.json") if guest and (ETC/"profile.json").exists() else None
         if action == "install":
@@ -232,6 +292,10 @@ def main():
             result = checkpoint(args.target,args.confirm)
         elif action == "rollback":
             result = rollback(args.target)
+        elif action == "security-update":
+            from . import updates
+            with writer(STATE):
+                result = updates.now()
         else:
             result = doctor()
             output(result,args.json)
@@ -239,5 +303,7 @@ def main():
         output(result,args.json)
     except (ValueError, KeyError, TypeError, RuntimeError, OSError, sp.SubprocessError) as error:
         reason = str(error) if type(error) is ValueError else type(error).__name__
-        output(dict(healthy=False, error=reason),args.json)
+        output(dict(healthy=False, error=reason, **errors.fields(reason)),args.json)
+        if not args.json and errors.explain(reason):
+            print(errors.text(reason), file=sys.stderr)
         sys.exit(1)

@@ -1,9 +1,8 @@
 """LVM recovery for installed QEMU test media only. Home, boot and EFI stay separate."""
 from pathlib import Path
 import json
-import fcntl
 import re
-from .common import ETC, STATE, atomic, guard, read, require, run
+from .common import ETC, STATE, atomic, guard, read, require, run, writer
 
 RECEIPT=STATE/"snapshot.json"
 
@@ -28,8 +27,7 @@ def inspect():
 def checkpoint(action, token):
     guard()
     require((ETC/"enrolled").exists(),"MEDIA-ONLY")
-    with (STATE/"writer").open("a") as mutex:
-        fcntl.flock(mutex,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    with writer(STATE):
         require(not (STATE/"pending").exists(),"PENDING")
         return manage(action,token)
 

@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 import pwd
 import re
@@ -10,7 +9,6 @@ import tempfile
 import zipfile
 
 from .common import ARCH, CACHE, ROOT, as_user, require, run, sha
-from .packages import verify
 from .profile import AGENTS
 
 

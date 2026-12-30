@@ -16,6 +16,7 @@ import uuid
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from orcaos.common import ROOT, atomic, read, require, sha
+from orcaos.errors import text
 from orcaos.packages import hashes
 from vm.prebuilt import (FILES, HOME, archive_digests, built_image, checksums, engine, labels,
                          location, output, private, receipt, selection, verify_image, version)
@@ -161,7 +162,7 @@ def assemble(docker, build, lab, ready, source):
         context = lab/"context"
         context.mkdir()
         os.link(disk, context/disk.name)
-        for script in ("launch.py", "keys.py"):
+        for script in ("launch.py", "keys.py", "diskcheck.py"):
             shutil.copyfile(ROOT/"vm"/script, context/script)
         require(version(build["profile"], platform) == build, "Source changed during build.")
         base = built_image(docker, name, platform, lab/"tool.id")
@@ -235,4 +236,4 @@ if __name__ == "__main__":
     except BlockingIOError:
         sys.exit("Another build is using the private image directory.")
     except (OSError, ValueError, KeyError, TypeError, AttributeError, sp.SubprocessError, tarfile.TarError) as error:
-        sys.exit(f"OrcaOS build failed. {error}")
+        sys.exit(f"OrcaOS build failed. {text(error)}")

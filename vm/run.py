@@ -1,7 +1,5 @@
 import argparse
-import contextlib
 import fcntl
-import json
 import os
 from pathlib import Path
 import platform
@@ -14,7 +12,6 @@ import socket
 import subprocess as sp
 import sys
 import termios
-import time
 import tty
 
 from orcaos.profile import validate

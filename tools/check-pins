@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Check that every pinned download in locks/ can still be fetched.
+
+This checks availability, not authenticity. APT archives pass when the live
+pool or the dated snapshot reports the locked size. Vendor and Tailscale
+files pass when their URL reports the locked size. A missing or unknown size
+fails. Cloud images and installer media pass when the SHA256SUMS next to
+them still lists the pinned digest and SHA256SUMS.gpg and the file can be
+fetched. The signature is not verified here. Nothing is installed, and only
+the first byte of large files is requested. Builds verify signatures and
+digests when they download: APT against the signed indexes, the image build
+with gpgv, and every file against its locked SHA-256.
+
+Exit 0 when every pin is downloadable, 1 when any is not.
+"""
+import argparse
+import concurrent.futures
+import json
+import sys
+import time
+from pathlib import Path
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from vm.acquire import MIRROR, snapshot  # noqa: E402
+
+AGENT = "orcaos-check-pins"
+# The snapshot service and some CDNs rate-limit bursts with these statuses.
+RETRY = {429, 500, 502, 503, 504}
+MEDIA = {"amd64": "ubuntu-26.04.1-live-server-amd64.iso",
+         "arm64": "ubuntu-26.04.1-live-server-arm64.iso"}
+
+
+class Missing(Exception):
+    pass
+
+
+def opener():
+    class Https(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, url):
+            if not url.startswith("https://"):
+                raise Missing("redirect away from HTTPS")
+            return super().redirect_request(req, fp, code, msg, headers, url)
+    return urllib.request.build_opener(Https)
+
+
+OPEN = opener()
+
+
+def request(url, *, first=True, attempts=5, pause=2.0):
+    """Return (size, body). With first, ask for one byte and read the total size."""
+    headers = {"User-Agent": AGENT}
+    if first:
+        headers["Range"] = "bytes=0-0"
+    for attempt in range(attempts):
+        try:
+            with OPEN.open(urllib.request.Request(url, headers=headers), timeout=60) as reply:
+                if not first:
+                    return None, reply.read(16 << 20)
+                total = reply.headers.get("Content-Range", "").rpartition("/")[2]
+                if reply.status == 206 and total.isdigit():
+                    return int(total), b""
+                length = reply.headers.get("Content-Length")
+                return (int(length) if length and length.isdigit() else None), b""
+        except urllib.error.HTTPError as error:
+            if error.code not in RETRY or attempt == attempts - 1:
+                raise Missing(f"HTTP {error.code}") from None
+        except (urllib.error.URLError, OSError) as error:
+            if attempt == attempts - 1:
+                raise Missing(f"network error {getattr(error, 'reason', error)}") from None
+        time.sleep(pause * 2 ** attempt)
+    raise Missing("no answer")
+
+
+def sized(url, size):
+    found, _ = request(url)
+    if found is None:
+        raise Missing(f"size unknown, locked {size}")
+    if found != int(size):
+        raise Missing(f"size {found}, locked {size}")
+
+
+def apt(arch, name, path, size):
+    urls = [MIRROR[arch]+path]
+    dated = snapshot(ROOT/"locks"/arch)
+    if dated:
+        urls.append(dated+path)
+    errors = []
+    for url in urls:
+        try:
+            sized(url, size)
+            return
+        except Missing as error:
+            errors.append(f"{url}: {error}")
+    raise Missing("; ".join(errors))
+
+
+def listed(base, name, pin):
+    _, body = request(base+"SHA256SUMS", first=False)
+    if pin+" *"+name not in body.decode(errors="replace").splitlines():
+        raise Missing(f"{base}SHA256SUMS no longer lists {name} at the pinned digest")
+    for path in ("SHA256SUMS.gpg", name):
+        request(base+path)
+
+
+def checks(arches, kinds):
+    for arch in arches:
+        locks = ROOT/"locks"/arch
+        if "apt" in kinds:
+            for name, (version, path, _, size) in json.loads((locks/"apt.json").read_text()).items():
+                yield f"apt {arch} {name} {version}", apt, (arch, name, path, size)
+        if "vendor" in kinds:
+            for name, item in json.loads((locks/"vendor.json").read_text()).items():
+                yield f"vendor {arch} {name} {item['version']}", sized, (item["url"], item["size"])
+        if "tailscale" in kinds:
+            item = json.loads((ROOT/"locks/tailscale.json").read_text())[arch]
+            yield f"tailscale {arch} {item['version']}", sized, (item["url"], item["size"])
+        if "images" in kinds:
+            images = json.loads((ROOT/"locks/images.json").read_text())
+            yield (f"cloud image {arch}", listed,
+                   (images["base"], f"ubuntu-26.04-minimal-cloudimg-{arch}.img", images[arch]))
+        if "media" in kinds:
+            base, pin = json.loads((ROOT/"locks/media.json").read_text())[arch]
+            yield f"installer media {arch}", listed, (base, MEDIA[arch], pin)
+
+
+def main(argv=None):
+    kinds = ["apt", "vendor", "tailscale", "images", "media"]
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--arch", action="append", choices=["amd64", "arm64"])
+    parser.add_argument("--only", action="append", choices=kinds)
+    parser.add_argument("--jobs", type=int, default=4, help="parallel requests, default 4")
+    args = parser.parse_args(argv)
+    work = list(checks(args.arch or ["amd64", "arm64"], set(args.only or kinds)))
+    failed = []
+    with concurrent.futures.ThreadPoolExecutor(max(1, min(args.jobs, 16))) as pool:
+        futures = {pool.submit(check, *params): label for label, check, params in work}
+        for future in concurrent.futures.as_completed(futures):
+            try:
+                future.result()
+            except Missing as error:
+                failed.append(f"{futures[future]}: {error}")
+    for line in sorted(failed):
+        print("NOT DOWNLOADABLE", line)
+    print(f"{len(work) - len(failed)} of {len(work)} pins downloadable "
+          "(availability and size only; builds verify signatures and digests)")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

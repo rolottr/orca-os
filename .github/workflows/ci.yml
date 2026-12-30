@@ -1,0 +1,96 @@
+# Checks that need no secrets and publish nothing. Third-party actions are
+# pinned by full commit SHA; the comment names the release it came from.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.9 is the oldest host Python the starter supports.
+        python: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python3 -B -m unittest discover -t . -s tests -v
+
+  shellcheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install shellcheck if the runner image lacks it
+        run: command -v shellcheck || { sudo apt-get update && sudo apt-get install -y shellcheck; }
+      - run: shellcheck --severity=warning --exclude=SC2010 stick/build.sh stick/flash.sh
+
+  plan:
+    name: orcaos plan (${{ matrix.profile }}, ${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [minimal, developer]
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -IB bin/orcaos plan --arch ${{ matrix.arch }} --profile profiles/${{ matrix.profile }}.json
+
+  export:
+    name: Kit archive is reproducible and its tests pass
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # The oldest host Python the starter supports, as users run the kit.
+          python-version: "3.9"
+      - name: Export twice and compare
+        run: |
+          set -euo pipefail
+          umask 077
+          name="orcaos-$(git rev-parse --short=12 HEAD)-amd64.builder.tar.gz"
+          mkdir -m 700 "$RUNNER_TEMP/one" "$RUNNER_TEMP/two"
+          tools/export "$RUNNER_TEMP/one/$name"
+          # A later time and touched files must not change a single byte.
+          sleep 2
+          git ls-files -z | xargs -0 touch
+          git status --porcelain --untracked-files=no | (! grep .)
+          umask 022
+          tools/export "$RUNNER_TEMP/two/$name"
+          cmp "$RUNNER_TEMP/one/$name" "$RUNNER_TEMP/two/$name"
+          mkdir "$RUNNER_TEMP/kit"
+          tar -xzf "$RUNNER_TEMP/one/$name" -C "$RUNNER_TEMP/kit"
+          test "$(cat "$RUNNER_TEMP/kit/REVISION")" = "$(git rev-parse HEAD)"
+      - name: Run the unit tests inside the extracted kit
+        # As docs/distribution.md tells builders to: no Git checkout, only the kit.
+        working-directory: ${{ runner.temp }}/kit
+        run: |
+          test ! -e .git
+          python3 -B -m unittest discover -t . -s tests -v

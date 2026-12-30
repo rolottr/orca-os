@@ -7,7 +7,7 @@ import subprocess as sp
 import sys
 import time
 
-from .common import ETC, OPT, PATH, ROOT, STATE, as_user, atomic, guard, read, require, run
+from .common import ETC, PATH, ROOT, as_user, atomic, emulated, read, require, run
 
 
 def manager(user, *args, **kw):
@@ -21,6 +21,19 @@ def check_sudo_rules():
         require(not path.is_symlink() and path.is_file() and not any(
             line.strip() and not line.lstrip().startswith("#") for line in path.read_text().splitlines()),
             "INHERITED-SUDOERS")
+
+
+# The operator's environment, and a notice while the skills install is incomplete.
+PROFILE = """if [ "$(id -u)" = {uid} ]; then
+set -a
+. /etc/orcaos/environment
+set +a
+if [ -e /etc/orcaos/skills-incomplete ]; then
+    echo "OrcaOS: the Orca skills install did not finish. Run: $(cat /etc/orcaos/skills-incomplete)"
+    echo "Then run orcaos doctor to clear this notice."
+fi
+fi
+"""
 
 
 def configure(user):
@@ -40,7 +53,7 @@ def configure(user):
                ORCA_USER_DATA_PATH=pw.pw_dir+"/.local/share/orcaos/orca",
                ORCA_INSTANCE_ID=info["instance"])
     atomic(ETC/"environment", "".join(f"{k}={v}\n" for k,v in env.items()))
-    atomic(Path("/etc/profile.d/orcaos.sh"), f'if [ "$(id -u)" = {pw.pw_uid} ]; then\nset -a\n. /etc/orcaos/environment\nset +a\nfi\n')
+    atomic(Path("/etc/profile.d/orcaos.sh"), PROFILE.format(uid=pw.pw_uid))
     Path("/etc/environment.d").mkdir(exist_ok=True)
     Path("/etc/systemd/user").mkdir(exist_ok=True)
     atomic(Path("/etc/environment.d/90-orcaos.conf"), "PATH="+PATH+"\n")
@@ -79,9 +92,10 @@ def listening(deadline):
     return True
 
 
-def startup_deadline(user, remaining):
+def startup_deadline(user, remaining, slow=False):
     # Type=simple can be active before Orca opens its socket. Allow two
-    # minutes from activation for cold startup and a 60-second status call.
+    # minutes from activation for cold startup and a 60-second status call,
+    # three times that under software emulation.
     properties = manager(user, "show", "orcaos-server.service",
                          "-p", "ActiveState,NRestarts,ActiveEnterTimestampMonotonic",
                          timeout=min(10, remaining))
@@ -89,12 +103,12 @@ def startup_deadline(user, remaining):
     if unit["ActiveState"] != "active" or unit["NRestarts"] != "0":
         return 0
     started = int(unit["ActiveEnterTimestampMonotonic"])/1_000_000
-    return started+120 if 0 < started <= time.monotonic() else 0
+    return started+(360 if slow else 120) if 0 < started <= time.monotonic() else 0
 
 
 def health(user, *, diagnostic=False):
-    emulated = run("systemd-detect-virt", "--vm") == "qemu"
-    deadline = time.monotonic()+(600 if emulated else 180)
+    slow = emulated()
+    deadline = time.monotonic()+(600 if slow else 180)
     delay = 2
     reason = "no-listener"
     while time.monotonic() < deadline:
@@ -105,7 +119,7 @@ def health(user, *, diagnostic=False):
                 reason = "no-listener"
             else:
                 # Bound the CLI itself and leave time for runuser to exit.
-                limit = min(60 if emulated else 15, int(deadline-time.monotonic())-10)
+                limit = min(60 if slow else 15, int(deadline-time.monotonic())-10)
                 if limit < 1:
                     break
                 status = json.loads(as_user(user, "timeout", "-k", "2", str(limit),
@@ -123,7 +137,7 @@ def health(user, *, diagnostic=False):
             remaining = deadline-time.monotonic()
             if reason == "invalid-status" or remaining <= 0:
                 break
-            deadline = min(deadline, startup_deadline(user, remaining))
+            deadline = min(deadline, startup_deadline(user, remaining, slow))
         remaining = deadline-time.monotonic()
         if remaining <= 0:
             break

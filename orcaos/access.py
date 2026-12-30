@@ -4,7 +4,7 @@ import re
 import pwd
 import time
 from vm.keys import public_key
-from .common import ETC, PATH, ROOT, atomic, guard, read, require, run
+from .common import COMPLETE, ETC, PATH, ROOT, atomic, guard, read, require, run
 from .network import MANAGEMENT_ADDRESS, MANAGEMENT_GATEWAY, MANAGEMENT_MAC
 
 
@@ -83,9 +83,12 @@ def management():
         run("systemctl", "restart", "nftables")
         endpoint = addr+":22"
         freebind = "FreeBind=yes"
+    # SSH stays closed until setup has durably finished. network.finish()
+    # writes the marker, then starts the socket. Later boots start it here.
     atomic(service/"orcaos-ssh.socket", f"""[Unit]
 After=nftables.service
 Requires=nftables.service
+ConditionPathExists={COMPLETE}
 [Socket]
 ListenStream={endpoint}
 Accept=yes
@@ -107,7 +110,7 @@ StandardError=null
     atomic(service/"orcaos-ready.service", f"""[Unit]
 After=network-online.target systemd-user-sessions.service orcaos-ssh.socket {manager}
 Wants=network-online.target orcaos-ssh.socket {manager}
-ConditionPathExists=/etc/orcaos/profile.json
+ConditionPathExists={COMPLETE}
 [Service]
 Type=oneshot
 TimeoutStartSec=0
@@ -120,5 +123,4 @@ WantedBy=multi-user.target
 """)
     run("systemctl", "daemon-reload")
     run("systemctl", "enable", "orcaos-ready.service")
-    run("systemctl", "enable", "--now", "orcaos-ssh.socket")
-    require(run("systemctl","is-active","orcaos-ssh.socket")=="active","SSH-SOCKET")
+    run("systemctl", "enable", "orcaos-ssh.socket")

@@ -1,11 +1,11 @@
 # Trust and recovery
 
-OrcaOS is a private VM experiment. The authenticated guest account, its agents and anyone controlling an active terminal can become guest root with passwordless sudo. Treat the hypervisor, Docker engine, state directory and interactive installer as trusted. Use a separate VM for each trust domain. Do not mount host projects, agent sockets, credentials, devices or management endpoints. Keep the scratch directory private and outside Git. Only disposable virtual disks are supported.
+OrcaOS is a private VM experiment. The authenticated guest account, its agents and anyone controlling an active terminal can become guest root with passwordless sudo. Treat the hypervisor, Docker engine, state directory and interactive installer as trusted. Use a separate VM for each trust domain. Do not mount host projects, agent sockets, credentials, devices or management endpoints. Keep the scratch directory private and outside Git. Only virtual disks are supported, never host disks. VMs are persistent, so back up their disks and state.
 
 All profiles require a NAT uplink. Apple Virtualization uses NAT and QEMU uses its user network. Docker adds a bridge outside QEMU. The default starter publishes no ports or directory shares. NAT does not isolate a guest from services it can reach on the host, container network, LAN or Internet. Assume agents can send any guest data off the VM. Keep sensitive services inaccessible from the guest network and use a separate environment for untrusted projects.
 
 The private `bin/orcaos-build` image contains vendor tools and a package cache.
-A disposable QEMU appliance has no network adapter, host devices or operator key.
+The temporary QEMU build appliance has no network adapter, host devices or operator key.
 It installs into an unbooted target, with temporary machine identity and SSH
 files isolated from the final disk. The target receives no operator account,
 SSH host keys, instance receipt, sign-in or running services. Its first boot
@@ -13,9 +13,11 @@ requires Internet connectivity for health checks. Keep the entire build
 directory and Docker storage private. Verify a transferred receipt against
 an independently trusted digest before using either artifact.
 
-For thin source-built images without a supplied cache, QCOW2 and Docker guests contact Ubuntu and vendor sites over HTTPS on first boot. Developer downloads all files in the [package records](../locks/amd64/apt.json) and [vendor list](../locks/amd64/vendor.json). Minimal skips Bun, pnpm and uv. Both profiles download files for the browser and T3 even when those modules are disabled.
+For thin source-built images without a supplied cache, QCOW2 and Docker guests contact Ubuntu and vendor sites over HTTPS on first boot. Each guest downloads only the [locked packages](../locks/amd64/apt.json) and [vendor files](../locks/amd64/vendor.json) its profile installs. APT plans that set from the [planning index](../locks/amd64/apt-index.json) before any download. Adding a module later downloads its files the same way. Ubuntu removes a package version from archive.ubuntu.com once an update replaces it. A package that the live archive no longer serves (HTTP error) is fetched instead from snapshot.ubuntu.com as the archive was at the time recorded in the [snapshot ID](../locks/amd64/apt-snapshot.json). The same SHA-256 check applies to both sources. Network failures are not retried at the snapshot. arm64 locks use ports.ubuntu.com first and the same snapshot service second.
 
 The ISO launcher prepares its cache on the operator’s machine. Installer media and shared caches use the full package and vendor lists even for Minimal. The [Tailscale pin](../locks/tailscale.json) is fetched separately only on selection. Review the source URLs before starting. Keep caches private. Do not bypass a failed TLS or digest check.
+
+Each guest installs Ubuntu security updates automatically after first setup. Ubuntu's `unattended-upgrades` fetches them over HTTPS from archive.ubuntu.com, or ports.ubuntu.com on arm64, and checks them against Ubuntu's signed indexes. Only the `resolute-security` pocket is allowed. Other pockets and added sources are not updated automatically. The guest never reboots itself. Login and `orcaos doctor` say when an update needs a restart. To review every change before it is installed, turn this off as described in [security updates](daily-use.md#security-updates) and apply reviewed updates with APT yourself.
 
 First boot and doctor send credential-free HTTPS probes to the npm registry and, if needed, PyPI. DNS, time synchronization and software you run also generate traffic. Hosted agents may require a separate account and paid access. Authenticate only in the intended private VM. Never put tokens in profiles, images, seed files or diagnostic output.
 
@@ -28,10 +30,20 @@ serial console gives no shell. The installer still requires explicit
 confirmation of the blank disk.
 
 Keep private keys on the host in a 0700 directory with file mode 0600.
-Back up the identity separately from any exported VM. Loss of the key
+Back up the identity separately from any exported VM. A
+`bin/orcaos-start --backup` folder contains the VM's private key, so keep
+it private like the VM folder. Loss of the key
 requires restoring a trusted backup or provisioning a new VM. Never put
 private keys in build contexts, environment variables, profiles, logs or
 images. Repeating setup with another public key cannot rotate access.
+
+Orca Server output goes to `~/.local/state/orcaos/server.log` in the guest
+operator's home. Only that account can read it (mode 0600 in a 0700
+folder). Before a line is written, OrcaOS removes tokens, passwords, keys,
+cookies, URL query strings, URL user names, JSON Web Tokens, e-mail addresses,
+long key-like strings and every IP address except loopback. Redaction is
+best effort, so review the log before you share it. The file stops at 1 MiB
+and one older copy is kept as `server.log.1`.
 
 VZ uses a private Unix socket backed by vsock. QEMU forwards only loopback
 to a restricted management adapter. In Docker that loopback belongs to the
@@ -50,6 +62,6 @@ A session's X server has a unique cookie, temporary state, user slice and VNC pa
 
 The catalog pins digests, including Ubuntu package records from signed indexes. Locally created offline APT indexes trust only the verified blob set. A digest establishes byte identity. Independently validate the commit and any replacement manifest before use. Some vendor pins have only registry integrity or release digests. No Blood builder attestation or Orca build provenance claim is made. Neither the Ubuntu signature nor an EFI boot record covers added media files. Verify the entire private ISO digest independently before boot.
 
-Blood 0.0.25 gate G-B3 remains open. The anonymous GitHub attestation lookups for [amd64](https://api.github.com/repos/anomalyco/blood/attestations/sha256:0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84) and [arm64](https://api.github.com/repos/anomalyco/blood/attestations/sha256:68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249) each returned one release statement on 2026-12-28. Its predicate type is `https://in-toto.io/attestation/release/v0.2`. Both release subjects match the locked archive digests. The predicate describes the repository and release tag and supplies no builder or build workflow. See [GitHub release attestations](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases). This was a metadata inspection. Signature verification remains outstanding. Before claiming builder provenance, require a signed build statement with a reviewed builder, subject, workflow, source revision and trusted roots. Keep the existing artifact integrity checks and qualification block in effect.
+The Blood 0.0.25 builder-provenance check remains open. The anonymous GitHub attestation lookups for [amd64](https://api.github.com/repos/anomalyco/blood/attestations/sha256:0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84) and [arm64](https://api.github.com/repos/anomalyco/blood/attestations/sha256:68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249) each returned one release statement on 2026-12-28. Its predicate type is `https://in-toto.io/attestation/release/v0.2`. Both release subjects match the locked archive digests. The predicate describes the repository and release tag and supplies no builder or build workflow. See [GitHub release attestations](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases). This was a metadata inspection. Signature verification remains outstanding. Before claiming builder provenance, require a signed build statement with a reviewed builder, subject, workflow, source revision and trusted roots. Keep the existing artifact integrity checks and qualification block in effect.
 
 Use only the [virtual media procedure](qualification.md#optical-and-virtual-usb) with blank virtual disks. If a VM might be compromised, disconnect its management channel, revoke affected credentials and [recover from trusted state](../UPDATING.md). A restored VM has Internet access as soon as it boots.

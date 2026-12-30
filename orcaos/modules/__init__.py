@@ -4,10 +4,9 @@ import pwd
 import os
 import re
 import shutil
-import socket
 import subprocess as sp
 import time
-from ..common import OPT, ROOT, as_user, atomic, read, require, run
+from ..common import OPT, as_user, atomic, require, run
 from ..guest import manager
 from ..access import ssh_config
 from . import tailscale

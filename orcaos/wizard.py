@@ -21,7 +21,7 @@ def wizard(arch, previous):
             print("Selected", json.dumps(p))
             print("Required packages", " ".join(plan["packages"]))
             print("Pinned artifacts", " ".join(plan["vendor"]))
-            print("Guest downloads without a supplied cache", plan["bytes"]>>20, "MiB")
+            print("Guest downloads at most", plan["bytes"]>>20, "MiB without a supplied cache")
             print("Allow at least", (plan["staging_bytes"]*3>>30)+5, "GiB of free space")
             action = input("save / back / cancel > ").strip()
             if action == "save":

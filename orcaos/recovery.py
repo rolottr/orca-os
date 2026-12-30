@@ -1,10 +1,10 @@
-import fcntl
 import hashlib
 import json
 import os
 import re
 import stat
-from .common import OPT, STATE, guard, read, require, run, sha, unique
+from .common import OPT, STATE, guard, read, require, run, sha, unique, writer
+from .doctor import installed_versions
 from .profile import resolve, validate
 from .transaction import PENDING, apply, finish, idle, inventory, record, save, switch
 
@@ -78,16 +78,17 @@ def update(args):
 def rollback(generation):
     user = guard()
     require(re.fullmatch("[a-f0-9]{32}", generation or ""), "GENERATION-ID")
-    with (STATE/"writer").open("a") as mutex:
-        fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with writer(STATE):
         current = read(STATE/"state.json")
         old = read(STATE/(generation+".json"))
         plan = old["plan"]
         require(plan["packages"] == current["plan"]["packages"] and
                 plan["vendor"]["orca-ide"] == current["plan"]["vendor"]["orca-ide"]
                 and not run("dpkg","--audit"), "CHECKPOINT-REQUIRED")
-        for n,v in plan["packages"].items():
-            require(run("dpkg-query", "-W", "-f=${Version}", n)==v, "CHECKPOINT-REQUIRED")
+        # Rollback switches OrcaOS generations and never changes APT packages.
+        # Security updates may have moved catalog packages past their pins.
+        # A missing or older package still needs a stopped checkpoint.
+        require(installed_versions(plan["packages"]) is not None, "CHECKPOINT-REQUIRED")
         for n,item in plan["vendor"].items():
             if n != "blood" and "entry" in item:
                 require(sha(OPT/generation/n/item["entry"]) == item["executable"], "GENERATION-DRIFT")

@@ -1,5 +1,26 @@
 # Pinned changes and recovery
 
+## Know when a pin has gone
+
+The weekly *Pins downloadable* workflow in `.github/workflows/pins.yml` runs
+`tools/check-pins`. It checks availability only. It asks each pinned URL
+for its first byte and needs the server to report the locked size. A
+missing or unknown size fails. APT archives pass from the live pool or the
+dated snapshot. Cloud images and installer media pass while their
+`SHA256SUMS` still lists the pinned digest and `SHA256SUMS.gpg` and the
+file can be fetched. The checker does not verify the signature or any
+digest. Builds do that: APT checks archives against the signed indexes, the
+image build runs `gpgv` on `SHA256SUMS`, and every download is checked
+against its locked SHA-256. Run it by hand with
+`python3 -B tools/check-pins --arch amd64`. A failure names each missing pin.
+Refresh the locks as below before the next build. Guests that are already
+installed are not affected.
+
+Every push also runs `.github/workflows/ci.yml`: unit tests, shellcheck,
+`orcaos plan` for both profiles and architectures, and a check that two
+exports of the same commit are byte for byte identical. Neither workflow
+uses secrets or publishes anything.
+
 ## Refresh the next build
 
 From a clean, reviewed Git checkout, run this as a regular user with Python
@@ -53,6 +74,14 @@ the recorded Git commit before retrying.
   dependencies needed by the preinstalled base. A removal, downgrade or
   same-version replacement requires separate investigation. The preview
   checks pool paths, architecture, size and SHA-256 against signed metadata.
+  When packages change, it records the resolution time in
+  `locks/ARCH/apt-snapshot.json`. Downloads use the live archive first and
+  fall back to snapshot.ubuntu.com at that time once Ubuntu removes a
+  replaced version. It also writes `locks/ARCH/apt-index.json`, the APT
+  control fields of every locked package. Thin guests plan from it which
+  archives a profile installs and download only those. To rebuild that index
+  for an existing lock from its snapshot, run
+  `tools/resolve-apt ARCH NEW-FILE --index-only locks/ARCH/apt.json`.
   The build checks downloaded package bytes. Qualify against the actual disk.
 - **Vendor archives** — The preview checks stable releases within the
   pinned major. It matches exact package, platform and URL against
@@ -74,8 +103,9 @@ the recorded Git commit before retrying.
   a private JSON file, update it from independently verified evidence and
   run `tools/catalog-bump ARCH NAME proposal.json` for each architecture.
   This prints a diff only. Grok needs a separate decompressed entry check.
-  For a pnpm change, ensure the Q4 forward-update fixture still points to a
-  newer compatible version before running qualification.
+  For a pnpm change, ensure the pnpm forward-update fixture
+  (`e2e/pnpm-forward.json`, used by [qualification](docs/qualification.md))
+  still points to a newer compatible version before running qualification.
 
 ### Rebuild approved pins
 
@@ -101,7 +131,7 @@ Every guest now boots with Internet access. Old offline profiles and saved VM co
 
 Before a change, close other sessions. Shut down the guest from its private SSH shell. After first install use `bin/orcaos-vm detach-seed ID`. Make a stopped checkpoint with `bin/orcaos-vm snapshot ID --to previous`. Keep a separate backup of projects and grants.
 
-For reversible client changes obtain an independently reviewed resolved.json and SHA-256. Stage matching digest-named immutable blobs in /var/lib/orcaos/cache as guest root. Use `sudo orcaos update plan --manifest resolved.json --sha256 HASH` then `sudo orcaos update apply --manifest resolved.json --sha256 HASH --confirm HASH`. The reviewed hash is a trust input. A hash copied from an untrusted package cannot authenticate it. Only forward updates using the existing archive layout are eligible. Server schema, catalog and base OS changes require fresh provisioning. The guest disables periodic APT jobs to avoid unreviewed changes. Check for security updates separately, review their impact on pinned packages and replace outdated images.
+For reversible client changes obtain an independently reviewed resolved.json and SHA-256. Stage matching digest-named immutable blobs in /var/lib/orcaos/cache as guest root. Use `sudo orcaos update plan --manifest resolved.json --sha256 HASH` then `sudo orcaos update apply --manifest resolved.json --sha256 HASH --confirm HASH`. The reviewed hash is a trust input. A hash copied from an untrusted package cannot authenticate it. Only forward updates using the existing archive layout are eligible. Server schema, catalog and base OS changes require fresh provisioning. Every guest installs Ubuntu security updates automatically from the security pocket and never reboots by itself. See [security updates](docs/daily-use.md#security-updates) to see what was installed, run it by hand or turn it off. Keep a persistent VM rather than replacing it to get updates. `orcaos doctor` accepts packages newer than their pins and lists them under `updated_packages`. A missing package or one older than its pin still fails. `orcaos add`, `orcaos remove` and `orcaos rollback` keep packages that are newer than their pins. Rollback switches OrcaOS tool generations only and never changes APT packages.
 
 Use a regular UTF-8 JSON file of at most 1 MiB with unique keys and integer numeric fields. Plan and apply each read one snapshot, verify its exact bytes against the supplied SHA-256 and parse those same bytes. Even a whitespace change between commands requires a new digest. Independently verify the publisher and withdrawal status before approving an update. The CLI does not authenticate a signature.
 
@@ -120,7 +150,7 @@ and receipts together. Never point a new build at the old storage or reuse
 a cache across lock changes. On a separate host or in a distinct private
 state directory, provision a fresh VM with the matching architecture,
 profile, tool versions and a new per-install public key. Verify key-only
-access, guest health and a seedless restart with disposable data first.
+access, guest health and a seedless restart with test data first.
 
 Before any cutover, stop writers and take a verified, restorable backup.
 Use an application-supported export of projects, configuration and

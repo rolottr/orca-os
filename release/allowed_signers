@@ -1,0 +1,3 @@
+# OrcaOS release signing keys in ssh-keygen ALLOWED SIGNERS format, one per line:
+# orcaos-release namespaces="orcaos-release" ssh-ed25519 AAAA... comment
+# Empty until the maintainer adds the release key. See docs/releasing.md.

@@ -146,13 +146,26 @@ def verify_image(docker, record, image):
             "Docker image does not match the preinstalled disk and source.")
 
 
-def receipt(path, platform, profile=None, *, full=False):
+def same_source(record, profile=None):
+    """Require a clean checkout at the build's exact revision, profile and locks.
+
+    Needed only to create a VM or build. A saved VM trusts its saved receipt instead.
+    """
+    build = record["build"]
+    require(version(profile if profile is not None else build["profile"], build["platform"]) == build,
+            "This image belongs to another source revision, profile or lock. Use its matching clean checkout.")
+
+
+def receipt(path, platform, profile=None, *, full=False, source=True):
+    """Check a private image directory. With source=False, skip the live Git comparison."""
     private(path)
     record = read(regular(path/"build.json"))
-    build = version(profile if profile is not None else record["build"]["profile"], platform)
     digests = record["sha256"]
     image_ids(record)
-    require(record["build"] == build and
+    build = record["build"]
+    if source:
+        same_source(record, profile)
+    require(build["platform"] == platform and (profile is None or profile == build["profile"]) and
             IMAGE_ID.fullmatch(record["tool"]) and set(digests) == set(FILES)
             and all(re.fullmatch("[0-9a-f]{64}", digest) for digest in digests.values()) and
             regular(path/"SHA256SUMS").read_text() == checksums(path, digests),

@@ -1,0 +1,24 @@
+# Files that OrcaOS tools and Python write into a checkout. A clean
+# `git status` is required to build or export, so keep these out of it.
+__pycache__/
+*.py[cod]
+# bin/orcaos install saves the chosen profile in the current directory.
+orcaos-profile.json
+# Local scratch that must never be committed.
+*.part
+.DS_Store
+Thumbs.db
+# Editor and virtual environment files.
+*.swp
+*~
+.idea/
+.vscode/
+.venv/
+# Release downloads and images saved next to the checkout. Exports use
+# tracked files only, so these never reach a kit.
+*.qcow2
+*.iso
+*.docker.tar.gz
+*.builder.tar.gz
+SHA256SUMS
+SHA256SUMS.sig

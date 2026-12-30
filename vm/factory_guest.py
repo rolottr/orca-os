@@ -89,7 +89,7 @@ def install(plan):
                     for row in (TARGET/"etc/passwd").read_text().splitlines()) and
             not any(os.path.lexists(TARGET/name) for name in (
                 "root/.ssh/authorized_keys", "root/.config", "etc/orcaos/instance.json",
-                "etc/orcaos/configured", "etc/orcaos/authorized", "etc/orcaos/environment",
+                "etc/orcaos/configured", "etc/orcaos/setup-complete", "etc/orcaos/authorized", "etc/orcaos/environment",
                 "etc/sudoers.d/99-orcaos", "opt/orcaos/current", "var/lib/cloud/data/instance-id",
                 "var/lib/systemd/random-seed", "var/lib/systemd/credential.secret",
                 "var/lib/orcaos-tailscale")) and

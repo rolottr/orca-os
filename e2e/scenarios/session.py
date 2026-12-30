@@ -168,8 +168,6 @@ def console_add_go():
 def recovery(wt):
     drain_fixtures()
     import pty
-    import fcntl
-    import termios
     initial = PLAN.read_bytes()
     with tempfile.TemporaryDirectory() as d:
         path = Path(d)

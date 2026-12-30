@@ -2,23 +2,69 @@
 import argparse
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
+import platform
+import re
 import shutil
+import signal
+import socket
 import stat
 import subprocess as sp
 import sys
 import tempfile
+import time
 import uuid
 
 if __package__:
+    from .diskcheck import check_path
     from .keys import create_identity, identity, public_key, qemu_network, read_public
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from diskcheck import check_path
     from keys import create_identity, identity, public_key, qemu_network, read_public
 
 GUEST_SIZES = {"minimal": (2, 8), "developer": (4, 16)}
 QEMU_OVERHEAD_GIB = 2
+MAX_MEMORY = 32768
+# Builds name an internal snapshot of the base disk after its profile size.
+# The disk is never started from it. It only carries the size to this launcher.
+SIZE_MARK = re.compile(r"orcaos-size-(minimal|developer)-([0-9]{4,5})")
+QMP_SOCKET = "qmp.sock"
+STOP_TIMEOUT = 90
+KVM_GET_API_VERSION = 0xAE00
+EMULATION_NOTICE = ("using software emulation because /dev/kvm is not usable here. Setup and agents "
+                    "run several times slower and the first boot can take an hour. On a Linux x86-64 "
+                    "host, enable virtualization in the firmware and add your user to the kvm group. "
+                    "In Docker, pass the device: bin/orcaos-start does this when the engine allows it")
+
+
+def kvm_usable(path="/dev/kvm"):
+    """True when this x86-64 host can open KVM and it answers with the stable API version."""
+    if platform.machine().lower() not in ("x86_64", "amd64"):
+        return False
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CLOEXEC)
+    except OSError:
+        return False
+    try:
+        return fcntl.ioctl(fd, KVM_GET_API_VERSION) == 12
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def choose_accel(requested, usable):
+    """Return the QEMU accelerator for --accel auto, kvm or tcg."""
+    if requested == "kvm" and not usable:
+        raise ValueError("--accel kvm needs a usable /dev/kvm on a Linux x86-64 host. "
+                         "Check that virtualization is enabled and that you can open /dev/kvm, "
+                         "or drop --accel to fall back to emulation")
+    if requested == "tcg" or not usable:
+        return "tcg"
+    return "kvm"
 
 
 def guest_size(profile):
@@ -26,6 +72,50 @@ def guest_size(profile):
     if set(profile["modules"]) & {"desktop", "docker"}:
         ram = max(ram, 12)
     return cores, ram
+
+
+def size_mark(profile):
+    cores, ram = guest_size(profile)
+    return f"orcaos-size-{profile['preset']}-{ram * 1024}"
+
+
+def marked_size(base):
+    """Return (size, MiB) recorded in a base disk by its build, or None for older disks."""
+    info = json.loads(sp.run(["qemu-img", "info", "-U", "-f", "qcow2", "--output=json", base], check=True,
+                             stdout=sp.PIPE, text=True).stdout)
+    found = {m.groups() for m in (SIZE_MARK.fullmatch(s.get("name", "")) for s in info.get("snapshots", ())) if m}
+    if len(found) > 1:
+        raise ValueError("Base image records conflicting guest sizes")
+    return next(((size, int(memory)) for size, memory in found), None)
+
+
+def choose_size(guest, base, size=None, memory=None):
+    """Pick the guest size: explicit options, then the saved choice, then the image, then Developer.
+
+    Explicit options and image marks are saved with the guest so later boots reuse them.
+    """
+    path = guest/"size.json"
+    saved = json.loads(regular(path).read_text()) if os.path.lexists(path) else None
+    if saved is not None and (saved.get("size") not in GUEST_SIZES or type(saved.get("memory")) is not int):
+        raise ValueError("Invalid saved guest size. Remove size.json from the guest state or pass --size")
+    marked = None
+    if base is not None and saved is None:
+        found = marked_size(base)
+        marked = found and {"size": found[0], "memory": found[1]}
+    chosen = size or (saved or marked or {"size": "developer"})["size"]
+    explicit = size is not None or memory is not None
+    if memory is None:
+        memory = next((s["memory"] for s in (saved, marked) if s and s["size"] == chosen),
+                      GUEST_SIZES[chosen][1] * 1024)
+    minimum = GUEST_SIZES[chosen][1] * 1024
+    if not minimum <= memory <= MAX_MEMORY:
+        raise ValueError(f"--memory must be between {minimum} and {MAX_MEMORY} MiB for --size {chosen}")
+    result = {"size": chosen, "memory": memory}
+    if result != saved and (explicit or marked):
+        tmp = guest/".size.json.tmp"
+        tmp.write_text(json.dumps(result)+"\n")
+        os.replace(tmp, path)
+    return chosen, memory
 
 
 def regular(path):
@@ -81,9 +171,195 @@ def initialize(state, base, template, *, install=False, intent=None, provision=N
             folder.rename(guest)
     if guest.is_symlink() or regular(guest/"base").read_text() != identity:
         raise ValueError("Base image changed. Restore it or choose new state")
-    regular(guest/"disk.qcow2")
-    regular(guest/"efi")
+    # A disk or firmware file that is empty or cut short would boot as a blank or broken guest.
+    check_path(regular(guest/"disk.qcow2"), "disk", None if base is None else str(base))
+    check_path(regular(guest/"efi"), "efi")
     return guest, str(uuid.UUID(regular(guest/"uuid").read_text()))
+
+
+def qmp(path, command, timeout=5):
+    """Run one QMP command on QEMU's private control socket."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout)
+        sock.connect(str(path))
+        with sock.makefile("rb") as stream:
+            if "QMP" not in (json.loads(stream.readline(8192) or b"null") or {}):
+                raise OSError("No QMP greeting")
+            for name in ("qmp_capabilities", command):
+                sock.sendall(json.dumps({"execute": name, "id": name}).encode()+b"\n")
+                for _ in range(32):
+                    reply = json.loads(stream.readline(8192) or b"null") or {}
+                    if "event" in reply:
+                        continue
+                    if reply.get("id") != name or "return" not in reply:
+                        raise OSError(f"QMP {name} failed")
+                    break
+                else:
+                    raise OSError("Too many QMP events")
+
+
+def say(text):
+    """Print a launcher message. A lost terminal or pipe never stops the launcher:
+    later output is discarded so QEMU is still shut down and reaped."""
+    try:
+        # QEMU may hold the terminal in raw mode, which needs an explicit carriage return.
+        print("OrcaOS "+text, end="\r\n", flush=True)
+    except (OSError, ValueError):
+        discard_output()
+
+
+def discard_output():
+    try:
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, sys.stdout.fileno())
+        os.close(null)
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        pass
+
+
+def parent_death(signum):
+    """A preexec function that sends signum to the new process when its parent
+    dies, even by SIGKILL. Linux only. Returns None elsewhere."""
+    if not sys.platform.startswith("linux"):
+        return None
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    parent = os.getpid()
+
+    def preexec():
+        # PR_SET_PDEATHSIG is 1. If the parent is already gone, act as if it just died.
+        if libc.prctl(1, signum, 0, 0, 0) != 0 or os.getppid() != parent:
+            os.kill(os.getpid(), signum)
+    return preexec
+
+
+def group_running(group):
+    """True while a process of this process group is alive, not counting zombies."""
+    if os.path.isdir("/proc/self"):
+        for name in os.listdir("/proc"):
+            if not name.isdigit():
+                continue
+            try:
+                with open(f"/proc/{name}/stat") as stat_file:
+                    fields = stat_file.read().rsplit(")", 1)[1].split()
+            except (OSError, IndexError):
+                continue  # gone meanwhile
+            if fields[0] != "Z" and int(fields[2]) == group:
+                return True
+        return False
+    rows = sp.run(["ps", "-A", "-o", "pgid=,stat="], stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.DEVNULL,
+                  text=True).stdout.split("\n")
+    return any(len(row.split()) == 2 and int(row.split()[0]) == group and not row.split()[1].startswith("Z")
+               for row in rows)
+
+
+def stop_group(child, grace=10, settle=5):
+    """Stop QEMU and every process in its process group. Reaps QEMU. Return its status.
+
+    TERM goes to the whole group. After grace seconds, or sooner once QEMU itself
+    has exited, KILL goes to every member still running, since a helper that
+    ignores TERM can outlive QEMU. Then wait up to settle seconds for the group
+    to empty. The group's ID is QEMU's PID, and QEMU is reaped only at the end:
+    until then its PID, and so the group ID, cannot be given to another process,
+    so no signal can reach an unrelated group.
+    """
+    group = child.pid
+
+    def signal_group(number):
+        try:
+            os.killpg(group, number)
+        except ProcessLookupError:
+            pass
+
+    signal_group(signal.SIGTERM)
+    deadline = time.monotonic()+grace
+    while time.monotonic() < deadline and group_running(group):
+        if not alive_unreaped(child.pid):
+            # QEMU has gone. Give its helpers a moment for TERM, then KILL them.
+            deadline = min(deadline, time.monotonic()+0.5)
+        time.sleep(0.05)
+    if group_running(group):
+        signal_group(signal.SIGKILL)
+        deadline = time.monotonic()+settle
+        while time.monotonic() < deadline and group_running(group):
+            time.sleep(0.05)
+    return child.wait()
+
+
+def alive_unreaped(pid):
+    """True while pid runs. A zombie, exited but not reaped, is not alive."""
+    if os.path.isdir("/proc/self"):
+        try:
+            with open(f"/proc/{pid}/stat") as stat_file:
+                return stat_file.read().rsplit(")", 1)[1].split()[0] != "Z"
+        except (OSError, IndexError):
+            return False
+    state = sp.run(["ps", "-o", "stat=", "-p", str(pid)], stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.DEVNULL,
+                   text=True).stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
+def supervise(command, stop_timeout, control=QMP_SOCKET):
+    """Run QEMU and turn SIGTERM, SIGINT or SIGHUP into a clean guest shutdown.
+
+    The first signal presses the virtual power button through QMP and waits up to
+    stop_timeout seconds. A second signal, a missing QMP socket or the timeout
+    stops QEMU at once. The signal handlers only record the request; the loop
+    below acts on it, so a lost terminal cannot interrupt the shutdown.
+
+    QEMU runs in its own session and process group, so a forced stop ends
+    everything QEMU started. On Linux QEMU is also killed if the launcher is.
+    Every exit path reaps QEMU. A forced stop returns a failure status even when
+    QEMU exits 0.
+    """
+    requests = []
+
+    def record(signum, frame):
+        requests.append(signum)
+
+    # Handlers are in place before QEMU starts, so no signal is lost in between.
+    numbers = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+    previous = {number: signal.signal(number, record) for number in numbers}
+    child, code, forced, deadline, handled, at_once = None, None, False, None, 0, False
+    try:
+        # QEMU keeps the inheritable state lock (close_fds=False).
+        child = sp.Popen(command, close_fds=False, start_new_session=True,
+                         preexec_fn=parent_death(signal.SIGKILL))
+        while True:
+            try:
+                code = child.wait(timeout=0.2)
+                break
+            except sp.TimeoutExpired:
+                pass
+            now = time.monotonic()
+            while handled < len(requests):
+                handled += 1
+                if deadline is not None:
+                    say("stopping QEMU now")
+                    deadline, at_once = now, True
+                    continue
+                deadline = now+stop_timeout
+                say(f"shutting down the guest (up to {stop_timeout} s). Signal again to stop at once")
+                try:
+                    qmp(control, "system_powerdown")
+                except (OSError, ValueError) as error:
+                    say(f"clean shutdown unavailable ({error}). Stopping QEMU")
+                    deadline, at_once = now, True
+            if deadline is not None and time.monotonic() >= deadline:
+                if not at_once:
+                    say("the guest did not power off in time. Stopping QEMU")
+                forced = True
+                code = stop_group(child)
+                break
+    finally:
+        if child is not None and child.poll() is None:
+            forced = True
+            code = stop_group(child)
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+    code = 128 - code if code < 0 else code
+    return (code or 128+signal.SIGTERM) if forced else code
 
 
 def check_container_network():
@@ -102,20 +378,25 @@ def main(installer=None):
         parser.add_argument("--base", type=Path, default=Path("/opt/base.qcow2"))
     parser.add_argument("--state", type=Path, required=bool(installer), default=Path("/state"))
     parser.add_argument("--cache", type=Path, help="Optional verified private cache ISO")
-    parser.add_argument("--kvm", action="store_true")
+    parser.add_argument("--accel", choices=("auto", "kvm", "tcg"), default="auto",
+                        help="auto (default) uses KVM when /dev/kvm is usable and emulation otherwise")
+    parser.add_argument("--kvm", dest="accel", action="store_const", const="kvm", help=argparse.SUPPRESS)
     parser.add_argument("--public-key", type=Path, help="Trusted Ed25519 public key file for a managed VM")
     parser.add_argument("--ssh", type=int, default=2222, help="Loopback SSH port (default 2222)")
-    parser.add_argument("--size", choices=GUEST_SIZES, default="developer",
-                        help="Match the built profile on every boot (default: developer)")
+    parser.add_argument("--stop-timeout", type=int, default=STOP_TIMEOUT, metavar="SECONDS",
+                        help="On SIGTERM or SIGINT, wait this long for a clean guest shutdown "
+                             f"before stopping QEMU (default {STOP_TIMEOUT})")
+    parser.add_argument("--size", choices=GUEST_SIZES,
+                        help="Guest size. Default: the size saved with this guest, else the size "
+                             "recorded in the image, else developer. Saved for later boots")
     parser.add_argument("--memory", type=int, metavar="MiB",
-                        help="Guest RAM in MiB (minimum 8192 for minimal or 16384 for developer, maximum 32768)")
+                        help="Guest RAM in MiB (minimum 8192 for minimal or 16384 for developer, "
+                             "maximum 32768). Saved for later boots")
     args = parser.parse_args()
-    cores, ram = GUEST_SIZES[args.size]
-    minimum = ram * 1024
-    if args.memory is None:
-        args.memory = minimum
-    elif not minimum <= args.memory <= 32768:
-        parser.error(f"--memory must be between {minimum} and 32768 MiB for --size {args.size}")
+    if not 1 <= args.stop_timeout <= 3600:
+        parser.error("--stop-timeout must be between 1 and 3600 seconds")
+    if args.memory is not None and not 8192 <= args.memory <= MAX_MEMORY:
+        parser.error(f"--memory must be between 8192 and {MAX_MEMORY} MiB")
     if not os.getuid():
         parser.error("Use a non-root account")
     intent = os.environ.get("ORCAOS_GUEST") if Path("/.dockerenv").exists() else None
@@ -160,9 +441,24 @@ def main(installer=None):
                 os.close(fd)
         print("ORCAOS INITIALIZED", machine, flush=True)
         return
-    command = ["qemu-system-x86_64", "-machine", "q35", "-accel", "kvm" if args.kvm else "tcg",
-               "-cpu", "host" if args.kvm else "max", "-smp", str(cores), "-m", str(args.memory),
+    try:
+        size, memory = choose_size(guest, None if installer else regular(args.base), args.size, args.memory)
+    except ValueError as error:
+        parser.error(str(error))
+    try:
+        accel = choose_accel(args.accel, kvm_usable())
+    except ValueError as error:
+        parser.error(str(error))
+    cores = GUEST_SIZES[size][0]
+    print(f"OrcaOS starting the {size} size with {cores} vCPUs and {memory} MiB RAM", flush=True)
+    if accel == "kvm":
+        print("OrcaOS using KVM hardware acceleration", flush=True)
+    else:
+        say(EMULATION_NOTICE if args.accel == "auto" else "using software emulation as requested (--accel tcg)")
+    command = ["qemu-system-x86_64", "-machine", "q35", "-accel", accel,
+               "-cpu", "host" if accel == "kvm" else "max", "-smp", str(cores), "-m", str(memory),
                "-uuid", machine, "-nodefaults", "-display", "none", "-monitor", "none",
+               "-qmp", f"unix:{QMP_SOCKET},server=on,wait=off",
                "-chardev", "stdio,id=tty,signal=off", "-serial", "chardev:tty",
                *qemu_network(args.ssh, public=saved), "-rtc", "base=utc,clock=host",
                "-device", "virtio-rng-pci",
@@ -177,8 +473,12 @@ def main(installer=None):
     if not (installer and args.media):
         print(f"SSH on 127.0.0.1:{args.ssh} after ORCAOS READY. Verify the guest fingerprint below.", flush=True)
     os.chdir(guest)
-    os.execvp(command[0], command)
+    if os.path.lexists(QMP_SOCKET):
+        if not stat.S_ISSOCK(os.lstat(QMP_SOCKET).st_mode):
+            parser.error(f"Unexpected {guest/QMP_SOCKET}")
+        os.unlink(QMP_SOCKET)
+    return supervise(command, args.stop_timeout)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

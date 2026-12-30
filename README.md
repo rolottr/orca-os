@@ -5,14 +5,13 @@
 OrcaOS runs coding agents in an Ubuntu 26.04 VM. Keep the VM and its disk
 to pick up your projects where you left off.
 
-**[Download OrcaOS 0.0.1a Alpha](https://github.com/rolottr/orca-os/releases/tag/0.0.1a)** ·
+**[Download OrcaOS 0.0.1b Alpha](https://github.com/rolottr/orca-os/releases/tag/0.0.1b)** ·
 [Choose an installation method](#install-the-alpha) · [Build with tools preinstalled](#build-and-start-a-vm)
 
 ## Sign in to Orca and pair your phone
 
 After `ORCAOS READY`, run this **inside the VM** as your regular user, without
-`sudo`. Use the private SSH shell that `bin/orcaos-start` opens for you, or
-[connect over SSH](docs/distribution.md#private-ssh-access) if you downloaded an image.
+`sudo`. Use the private SSH shell that `bin/orcaos-start` opens for you.
 
 ```sh
 orcaos connect
@@ -28,7 +27,8 @@ Choose **2 — Pair Orca Mobile** to do both in one go.
 For account sign-in only, choose **1** instead. Press **Enter** to skip
 setup and run `orcaos connect` again later.
 
-Keep the terminal private and unrecorded. A paired phone has administrator
+Keep the terminal private and unrecorded, and run `orcaos connect` outside
+tmux or screen. A paired phone has administrator
 access to the VM. [Review or revoke access](docs/daily-use.md#connect-your-orca-account-or-phone-optional).
 
 ## What’s installed
@@ -77,6 +77,8 @@ and devices out of the VM. [Read the security guide](docs/security.md).
 On first setup, **Minimal** and **Developer** builds from this revision install
 Orca’s bundled skills for all five coding agents under the guest operator’s
 account. This also applies to images with tools preinstalled. No login is needed.
+If the install fails, a notice at each login and `orcaos doctor` give the
+command below to finish it.
 
 **The 0.0.1a alpha predates automatic installation.** In an existing VM, run
 this as the guest operator without `sudo` to [add the skills](docs/daily-use.md#bundled-orca-skills)
@@ -88,16 +90,68 @@ orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2 --
 
 ## Install the alpha
 
-Open the [0.0.1a release](https://github.com/rolottr/orca-os/releases/tag/0.0.1a)
-and download the **installer kit**, **SHA256SUMS** and one format from the
-Developer or Minimal column. The release page has the verification and
-launch commands. Use the kit from the same release to set up SSH access.
+Open the [0.0.1b release](https://github.com/rolottr/orca-os/releases/tag/0.0.1b)
+and download three files into one empty folder: the **installer kit**,
+**SHA256SUMS** and one format from the Developer or Minimal column.
 
 | If you want to… | Choose |
 | --- | --- |
-| Run a VM directly on Linux | **QCOW2** with QEMU. Add `--kvm` on compatible x86-64 hosts. |
-| Run a VM through Docker | **Docker/QEMU** for your engine’s architecture, AMD64 or ARM64. Both run an x86-64 guest. |
-| Install onto a blank virtual disk | **Bootable ISO**. Join both parts for your profile before attaching it as a virtual DVD or USB drive. |
+| Run a VM through Docker on macOS, Windows or Linux | **Docker/QEMU** for your engine’s architecture, AMD64 or ARM64. Both run an x86-64 guest. |
+| Run a VM directly on Linux | **QCOW2**. Install QEMU for x86-64, `qemu-img` and Ubuntu’s OVMF firmware first. |
+| Install onto a blank virtual disk | **Bootable ISO**. See the [installer guide](docs/distribution.md#boot-the-installer-as-optical-media-or-virtual-usb). |
+
+Then, in that folder, check and unpack the kit and start the download you
+chose. Use Python 3.9+, the OpenSSH client and, for the Docker format, a
+local Docker engine. `<rev12>` is the 12-character revision in the file names.
+
+```sh
+awk -v f=orcaos-<rev12>-amd64.builder.tar.gz '$2 == f' SHA256SUMS | shasum -a 256 -c -
+mkdir kit && tar -xzf orcaos-<rev12>-amd64.builder.tar.gz -C kit
+kit/bin/orcaos-start --download orcaos-<rev12>-amd64.docker.tar.gz
+```
+
+The first line must print `OK`. If it prints nothing or fails, stop.
+
+**0.0.1b is unsigned**, like 0.0.1a: it has no `SHA256SUMS.sig`. The
+checksums show that the files are intact, not who published them, so take
+`SHA256SUMS` from the release page itself, and the starter says the release
+is unsigned. If a later release has `SHA256SUMS.sig`, check it with the
+release key from this repository at that release's tag before you unpack
+the kit, as described in [check a release](docs/releasing.md#check-a-release).
+
+Pass the QCOW2 file instead of the Docker archive to run it directly on Linux.
+For Minimal, pass the file with `-minimal` in its name. The starter checks the
+download against `SHA256SUMS`, creates the VM’s private SSH key and state in
+`~/.orcaos-developer/` or `~/.orcaos-minimal/`, starts the VM and opens a
+private shell at `ORCAOS READY`. **Repeat the same command to reconnect or
+restart.** It then reuses the saved VM. Keep the Docker archive anyway: it
+reloads the VM’s image if a Docker prune removes it. Keep the QCOW2’s VM
+folder: it holds a private copy of the disk. Back up a stopped VM with
+`kit/bin/orcaos-start --backup DIR` and restore it with `--restore DIR`
+([backups and Docker prunes](docs/distribution.md#back-up-and-restore-a-vm)). Add `--name lab` for a second VM and keep using that name.
+Use the kit from the same release as the download. [Details and manual
+commands](docs/distribution.md#start-a-download).
+
+### What your computer needs
+
+The VM runs in QEMU, which needs about 2 GiB of RAM beyond the guest's own.
+Docker adds at least 1 GiB more in the engine. Raise Docker Desktop's
+resource settings to the engine size below. A computer with 16 GB of RAM can
+run Minimal through Docker, but not Developer.
+
+| Format | Profile | CPUs | Memory | Disk |
+| --- | --- | --- | --- | --- |
+| Docker/QEMU | Developer | 4 | Engine with 19 GiB, 18 GiB free at start | Download plus up to 64 GiB guest disk in Docker storage |
+| Docker/QEMU | Minimal | 2 | Engine with 11 GiB, 10 GiB free (15 and 14 GiB with desktop or Docker) | Download plus up to 64 GiB guest disk in Docker storage |
+| QCOW2 on Linux | Developer | 4 | 18 GiB free on the host | Download plus up to 64 GiB guest disk in the VM folder |
+| QCOW2 on Linux | Minimal | 2 | 10 GiB free (14 GiB with desktop or Docker) | Download plus up to 64 GiB guest disk in the VM folder |
+| Bootable ISO | Either | As QCOW2 | As QCOW2 | As QCOW2 plus about 5 GiB for the package cache |
+| [Build from source](#build-and-start-a-vm) | Either | 2 for the build, then as above | 6 GiB for the build container, then as above | 30 GiB free plus Docker storage |
+
+The guest disk is a growable 64 GiB file, so it starts small and grows as you
+use it. On Linux x86-64 hosts, KVM makes the VM several times faster. Without
+it the VM still works, but [first boot takes much longer](docs/distribution.md#build-the-portable-archive).
+[Guest sizes and options](docs/distribution.md#choose-the-guest-size).
 
 QCOW2 and Docker downloads install tools on first boot. The ISO launcher
 prepares a local package cache before installation. To start multiple VMs
@@ -117,7 +171,7 @@ Keep your home directory outside Git and avoid commas or colons in its path.
 Run these commands **on the host** to build the alpha from a clean checkout.
 
 ```sh
-git clone --branch 0.0.1a --single-branch https://github.com/rolottr/orca-os.git
+git clone --branch 0.0.1b --single-branch https://github.com/rolottr/orca-os.git
 cd orca-os
 bin/orcaos-build
 bin/orcaos-start
@@ -139,20 +193,20 @@ bin/orcaos-start
 
 ## First boot and reuse
 
-For a downloaded image, use the [manual SSH instructions](docs/distribution.md#private-ssh-access).
-
-For a local build, `bin/orcaos-start` creates a private SSH keypair on the host. The guest receives
+For a download or a local build, `bin/orcaos-start` creates a private SSH keypair on the host. The guest receives
 only the public key. First boot creates the user, machine identity, SSH
 host key and Orca profile, then activates services and checks connectivity.
-It runs no package install, download or tool extraction. An archive import
+A local preinstalled build runs no package install, download or tool
+extraction. A download fetches and installs its tools once. An archive import
 and software emulation can still take time. **At `ORCAOS READY`, the starter
 pins the host key and opens a private shell as `orca`.** There’s no password
 to set or key to copy. You can [try a project](#try-a-first-project) right away.
 
 Repeat the same start command to reconnect or restart. Preserve the same
-host account, checkout, Docker engine, image, volume and private receipt
-directory (`~/.orcaos-developer/` or `~/.orcaos-minimal/`). A new build never
-upgrades a saved VM. To launch a second VM use `bin/orcaos-start --name lab`
+host account, Docker engine, image, volume and private VM folder
+(`~/.orcaos-developer/` or `~/.orcaos-minimal/`). A saved VM restarts from the
+receipts in that folder, so `git pull`, another branch or untracked files in
+the checkout don’t block it. A new build never upgrades a saved VM. To launch a second VM use `bin/orcaos-start --name lab`
 and keep using that name. See [private SSH](docs/distribution.md#private-ssh-access)
 for manually managed keys and [refresh a build](UPDATING.md#refresh-the-next-build)
 for reviewed lock changes.
@@ -189,34 +243,61 @@ Tailnet access is outbound only. Every agent in the VM can use that access,
 so limit this device to the destinations it needs.
 
 Run these commands in the same shell **without `sudo` or redirection**.
+`up` and `status` also refuse tmux, screen and zellij, because they can show
+a login link. `down` and `logout` work there too.
 
-- Use `orcaos tailscale up` to connect. Run it again after each reboot
-  to reconnect. Keep any approval link private.
+- Use `orcaos tailscale up` to connect. The VM then reconnects by itself
+  after each reboot with the same locked-down settings. Keep any approval
+  link private.
 - Check the connection with `orcaos tailscale status`. Before the first
-  `up` and after a reboot, `TAILSCALE-STOPPED` is expected.
-- Disconnect with `orcaos tailscale down`.
-- Before removing Tailscale, run `orcaos tailscale logout` while the daemon
-  is running.
+  `up` and after `down`, `TAILSCALE-STOPPED` is expected.
+- Disconnect with `orcaos tailscale down`. It stops Tailscale, which stays
+  off after a reboot until you run `orcaos tailscale up` again. It works
+  even while Tailscale is starting or failed to start.
+- Before removing Tailscale, run `orcaos tailscale logout` while it is up.
 
 After logout, uninstall with `sudo orcaos remove tailscale`.
 See [outbound access and removal](docs/daily-use.md#join-a-tailnet-optional).
 
 ### Shut down and return
 
-Run `sudo poweroff` in the guest. For a downloaded image, reuse the
-[original launch command and saved VM state](docs/distribution.md#first-boot-and-reuse).
-For a local preinstalled build, run `bin/orcaos-start` on
-the host from the same checkout. For an in-place reboot, use `sudo reboot`
+Run `sudo poweroff` in the guest. From the host, Ctrl+C in the starter,
+`docker stop -t 120` or Docker Desktop's Stop button also shut the guest
+down cleanly, waiting up to 90 seconds
+([details](docs/distribution.md#start-the-clean-disk-directly)).
+To return, repeat the same `bin/orcaos-start` command on the host. For an in-place reboot, use `sudo reboot`
 and leave the starter running. Return to your project
 with `cd ~/projects/hello`.
 
 Preserve the original Docker image and named volume on the same engine.
-The volume holds your projects. Back it up and avoid Docker pruning.
+The volume holds your projects. Back it up with `bin/orcaos-start --backup DIR`
+while the VM is shut down. A stopped `orcaos-<uuid>-keep` container protects the
+image and volume from `docker image prune -a` and `docker volume prune -a`.
+`docker system prune` removes it: [see Docker prunes](docs/distribution.md#docker-prunes).
 
 If Docker stops during setup, leave `~/.orcaos-developer/initializing.json`
 in place and retry `bin/orcaos-start`. If the starter reports a missing or
 mismatched image or volume, check your Docker context. Restore the matching
 host state, image and volume from backup. Never substitute an empty volume.
+
+### Security updates
+
+Every OrcaOS VM installs Ubuntu security updates on its own once a day,
+between 06:00 and 07:00 guest time or at the next start if the VM was off,
+from the Ubuntu security pocket only. It never restarts by itself. When
+an update needs a restart, such as a new kernel or C library, you see a
+notice at login and `orcaos doctor` lists the packages under
+`security_updates.restart_required`. Run `sudo reboot` when it suits you and
+leave the starter running.
+
+```sh
+sudo less /var/log/unattended-upgrades/unattended-upgrades.log   # what was installed
+sudo orcaos security-update                                      # run now
+sudo systemctl disable --now apt-daily-upgrade.timer             # turn off
+```
+
+Turn it back on with `sudo systemctl enable --now apt-daily-upgrade.timer`.
+[Details](docs/daily-use.md#security-updates).
 
 ### Check Internet access inside the guest
 
@@ -232,11 +313,41 @@ date -u
 curl -qfsS4 --max-time 30 https://registry.npmjs.org/-/ping
 ```
 
-If you see `ORCAOS INTERNET UNAVAILABLE`, check the host connection,
-Docker bridge and clock. Reboot the same guest after restoring connectivity.
-On an enrolled Docker or QCOW2 guest, inspect
-`sudo journalctl -b -u orcaos-firstboot.service`.
+If first boot fails, the console shows `ORCAOS SETUP FAILED while STEP:`
+and the reason, including any URL that failed. It then waits on that console:
+type `d` and Enter for details, `r` to retry or `p` to power off. It never
+opens a shell or password login, and SSH stays closed until setup finishes.
+Without an answer the guest powers off after 10 minutes. Starting it again
+with the same command retries. For `ORCAOS INTERNET UNAVAILABLE`, check the
+host connection, Docker bridge and clock first. After setup succeeds,
+`sudo cat /var/lib/orcaos/setup-failures.log` lists earlier failures.
 [See first boot and recovery](docs/distribution.md#first-boot-and-reuse).
+
+## Fix common problems
+
+Every OrcaOS error has a short code, such as `STALE-PLAN`, followed by what
+went wrong and the next step. Keep the code when you report a problem.
+
+| Symptom | What to do |
+| --- | --- |
+| The starter says the guest needs a Docker engine with more CPUs or RAM | Raise Docker's CPU and memory settings to the [sizes above](#what-your-computer-needs), or use Minimal. |
+| First boot shows `ORCAOS INTERNET UNAVAILABLE` | Check the host's Internet access and clock. For Docker, keep the default bridge network. Then type `r` and Enter on the console to retry. |
+| First boot shows `ORCAOS SETUP FAILED` and a menu | Type `d` and Enter for details, then `r` to retry. Starting the VM again with the same command also retries. `sudo cat /var/lib/orcaos/setup-failures.log` lists earlier failures. |
+| First boot is very slow or times out on Linux | Check that `/dev/kvm` exists and that your account can open it (often the `kvm` group). Without KVM, QEMU emulates the CPU and runs several times slower. |
+| `The VM is already open` | Another starter is running this VM. Return to its terminal, or use `--name` for a second VM. |
+| The starter can't find the VM's image after a Docker prune | Run the start command again with `--download` and the original archive, or `--restore` a backup ([Docker prunes](docs/distribution.md#docker-prunes)). |
+| `orcaos connect` refuses the terminal | Run it at the plain SSH prompt, outside tmux, screen or an Orca terminal, without sudo or redirects. Its message names the cause. |
+| The login message says the Orca skills are incomplete | As the guest operator without sudo, run `orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2`, then `orcaos doctor`. |
+| `orcaos doctor` reports `unit` or `rpc_loopback` | Run `systemctl --user status orcaos-server.service` and read `~/.local/state/orcaos/server.log`. |
+| The login message says security updates need a restart | Save your work, then run `sudo reboot`. |
+| `SECURITY-UPDATE-FAILED` | A package list could not be refreshed, so nothing was installed from old lists, or an update failed. Check the network and `sudo less /var/log/unattended-upgrades/unattended-upgrades.log`, then retry `sudo orcaos security-update`. |
+| `SECURITY-POLICY` | The OrcaOS update policy is missing or changed, so nothing was run. `orcaos doctor` names the problem. Put it back with `sudo python3 -I /opt/orcaos/rescue/orcaos/updates.py restore`, then retry. |
+| `SECURITY-UPDATE-RUNNING` | Ubuntu security updates ran for over 30 minutes. Check `sudo systemctl status apt-daily-upgrade.service`, then retry. |
+| `WRITER-BUSY` | Another OrcaOS change is running. Wait for it to finish, then retry. |
+| `TAILSCALE-STOPPED` | Tailscale is off, for example after `orcaos tailscale down`. Run `orcaos tailscale up`. |
+| `TAILSCALE-START` | The Tailscale service refused to start, for example because saved settings were not the lock-down. Run `orcaos tailscale up` again. |
+| `HW-SSE42-REQUIRED` or another `HW-` code | The virtual CPU lacks features the tools need. Use KVM on Linux x86-64 or Apple silicon. |
+| `ARTIFACT-DIGEST` | A download didn't match its locked checksum. Don't bypass the check. Retry later, and report it if it repeats. |
 
 ## Choose an amd64 build
 
@@ -244,11 +355,14 @@ The [preinstalled build](docs/distribution.md#use-a-preinstalled-image) produces
 `base.qcow2` and `runtime.tar` together. The [manual build guide](docs/distribution.md#build-the-portable-archive)
 also covers the following **source and installer** formats. In each
 filename, `<rev12>` is the first 12 hexadecimal characters of the Git commit.
+Minimal builds add `-minimal` after `amd64`, for example
+`orcaos-<rev12>-amd64-minimal.qcow2`. The installer builder is the same for
+both profiles.
 
-| Format | Use it to | Local output |
+| Format | Use it to | Local output (Developer) |
 | --- | --- | --- |
 | [Installer builder](docs/distribution.md#build-the-portable-archive) | Choose the profile and username from a portable source archive. | `orcaos-<rev12>-amd64.builder.tar.gz` |
-| [Bootable ISO](docs/distribution.md#boot-the-installer-as-optical-media-or-virtual-usb) | Install from a virtual DVD or USB drive. | `orcaos-<rev12>-amd64.iso` |
+| [Bootable ISO](docs/distribution.md#boot-the-installer-as-optical-media-or-virtual-usb) | Install from a virtual DVD or USB drive. | `orcaos-<rev12>-amd64.iso`, published as `.iso.part-*` files and `.iso.sha256` |
 | [QCOW2 disk](docs/distribution.md#start-the-clean-disk-directly) | Start in QEMU with a private overlay for each guest. | `orcaos-<rev12>-amd64.qcow2` |
 | [Docker image](docs/distribution.md#package-and-start-docker) | Run QEMU in a Linux container. | `orcaos-<rev12>-amd64.docker.tar.gz` on x86-64 or `orcaos-<rev12>-amd64.runner-arm64.docker.tar.gz` on ARM64 |
 
@@ -256,23 +370,32 @@ The Docker runtime matches the engine’s native architecture, `linux/amd64`
 or `linux/arm64`. Both run an amd64 guest. On Apple silicon, the
 [separate native ARM64 setup](docs/setup-by-hand.md) uses Apple Virtualization.
 
-The standalone launchers default to Developer (4 vCPUs, 16 GiB). For a
-custom Minimal ISO, virtual USB or QCOW2 disk, pass `--size minimal` to
-`vm.installer` or `vm/launch.py` on **every boot**, even after removing
-the media. Minimal gets 2 vCPUs and 8 GiB. If you use the desktop or run
-Docker inside Minimal, add `--memory 12288` to meet the 12 GiB minimum. For a
-Docker image, put guest options after the image name and match the
-[container limits](docs/distribution.md#package-and-start-docker).
+QCOW2 disks and Docker images built from this revision record their
+profile size, so a Minimal download starts with 2 vCPUs and 8 GiB (12 GiB
+with the desktop or Docker) without extra options. The launcher saves the
+size with each guest and reuses it on later boots. An explicit `--size` or
+`--memory` overrides it and is saved too. The ISO cannot carry the size:
+pass `--size minimal` to `vm.installer` once, at the first boot, and later
+boots reuse it. Images from 0.0.1a and older record no size and default to
+Developer (4 vCPUs, 16 GiB). For a Minimal one, a QCOW2 disk started
+directly by this launcher needs `--size minimal` once, at its first boot,
+and then saves it. A Docker image from 0.0.1a or older runs its own older
+launcher, which saves no size, so pass `--size minimal` after the image
+name on every run. `bin/orcaos-start` passes the size on every start
+itself. For a Docker image, put guest options after the image name and
+match the [container limits](docs/distribution.md#package-and-start-docker).
 The build determines which tools you get.
 
-**Virtual disks only.** Use one blank disposable target and never attach
-a host disk. The ISO launcher prepares and attaches a private cache before
+**Virtual disks only.** Use one blank virtual target disk and never attach
+a host disk. The VM is persistent, so keep its disk and state. The ISO launcher prepares and attaches a private cache before
 boot. The thin source-built QCOW2 and Docker guests fetch inputs on first boot
 unless you supply a [matching cache](docs/distribution.md#optional-private-cache).
 All profiles require `"network": "nat"` even with a cache. If you have an
 older offline guest, keep its disk separate and create a fresh profile and VM.
 
 ## What’s been checked
+
+These results are from earlier releases. 0.0.1b has not been measured yet.
 
 The **0.0.1a preinstalled Developer build** reached `ORCAOS READY` in
 41 seconds on a Linux KVM host. SSH, Orca Server, Internet access and
@@ -321,6 +444,8 @@ Blood needs x86-64-v3.
 - [Use the desktop, browser, rootless Docker Compose and T3](docs/daily-use.md#projects-and-modules)
 - [Review VM checks and remaining limits](docs/qualification.md)
 - [Preview approved updates and recover existing VMs](UPDATING.md)
+- [Sign and check releases](docs/releasing.md)
+- [Report a security problem privately](SECURITY.md)
 
 ## License
 

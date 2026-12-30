@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Resolve a full catalog from signed Ubuntu indexes, without installing packages."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -49,6 +50,37 @@ mapfile -t names < <(grep "^'" /tmp/uris | cut -d' ' -f2 | cut -d_ -f1)
 apt-cache "${opts[@]}" show "${names[@]}"
 """
 
+# The same signed indexes as they were at a recorded time, for an existing lock.
+SNAPSHOT_SHOW = r"""
+set -euo pipefail
+arch=$1
+mirror=$2
+shift 2
+cat >/tmp/roots.pem
+mkdir -p /tmp/lists/partial /tmp/cache/archives/partial
+echo '#clear APT::Update::Post-Invoke;' >/tmp/isolated.conf
+for suite in resolute resolute-updates resolute-security; do
+    echo "deb [arch=$arch signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg check-valid-until=no] $mirror $suite main universe"
+done >/tmp/ubuntu.list
+opts=(-c /tmp/isolated.conf -o APT::Architecture="$arch" -o Dir::State::status=/dev/null
+      -o Dir::Etc::sourcelist=/tmp/ubuntu.list -o Dir::Etc::sourceparts=-
+      -o Dir::State::lists=/tmp/lists -o Dir::Cache=/tmp/cache
+      -o Acquire::https::CaInfo=/tmp/roots.pem -o Acquire::Languages=none
+      -o Acquire::Retries=8 -o Acquire::Queue-Mode=access -o Acquire::https::Timeout=60)
+# The snapshot service rate-limits with HTTP 503. Back off and retry the whole update.
+for attempt in 1 2 3 4 5 6; do
+    apt-get "${opts[@]}" --error-on=any update >&2 && break
+    test "$attempt" -lt 6
+    sleep $((attempt * 20))
+done
+apt-cache "${opts[@]}" show "$@"
+"""
+
+# Control fields APT needs to plan an installation. The guest uses them to
+# download only the archives a profile installs, before it has the archives.
+INDEX_FIELDS = ("Architecture", "Breaks", "Conflicts", "Depends", "Essential", "Multi-Arch",
+                "Pre-Depends", "Protected", "Provides", "Replaces")
+
 COMPARE = r"""
 set -eu
 while read -r pkg version old; do
@@ -67,6 +99,68 @@ def fresh(arch, packages, previous):
     packages = sorted(set(packages) | old.keys())
     if not all(re.fullmatch(r"[a-z0-9][a-z0-9+.-]*", name) for name in packages):
         sys.exit("Invalid Ubuntu package name")
+    with tempfile.TemporaryDirectory() as config:
+        image, command = box(config)
+        result = sp.check_output([*command, "--network=bridge", image, "bash", "-c", UPDATE,
+                                  "--", arch, MIRROR[arch], *packages], input=roots()).decode()
+        urls, records = result.split("\nEND-URIS\n", 1)
+        found = resolve(arch, packages, urls, records, MIRROR[arch])
+        changes = [f"{name} {found[name][0]} {old[name][0]}\n"
+                   for name in old if old[name] != found[name]]
+        if changes:
+            sp.run([*command, "--network=none", "--pull=never", image, "bash", "-c", COMPARE],
+                   input="".join(changes), text=True, check=True)
+        return found, records
+
+
+def paragraphs(records):
+    for paragraph in records.split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in paragraph.splitlines()
+                      if not line.startswith(" ") and ": " in line)
+        if fields:
+            yield fields
+
+
+def index(lock, records, partial=False):
+    """Return the planning fields of each locked package, matched on version and SHA-256."""
+    result = {}
+    for fields in paragraphs(records):
+        pkg = fields.get("Package")
+        if pkg not in lock or [fields.get(k) for k in ("Version", "Filename", "SHA256", "Size")] != lock[pkg]:
+            continue
+        item = {k: fields[k] for k in INDEX_FIELDS if k in fields}
+        if any("\n" in v or not v.isprintable() for v in item.values()) or result.get(pkg, item) != item:
+            sys.exit("Invalid or conflicting package record for "+pkg)
+        result[pkg] = item
+    if result.keys() != lock.keys() and not partial:
+        sys.exit("Missing signed package records "+str(sorted(lock.keys()-result.keys()))[:256])
+    return result
+
+
+def deb_record(image, command, url, entry):
+    """Read the control paragraph of one locked archive after checking its SHA-256 and size."""
+    version, filename, digest, size = entry
+    with tempfile.TemporaryDirectory() as work:
+        target = Path(work)/"package.deb"
+        sp.run(["curl", "-qfsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "5",
+                "--retry-delay", "10", "--max-filesize", size, "-o", target, url], check=True)
+        data = target.read_bytes()
+    if len(data) != int(size) or hashlib.sha256(data).hexdigest() != digest:
+        sys.exit("Archive digest mismatch for "+filename)
+    control = sp.check_output([*command, "--network=none", "--pull=never", image, "bash", "-c",
+                               "cat > /tmp/package.deb && dpkg-deb -f /tmp/package.deb"], input=data).decode()
+    return control.rstrip("\n")+f"\nFilename: {filename}\nSHA256: {digest}\nSize: {size}\n"
+
+
+def roots():
+    found = next((p.read_bytes() for p in (Path("/etc/ssl/certs/ca-certificates.crt"),
+                                           Path("/etc/ssl/cert.pem")) if p.is_file()), None)
+    if not found or b"PRIVATE KEY" in found:
+        sys.exit("Public system CA bundle required")
+    return found
+
+
+def box(config):
     endpoint = os.environ.get("DOCKER_HOST")
     if not endpoint or os.environ.get("DOCKER_CONTEXT"):
         endpoint = sp.check_output(["docker", "context", "inspect", "--format",
@@ -76,25 +170,35 @@ def fresh(arch, packages, previous):
     image = (ROOT/"vm/runner.Dockerfile").read_text().splitlines()[0].removeprefix("FROM ")
     if not re.fullmatch("ubuntu@sha256:[a-f0-9]{64}", image):
         sys.exit("Expected a pinned Ubuntu base in vm/runner.Dockerfile")
-    roots = next((p.read_bytes() for p in (Path("/etc/ssl/certs/ca-certificates.crt"),
-                                          Path("/etc/ssl/cert.pem")) if p.is_file()), None)
-    if not roots or b"PRIVATE KEY" in roots:
-        sys.exit("Public system CA bundle required")
+    return image, ["docker", "--host", endpoint, "--config", config, "run", "--rm", "-i",
+                   "--user", "1000:1000", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                   "--read-only", "--log-driver=none", "--pids-limit=64", "--cpus=2",
+                   "--memory=1g", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=512m"]
+
+
+def snapshot_index(arch, lock_path):
+    """Rebuild the planning index of an existing lock from its dated Ubuntu snapshot."""
+    lock = json.loads(lock_path.read_text())
+    stamp = json.loads((lock_path.parent/"apt-snapshot.json").read_text())["snapshot"]
+    if not re.fullmatch(r"20[0-9]{6}T[0-9]{6}Z", stamp):
+        sys.exit("Invalid snapshot ID")
+    # snapshot.ubuntu.com/ubuntu serves the arm64 indexes too. Its ubuntu-ports path is not public.
+    mirror = f"https://snapshot.ubuntu.com/ubuntu/{stamp}/"
     with tempfile.TemporaryDirectory() as config:
-        box = ["docker", "--host", endpoint, "--config", config, "run", "--rm", "-i",
-               "--user", "1000:1000", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-               "--read-only", "--log-driver=none", "--pids-limit=64", "--cpus=2",
-               "--memory=1g", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=512m"]
-        result = sp.check_output([*box, "--network=bridge", image, "bash", "-c", UPDATE,
-                                  "--", arch, MIRROR[arch], *packages], input=roots).decode()
-        urls, records = result.split("\nEND-URIS\n", 1)
-        found = resolve(arch, packages, urls, records, MIRROR[arch])
-        changes = [f"{name} {found[name][0]} {old[name][0]}\n"
-                   for name in old if old[name] != found[name]]
-        if changes:
-            sp.run([*box, "--network=none", "--pull=never", image, "bash", "-c", COMPARE],
-                   input="".join(changes), text=True, check=True)
-        return found
+        image, command = box(config)
+        records = sp.check_output([*command, "--network=bridge", image, "bash", "-c", SNAPSHOT_SHOW,
+                                   "--", arch, mirror, *sorted(lock)], input=roots()).decode()
+        found = index(lock, records, partial=True)
+        # A pin superseded before the snapshot time is absent from its indexes
+        # but still in its pool. Read those few records from the archives.
+        extra = [deb_record(image, command, mirror+lock[name][1], lock[name])
+                 for name in sorted(lock.keys()-found.keys())]
+    return index(lock, records+"\n\n"+"\n\n".join(extra))
+
+
+def write_index(path, data):
+    with path.open("x") as out:
+        out.write(json.dumps(data, sort_keys=True, indent=1)+"\n")
 
 
 def resolve(arch, packages, urls, records, mirror=None):
@@ -112,9 +216,7 @@ def resolve(arch, packages, urls, records, mirror=None):
             sys.exit("Unexpected repository URL or architecture")
         need.add(name)
     found = {}
-    for paragraph in records.split("\n\n"):
-        fields = dict(line.split(": ", 1) for line in paragraph.splitlines()
-                      if not line.startswith(" ") and ": " in line)
+    for fields in paragraphs(records):
         if fields.get("Filename") not in need:
             continue
         pkg = fields["Package"]
@@ -136,15 +238,25 @@ def resolve(arch, packages, urls, records, mirror=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arch", choices=MIRROR)
-    parser.add_argument("catalog", type=Path)
-    parser.add_argument("dest", type=Path)
+    parser.add_argument("catalog", type=Path, nargs="?", help="catalog/packages.json (not with --index-only)")
+    parser.add_argument("dest", type=Path, help="new lock file, or new index file with --index-only")
     parser.add_argument("--fresh", type=Path, metavar="OLD_LOCK",
                         help="fetch new indexes in local Docker and reject downgrades")
+    parser.add_argument("--index", type=Path, metavar="INDEX",
+                        help="also write the planning index (apt-index.json) for the new lock")
+    parser.add_argument("--index-only", type=Path, metavar="LOCK",
+                        help="rebuild the planning index of an existing lock from its dated snapshot")
     args = parser.parse_args()
+    if args.index_only:
+        if args.catalog or args.fresh or args.index:
+            parser.error("--index-only takes only ARCH and DEST")
+        return write_index(args.dest, snapshot_index(args.arch, args.index_only))
+    if not args.catalog:
+        parser.error("catalog is required")
     groups = json.loads(args.catalog.read_text())
     packages = sorted(set(" ".join(groups.values()).split()))
     if args.fresh:
-        found = fresh(args.arch, packages, args.fresh)
+        found, records = fresh(args.arch, packages, args.fresh)
     else:
         if not Path("/.dockerenv").exists():
             sys.exit("Use an isolated Ubuntu acquisition container with updated target indexes or --fresh")
@@ -154,8 +266,11 @@ def main():
         names = [row.split()[1].split("_")[0] for row in urls.splitlines() if row.startswith("'")]
         records = sp.check_output(["apt-cache", *opts, "show", *names], text=True)
         found = resolve(args.arch, packages, urls, records)
+    planning = index(found, records) if args.index else None
     with args.dest.open("x") as out:
         out.write(json.dumps(found, sort_keys=True, indent=1)+"\n")
+    if planning is not None:
+        write_index(args.index, planning)
 
 
 if __name__ == "__main__":

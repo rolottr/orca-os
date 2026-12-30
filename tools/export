@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Export only reviewed tracked source to a private regular archive."""
+import gzip
 import hashlib
 import io
 import os
@@ -14,13 +15,18 @@ os.umask(0o077)
 dest=Path(sys.argv[1])
 if sp.check_output(["git","status","--porcelain"]) or dest.parent.stat().st_mode & 0o077:
     sys.exit("Clean commit and private output directory required")
-allow=("LICENSE NOTICE.md README.md UPDATING.md docs/qualification.md docs/setup-by-hand.md "
-       "docs/security.md docs/daily-use.md docs/distribution.md docs/assets/orca-os-social.png "
-       "setup bin catalog locks profiles guest orcaos vm stick e2e "
-       "tools/export tools/catalog-bump tools/resolve-apt tools/refresh_vendor.py").split()
+allow=("LICENSE NOTICE.md README.md SECURITY.md UPDATING.md docs/qualification.md docs/setup-by-hand.md "
+       "docs/security.md docs/daily-use.md docs/distribution.md docs/releasing.md docs/assets/orca-os-social.png "
+       "setup bin catalog locks profiles guest orcaos vm stick e2e tests release "
+       "tools/export tools/catalog-bump tools/resolve-apt tools/refresh_vendor.py tools/check-pins tools/release-sign tools/release-files tools/verify-release").split()
 commit=sp.check_output(["git","rev-parse","HEAD"]).strip()+b"\n"
-paths=sp.check_output(["git","ls-files","-z","--",*allow]).decode().split("\0")
-with dest.open("xb") as file, tarfile.open(fileobj=file,mode="w:gz") as archive:
+paths=sorted(sp.check_output(["git","ls-files","-z","--",*allow]).decode().split("\0"))
+# Byte-reproducible: fixed member order and metadata (TarInfo defaults to
+# mtime 0, uid and gid 0 and empty owner names) and a gzip header with no
+# file name or time. The same commit gives the same bytes on any host with
+# the same zlib.
+with dest.open("xb") as file, gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=file, mtime=0) as gz, \
+        tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as archive:
     for name in paths:
         if not name:
             continue

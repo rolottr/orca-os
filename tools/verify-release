@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Check downloaded OrcaOS release files against SHA256SUMS and, for signed releases, its signature.
+
+Needs Python 3.9+ and OpenSSH. Uses release/allowed_signers from this
+checkout or kit unless --allowed names another copy. With no key there the
+release is treated as unsigned: files are checked against SHA256SUMS only,
+and the output says so. With a key, SHA256SUMS.sig must be present and valid.
+Listed files you did not download are reported and skipped. A listed file
+that is a link, or an unlisted file named like a release file, fails the check.
+
+--strict is the maintainer's check of a release folder before upload. It
+needs every file of the release commit (this checkout's revision, or
+--revision), skips nothing and refuses any other file in the folder,
+including a joined ISO.
+"""
+import argparse
+from pathlib import Path
+import subprocess as sp
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from vm import downloads, release  # noqa: E402
+
+parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+parser.add_argument("folder", type=Path, help="folder with SHA256SUMS, SHA256SUMS.sig if signed, and the downloads")
+parser.add_argument("--allowed", type=Path, default=release.SIGNERS,
+                    help="allowed signers file (default: release/allowed_signers)")
+parser.add_argument("--strict", action="store_true",
+                    help="maintainer check before upload: every file of the release, nothing skipped, "
+                         "nothing else in the folder")
+parser.add_argument("--revision",
+                    help="with --strict, the full release commit (default: this checkout's revision)")
+args = parser.parse_args()
+if args.revision and not args.strict:
+    parser.error("--revision needs --strict")
+folder = args.folder.absolute()
+try:
+    revision = (args.revision or downloads.kit_revision()) if args.strict else None
+    data, report = release.trusted_sums(folder/release.SUMS, args.allowed)
+    if report:
+        print(report)
+    if args.strict:
+        checked, missing = release.check_release(folder, data, revision, signed=bool(report)), []
+    else:
+        checked, missing = release.check_files(folder, strict=False, data=data)
+except (ValueError, OSError, sp.CalledProcessError) as error:
+    sys.exit(f"Check failed. {error}")
+for name in checked:
+    print("OK", name)
+if missing:
+    print("Not downloaded, skipped:", ", ".join(missing))
+if not checked:
+    sys.exit("None of the listed files is in this folder.")
+if args.strict:
+    print(f"COMPLETE: all {len(checked)} files of release {revision[:12]} are present and match; "
+          "none skipped, nothing else in the folder.")
+if not report:
+    print("UNSIGNED: the files match SHA256SUMS. Compare SHA256SUMS with the one on the release page.")

@@ -7,10 +7,11 @@ import shutil
 import secrets
 import time
 import subprocess as sp
-from .common import ARCH, CACHE, ETC, OPT, ROOT, STATE, as_user, guard, read, require, run, sha
+from .common import ARCH, CACHE, ETC, OPT, ROOT, STATE, as_user, guard, read, require, run, scaled, sha
 from .guest import health, manager, check_sudo_rules
 from .profile import CORE, VENDOR, hardware, resolve
-from . import network
+from . import network, updates
+from .transaction import SKILLS_FIX, SKILLS_MARK, missing_skills
 
 
 def hwcheck(plan):
@@ -30,6 +31,44 @@ def hwcheck(plan):
                 rfkill=len(list(Path("/sys/class/rfkill").glob("*"))),
                 input_devices=len(list(Path("/sys/class/input").glob("event*"))),
                 active_swap=len(Path("/proc/swaps").read_text().splitlines())>1)
+
+
+# Wanted install or hold, fully installed, no error flag. A held package is
+# installed at its version; holding only stops upgrades.
+INSTALLED = ("ii ", "hi ")
+
+
+def installed_versions(pins):
+    """Return the packages installed newer than their pin, or None if any is not
+    healthy: missing, removed with its configuration left (rc), half-installed,
+    half-configured, flagged for reinstallation or older than its pin.
+
+    A persistent VM may receive Ubuntu updates. A package newer than its pin is healthy.
+    """
+    if not pins:
+        return []
+    result = sp.run(["dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Package}\t${Version}\n", *sorted(pins)],
+                    stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.DEVNULL, text=True, timeout=180)
+    # dpkg-query exits 1 when a name has no record at all and still lists the others.
+    if result.returncode not in (0, 1):
+        raise sp.CalledProcessError(result.returncode, "dpkg-query")
+    found = {}
+    for row in result.stdout.splitlines():
+        status, name, version = row.split("\t")
+        found.setdefault(name, []).append((status, version))
+    newer = []
+    for pkg, pinned in sorted(pins.items()):
+        rows = found.get(pkg, [])
+        versions = {version for _, version in rows}
+        if not rows or any(status not in INSTALLED for status, _ in rows) or len(versions) != 1:
+            return None
+        version = versions.pop()
+        if version == pinned:
+            continue
+        if sp.run(["dpkg", "--compare-versions", version, "gt", pinned], stdin=sp.DEVNULL).returncode:
+            return None
+        newer.append(pkg)
+    return newer
 
 
 def managed_sudo(user):
@@ -125,8 +164,24 @@ def doctor():
           plan==resolve(plan["profile"]) and
           (OPT/"current").resolve()==OPT/state["generation"])
     probe("apt", lambda: not run("dpkg","--audit") and run("apt-get","check") is not None)
-    probe("packages", lambda: all(run("dpkg-query","-W","-f=${Version}",pkg)==ver
-                                  for pkg,ver in plan["packages"].items()))
+    def packages():
+        newer = installed_versions(plan["packages"])
+        report["updated_packages"] = newer or []
+        return newer is not None
+    probe("packages", packages)
+    try:
+        # Information only: a pending restart or disabled updates never make the guest unhealthy.
+        report["security_updates"] = updates.report()
+    except (ValueError, OSError, sp.SubprocessError) as error:
+        report["security_updates"] = {"unavailable": type(error).__name__}
+    def skills():
+        report["skills_missing"] = missing_skills(user)
+        if report["skills_missing"]:
+            report["skills_fix"] = SKILLS_FIX
+            return False
+        SKILLS_MARK.unlink(missing_ok=True)
+        return True
+    probe("skills", skills)
     probe("rpc_loopback", lambda: health(user, diagnostic=True) is None)
     probe("unit", lambda: manager(user,"is-active","orcaos-server.service")=="active")
     probe("user_units", lambda: not manager(user,"--failed","--no-legend","--plain"))
@@ -152,7 +207,7 @@ def doctor():
         tools.extend(VENDOR["developer"])
     for name in tools:
         probe("version."+name, lambda: plan["vendor"][name]["version"] in
-              as_user(user,name,"--version",timeout=30))
+              as_user(user,name,"--version",timeout=scaled(30)))
     from .modules import check
     for name in plan["profile"]["modules"]:
         probe("module."+name, lambda: check(user,name,plan["vendor"]))
@@ -160,7 +215,12 @@ def doctor():
     if any(v != "ok" for v in connectivity.values()):
         report["repair"]="Check guest DHCP, DNS, UTC time and verified HTTPS, then rerun doctor"
     elif checks["unit"]!="ok" or checks["rpc_loopback"]!="ok":
-        report["repair"]="Check systemctl --user status orcaos-server.service and rerun doctor"
+        report["repair"]=("Check systemctl --user status orcaos-server.service and the redacted server log "
+                          "~/.local/state/orcaos/server.log, then rerun doctor")
+    elif [k for k, v in checks.items() if v != "ok" and k != "managed_sudo"] == ["skills"]:
+        report["repair"]="As the guest operator without sudo, run: "+SKILLS_FIX
     elif not report["healthy"]:
         report["repair"]="Inspect pending transaction, verify offline cache and resume or restore a stopped checkpoint"
+    elif report["security_updates"].get("restart_required"):
+        report["notice"]="Installed security updates need a restart. Save your work, then run sudo reboot"
     return report

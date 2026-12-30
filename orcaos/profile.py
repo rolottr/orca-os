@@ -13,9 +13,6 @@ LANGUAGES = ("go", "rust", "java", "blood")
 MODULES = ("desktop", "browser", "docker", "t3", "tailscale")
 VENDOR = {"developer": ["bun", "node", "pnpm", "uv"], "blood": ["blood", "installer", "sums"],
           "browser": ["node", "playwright", "chrome"], "t3": ["t3"], "tailscale": ["tailscale"]}
-# Keep shared runtimes such as private Node available for offline module changes.
-DEVELOPER_ONLY = set(VENDOR["developer"]).difference(*(VENDOR.get(g, ()) for g in LANGUAGES+MODULES))
-ON_DEMAND = DEVELOPER_ONLY | {"tailscale"}
 
 
 def validate(p):
@@ -63,8 +60,8 @@ def resolve(p, arch=ARCH, overrides=None):
     debs = sorted(set(" ".join(packages[g] for g in groups).split()))
     return dict(arch=arch, profile=p, lock=lock, vendor={n: vendor[n] for n in names},
                 packages={n: apt[n][0] for n in debs}, groups=groups,
-                bytes=sum(int(i[3]) for i in apt.values())+sum(item["size"] for n,item in vendor.items()
-                                                               if n not in ON_DEMAND or n in names),
+                # An upper bound: first boot fetches only the locked packages this plan installs.
+                bytes=sum(int(i[3]) for i in apt.values())+sum(vendor[n]["size"] for n in names),
                 staging_bytes=sum(vendor[n]["size"] for n in names))
 
 

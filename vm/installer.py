@@ -58,4 +58,4 @@ def drives(args):
 
 
 if __name__ == "__main__":
-    main(drives)
+    sys.exit(main(drives))

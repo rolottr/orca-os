@@ -2,7 +2,6 @@ import json
 from pathlib import Path
 import shutil
 import socket
-import time
 from orcaos.common import ROOT, require
 from .keys import qemu_network, read_public, UPLINK_MAC
 

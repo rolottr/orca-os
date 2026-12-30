@@ -1,5 +1,24 @@
-"""Private Tailscale sessions started explicitly by the guest operator."""
-import fcntl
+"""Private Tailscale sessions started explicitly by the guest operator.
+
+Tailscale is off until the operator runs orcaos tailscale up. That writes a
+persistent, hardened orcaos-tailscaled.service and starts it. On the first
+start the daemon has Tailscale's defaults, so up marks the start as a first
+connect: the start check then accepts only a daemon with no session
+(WantRunning false). up applies the lock-down with tailscale set (shields
+up, no Tailscale SSH, no accepted routes or DNS, no netfilter changes) and
+reads the daemon's own preferences before it logs in or connects. Only once
+up has succeeded and the preferences still show that lock-down is the
+service enabled, so the guest reconnects after a reboot. A failed or
+interrupted up leaves it down, stopped and disabled.
+
+Each start goes through launch(), which repeats the payload, digest,
+conflict, TUN and firewall checks before it runs the daemon, and verify(),
+which outside a first connect requires the lock-down and otherwise takes
+Tailscale down, disables the service and stops it. down and logout always
+stop and disable the service, also when the daemon is still starting,
+failed or does not answer. Removing the module stops it and deletes the
+unit file.
+"""
 import json
 import os
 from pathlib import Path
@@ -11,14 +30,54 @@ import time
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from orcaos.common import OPT, STATE, guard, read, require, run, sha
+from orcaos.common import OPT, STATE, atomic, guard, read, require, run, scaled, sha, writer
 from orcaos.profile import vendors
+from orcaos.terminal import refusal
 
 ACTIONS = ("up", "status", "down", "logout")
 UNIT = "orcaos-tailscaled.service"
 SOCKET = Path("/run/orcaos-tailscale/tailscaled.sock")
 SOCKET_ARG = "--socket="+str(SOCKET)
 STATE_ARG = "--statedir=/var/lib/orcaos-tailscale"
+DAEMON_ARGS = (SOCKET_ARG, STATE_ARG, "--tun=tailscale0", "--no-logs-no-support")
+UP_FLAGS = ("--shields-up", "--accept-dns=false", "--accept-routes=false", "--ssh=false", "--netfilter-mode=off")
+# The same lock-down as the daemon reports it in tailscale debug prefs.
+LOCKED = {"ShieldsUp": True, "RunSSH": False, "RouteAll": False, "CorpDNS": False, "NetfilterMode": 0}
+EMPTY = ("AdvertiseRoutes", "ExitNodeID", "ExitNodeIP")
+UNIT_FILE = Path("/etc/systemd/system")/UNIT
+# Written by up just before it starts a stopped unit, removed when up ends. In
+# /run, so a reboot clears it.
+FIRST_CONNECT = Path("/run/orcaos/tailscale-first-connect")
+CLI_ENV = {"PATH": "/usr/bin:/bin", "HOME": "/root"}
+LAUNCH = "/opt/orcaos/rescue/orcaos/modules/tailscale.py"
+# Keep peer API TCP binds off the guest and login URLs out of systemd status
+# and the journal. Bounded restarts stop a failing check from looping.
+SERVICE = f"""[Unit]
+Description=OrcaOS Tailscale (enabled by orcaos tailscale up)
+Requires=nftables.service
+After=nftables.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -I {LAUNCH} daemon
+ExecStartPost=/usr/bin/python3 -I {LAUNCH} verify
+Environment=TS_DISABLE_PORTMAPPER=true TS_DEBUG_FIREWALL_MODE=nftables
+SocketBindDeny=tcp
+StateDirectory=orcaos-tailscale
+StateDirectoryMode=0700
+RuntimeDirectory=orcaos-tailscale
+RuntimeDirectoryMode=0700
+StandardOutput=null
+StandardError=null
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+"""
 
 
 def binaries(pin):
@@ -29,29 +88,73 @@ def binaries(pin):
 
 
 def active(pin):
-    if not run("systemctl", "list-units", "--no-legend", "--plain", UNIT):
+    # A failed, restarting or still starting unit has no checked daemon to talk to.
+    if run("systemctl", "show", UNIT, "-p", "ActiveState", "--value") not in ("active", "reloading", "deactivating"):
         return False
-    pid = run("systemctl", "show", UNIT, "-p", "MainPID", "--value")
-    proc = Path("/proc")/pid
-    require(pid.isdecimal() and int(pid)>1 and sha(proc/"exe")==pin["daemon"] and
-            {SOCKET_ARG, STATE_ARG} <= set((proc/"cmdline").read_text().split("\0")), "TAILSCALE-UNIT-CONFLICT")
+    require(ours(run("systemctl", "show", UNIT, "-p", "MainPID", "--value"), pin), "TAILSCALE-UNIT-CONFLICT")
     return True
+
+
+def ours(pid, pin):
+    """The unit's main process is the pinned daemon with the OrcaOS socket and state."""
+    proc = Path("/proc")/pid
+    return (pid.isdecimal() and int(pid)>1 and sha(proc/"exe")==pin["daemon"] and
+            {SOCKET_ARG, STATE_ARG} <= set((proc/"cmdline").read_text().split("\0")))
+
+
+def enabled():
+    return sp.run(["systemctl", "is-enabled", "--quiet", UNIT], stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode==0
+
+
+def preferences(cli):
+    return json.loads(run(cli, SOCKET_ARG, "debug", "prefs", timeout=10, stderr=sp.DEVNULL))
+
+
+def drift(cli, prefs=None):
+    """Names of the lock-down preferences the running daemon does not have."""
+    prefs = preferences(cli) if prefs is None else prefs
+    return sorted([key for key, value in LOCKED.items() if prefs.get(key) != value] +
+                  [key for key in EMPTY if prefs.get(key)])
 
 
 def check(pin):
     cli, _ = binaries(pin)
     if not active(pin):
-        return True
+        # Enabled but not running means it failed to start after a reboot.
+        return not enabled()
     version = json.loads(run(cli, SOCKET_ARG, "version", "--daemon", "--json", timeout=10, stderr=sp.DEVNULL))
-    return version["short"]==pin["version"] and version["daemonLong"]==version["long"]
+    return version["short"]==pin["version"] and version["daemonLong"]==version["long"] and not drift(cli)
+
+
+def off(stop=True):
+    """Stop the daemon and stay off after the next reboot. Never needs a running daemon.
+
+    stop also cancels a start that is still running. Disabling happens even if
+    stopping fails or times out."""
+    if UNIT_FILE.exists() or UNIT_FILE.is_symlink():
+        try:
+            if stop:
+                run("systemctl", "stop", UNIT)
+        finally:
+            try:
+                run("systemctl", "disable", "--quiet", UNIT)
+            finally:
+                sp.run(["systemctl", "reset-failed", UNIT], stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=60)
 
 
 def stop():
-    if active(vendors()["tailscale"]):
+    """Module removal: stop the daemon, also one that is still starting, and delete the persistent unit."""
+    if UNIT_FILE.exists() or UNIT_FILE.is_symlink():
+        try:
+            off()
+        finally:
+            UNIT_FILE.unlink()
+            run("systemctl", "daemon-reload")
+    elif active(vendors()["tailscale"]):
         run("systemctl", "stop", UNIT)
 
 
-def start(daemon):
+def preflight():
     require(not shutil.which("tailscaled") and not shutil.which("tailscale") and
             not any(Path(p).exists() for p in (SOCKET, "/run/tailscale/tailscaled.sock", "/sys/class/net/tailscale0",
                                                "/var/lib/tailscale", "/etc/tailscale")) and
@@ -63,46 +166,171 @@ def start(daemon):
     require(tun.is_char_device(), "TAILSCALE-TUN")
     require(all("policy drop" in run("nft", "list", "chain", "inet", "orcaos", chain)
                 for chain in ("input", "forward")), "TAILSCALE-FIREWALL")
-    # Keep peer API TCP binds off the guest and login URLs out of systemd status and the journal.
-    run("systemd-run", "--quiet", "--collect", "--service-type=exec", "--unit="+UNIT,
-        "-p", "Requires=nftables.service", "-p", "After=nftables.service", "-p", "SocketBindDeny=tcp",
-        "-p", "StateDirectory=orcaos-tailscale", "-p", "StateDirectoryMode=0700",
-        "-p", "RuntimeDirectory=orcaos-tailscale", "-p", "RuntimeDirectoryMode=0700",
-        "-p", "StandardOutput=null", "-p", "StandardError=null", "--setenv=TS_DISABLE_PORTMAPPER=true",
-        "--setenv=TS_DEBUG_FIREWALL_MODE=nftables",
-        daemon, SOCKET_ARG, STATE_ARG, "--tun=tailscale0", "--no-logs-no-support")
-    for _ in range(120):
+
+
+def install():
+    """Write the persistent unit if it differs. Enabling waits for a verified up."""
+    if not UNIT_FILE.is_file() or UNIT_FILE.is_symlink() or UNIT_FILE.read_text()!=SERVICE:
+        atomic(UNIT_FILE, SERVICE)
+        run("systemctl", "daemon-reload")
+
+
+def start(daemon):
+    preflight()
+    install()
+    try:
+        run("systemctl", "start", UNIT)
+    except sp.CalledProcessError:
+        # launch() or verify() refused, for example saved settings without the lock-down.
+        raise ValueError("TAILSCALE-START") from None
+    for _ in range(scaled(120)):
         if SOCKET.is_socket():
             return
         time.sleep(.25)
     raise ValueError("TAILSCALE-STARTUP")
 
 
+def launch():
+    """ExecStart of the persistent unit: check everything again, then become tailscaled."""
+    require(os.getppid()==1 and "INVOCATION_ID" in os.environ, "TAILSCALE-UNIT-ONLY")
+    guard()
+    state = read(STATE/"state.json")
+    pin = vendors()["tailscale"]
+    require(state["plan"]["vendor"].get("tailscale")==pin and
+            (OPT/"current").resolve()==OPT/state["generation"], "TAILSCALE-NOT-ACTIVE")
+    _, daemon = binaries(pin)
+    preflight()
+    os.execv(daemon, [str(daemon), *DAEMON_ARGS])
+
+
+def verify():
+    """ExecStartPost of the persistent unit: after each start, for example after a
+    reboot, the daemon's saved preferences must still be the lock-down. During
+    a first connect, started by orcaos tailscale up, the daemon may still have
+    Tailscale's defaults but must have no session (WantRunning false); up then
+    locks it down before it connects. If the check fails or the preferences
+    cannot be read, take Tailscale down, disable the service and fail the
+    start, so systemd stops the daemon and does not restart it."""
+    require(os.getppid()==1 and "INVOCATION_ID" in os.environ, "TAILSCALE-UNIT-ONLY")
+    cli, _ = binaries(vendors()["tailscale"])
+    first = FIRST_CONNECT.exists()
+    wrong = ["unreadable"]
+    for _ in range(scaled(60)):
+        if SOCKET.is_socket():
+            try:
+                prefs = preferences(cli)
+                wrong = [] if first and prefs.get("WantRunning") is False else drift(cli, prefs)
+                break
+            except (ValueError, sp.SubprocessError):
+                pass
+        time.sleep(1)
+    if wrong:
+        try:
+            sp.run([str(cli), SOCKET_ARG, "down"], stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=30, env=CLI_ENV)
+        except (OSError, sp.SubprocessError):
+            pass
+        finally:
+            off(stop=False)
+            # A failed start would otherwise be restarted (Restart=on-failure).
+            sp.run(["systemctl", "stop", "--no-block", UNIT], stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=60)
+        raise ValueError("TAILSCALE-PREFS")
+
+
+# down and logout show no login link and must always be able to disconnect,
+# so they also run inside tmux, screen or zellij. up and status can show a
+# login link (tailscale status prints "Log in at:" while a login is pending).
+STOP_ACTIONS = ("down", "logout")
+
+
 def command(action):
     require(guard()==os.getenv("SUDO_USER") and action in ACTIONS,
             "Run orcaos tailscale as the guest operator without sudo.")
-    require(all(os.isatty(fd) and os.ttyname(fd)==os.ttyname(0) for fd in (0,1,2)) and
-            os.tcgetpgrp(0)==os.getpgrp() and "ORCA_TERMINAL_HANDLE" not in os.environ,
-            "PRIVATE-CONSOLE-REQUIRED")
-    with (STATE/"writer").open("a") as mutex:
-        fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    problem = refusal("orcaos tailscale "+action, ssh=False, multiplexer=action not in STOP_ACTIONS)
+    require(not problem, problem)
+    with writer(STATE):
         state = read(STATE/"state.json")
         pin = vendors()["tailscale"]
         require(not (STATE/"pending").exists() and state["plan"]["vendor"].get("tailscale")==pin and
                 (OPT/"current").resolve()==OPT/state["generation"], "TAILSCALE-NOT-ACTIVE")
-        cli, daemon = binaries(pin)
-        if not active(pin):
-            require(action=="up", "TAILSCALE-STOPPED")
-            start(daemon)
-        flags = ["--shields-up", "--accept-dns=false", "--accept-routes=false", "--ssh=false",
-                 "--netfilter-mode=off"] if action=="up" else []
-        sp.run([cli, SOCKET_ARG, action, *flags], check=True, env={"PATH":"/usr/bin:/bin", "HOME":"/root"})
+        cli, _ = binaries(pin)
+        if action=="up":
+            up(cli, pin)
+        elif action=="status":
+            require(active(pin), "TAILSCALE-STOPPED")
+            sp.run([str(cli), SOCKET_ARG, "status"], check=True, env=CLI_ENV, timeout=60)
+        else:
+            disconnect(cli, pin, action)
+
+
+def up(cli, pin):
+    if active(pin) and transient():
+        # A session started by an older OrcaOS. Replace it with the persistent unit.
+        run("systemctl", "stop", UNIT)
+    done = False
+    try:
+        if active(pin):
+            install()
+        else:
+            # A stopped daemon may have Tailscale's defaults. Let it start without
+            # a session, then lock it down below before anything connects.
+            FIRST_CONNECT.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            atomic(FIRST_CONNECT, "")
+            start(None)
+        sp.run([str(cli), SOCKET_ARG, "set", *UP_FLAGS], check=True, env=CLI_ENV, timeout=60,
+               stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        require(not drift(cli), "TAILSCALE-PREFS")
+        sp.run([str(cli), SOCKET_ARG, "up", *UP_FLAGS], check=True, env=CLI_ENV)
+        require(not drift(cli), "TAILSCALE-PREFS")
+        # Only a verified, locked-down up comes back after a reboot.
+        run("systemctl", "enable", "--quiet", UNIT)
+        done = True
+    finally:
+        try:
+            FIRST_CONNECT.unlink()
+        except FileNotFoundError:
+            pass
+        if not done:
+            turn_off(cli, "down")
+
+
+def disconnect(cli, pin, action):
+    """down or logout: always ends stopped and disabled, also when the daemon is
+    still starting, has failed or does not answer in time."""
+    try:
+        if active(pin):
+            sp.run([str(cli), SOCKET_ARG, action], check=True, env=CLI_ENV, timeout=60)
+        else:
+            print("Tailscale is off and stays off after a reboot."+
+                  (" To sign out of the account, run orcaos tailscale up, then logout." if action=="logout"
+                   else ""), flush=True)
+    finally:
+        off()
+
+
+def turn_off(cli, action):
+    """Best effort down or logout, then stop and disable whatever happens."""
+    try:
+        if SOCKET.is_socket():
+            sp.run([str(cli), SOCKET_ARG, action], stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=30, env=CLI_ENV)
+    except (OSError, sp.SubprocessError):
+        pass
+    finally:
+        off()
+
+
+def transient():
+    return run("systemctl", "show", UNIT, "-p", "Transient", "--value")=="yes"
 
 
 if __name__ == "__main__":
     try:
+        if sys.argv[1:]==["daemon"]:
+            launch()
+        if sys.argv[1:]==["verify"]:
+            sys.exit(verify())
         command(sys.argv[1] if len(sys.argv)==2 else None)
     except KeyboardInterrupt:
         sys.exit("Stopped. Check orcaos tailscale status.")
     except (ValueError, KeyError, TypeError, RuntimeError, OSError, sp.SubprocessError) as error:
-        sys.exit(str(error) if type(error) is ValueError else "Tailscale command failed. Check orcaos doctor.")
+        from orcaos.errors import text
+        sys.exit(text(error) if type(error) is ValueError else "Tailscale command failed. Check orcaos doctor.")

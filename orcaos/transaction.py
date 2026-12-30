@@ -1,4 +1,3 @@
-import fcntl
 import json
 import os
 import re
@@ -9,12 +8,13 @@ import time
 import uuid
 
 from .artifact import stage
-from .common import CACHE, ETC, OPT, STATE, as_user, atomic, guard, read, require, run, sha
+from .common import ARCH, CACHE, ETC, OPT, ROOT, STATE, as_user, atomic, guard, read, require, run, scaled, writer
 from .modules import delegate, reconcile
 from .guest import configure, health, manager
 from .network import wait_dhcp
-from .packages import apt_apply, apt_preflight, shared_packages, verify
-from .profile import ON_DEMAND, hardware, resolve
+from .packages import apt_apply, apt_preflight, missing_archives, shared_packages, verify
+from .packages import resolve as resolve_packages
+from .profile import hardware, resolve
 
 PENDING = STATE/"pending"
 CURRENT = STATE/"state.json"
@@ -39,11 +39,38 @@ def inventory():
 
 
 def fetch_vendor(item):
-    from vm.acquire import fetch
+    from vm.acquire import failure, fetch
     require(wait_dhcp(), "ORCAOS INTERNET UNAVAILABLE dhcp")
     path = CACHE/item["sha256"]
-    fetch(path, item["url"], item["sha256"], item["size"])
+    try:
+        fetch(path, item["url"], item["sha256"], item["size"])
+    except sp.CalledProcessError as error:
+        raise ValueError(failure(error)) from error
     verify(path, item["sha256"], item["size"])
+
+
+def fetch_archives(resolved):
+    """Download the archives a resolved plan installs and the cache lacks.
+
+    A thin guest caches only its own profile's packages, so adding a module
+    fetches more. Each file is checked against its SHA-256: the locked one, or
+    for a security build the one in Ubuntu's signed index, see packages.resolve().
+    """
+    from vm.acquire import failure, fetch, sources
+    missing = missing_archives(resolved)
+    if not missing:
+        return
+    require(wait_dhcp(), "ORCAOS INTERNET UNAVAILABLE dhcp")
+    print(f"ORCAOS downloading {len(missing)} locked packages", flush=True)
+    staging = STATE/"staging"
+    staging.mkdir(mode=0o700, exist_ok=True)
+    locks = ROOT/"locks"/ARCH
+    try:
+        for version, filename, digest, size in missing.values():
+            fetch(CACHE/digest, sources(locks, filename), digest, size, staging)
+            verify(CACHE/digest, digest, size)
+    except sp.CalledProcessError as error:
+        raise ValueError(failure(error)) from error
 
 
 def save(state, previous):
@@ -51,7 +78,7 @@ def save(state, previous):
     info = read(ETC/"instance.json")
     atomic(STATE/(state["generation"]+".json"), state)
     atomic(ETC/"profile.json", plan["profile"])
-    atomic(ETC/"build.json", dict(upstream="d40d76f0d684dceb67251a382da00bfffab57d78",
+    atomic(ETC/"build.json", dict(upstream=UPSTREAM,
                                   commit=info["commit"], profile=plan["profile"], lock=plan["lock"]))
     if previous and previous != state["generation"]:
         atomic(STATE/"previous", previous+"\n", 0o600)
@@ -87,21 +114,49 @@ def idle(user):
                         "orcaosdesk*.service","orcaosdesk*.slice"), "STOP-DESKTOPS")
 
 
-def install_skills(user):
-    try:
-        report = json.loads(as_user(user, "orca-ide", "skills", "install", "--all", "--agent",
-                                    "claude,codex,grok,antigravity,opencode2", "--json",
-                                    timeout=60, stderr=sp.DEVNULL))
-        summary = report["summary"]
-        if report["executed"] and summary["ok"] and not report["notInstalled"]:
-            if summary["leftAloneCount"]:
-                print("ORCAOS WARNING Some Orca skill locations were skipped. Check your existing skills.",
-                      file=sys.stderr, flush=True)
-            return
-    except (OSError, sp.SubprocessError, ValueError, KeyError, TypeError):
-        pass
-    print("ORCAOS WARNING Orca skill installation incomplete. Retry as the guest operator.",
+# The upstream t3os commit ("docs: release 0.0.8") that OrcaOS derives from,
+# recorded in each guest's build.json. Update it when rebasing on a newer Orca.
+UPSTREAM = "d40d76f0d684dceb67251a382da00bfffab57d78"
+SKILL_AGENTS = "claude,codex,grok,antigravity,opencode2"
+SKILLS = ("skills", "install", "--all", "--agent", SKILL_AGENTS)
+SKILLS_FIX = "orca-ide "+" ".join(SKILLS)
+# Shown at login until a later install or orcaos doctor finds every skill in place.
+SKILLS_MARK = ETC/"skills-incomplete"
+
+
+def install_skills(user, attempts=2):
+    """Install the bundled Orca skills for all five CLIs. Never fails setup."""
+    for attempt in range(attempts):
+        if attempt:
+            print("OrcaOS retrying the Orca skills install", flush=True)
+            time.sleep(5)
+        try:
+            report = json.loads(as_user(user, "orca-ide", *SKILLS, "--json",
+                                        timeout=scaled(60, 5), stderr=sp.DEVNULL))
+            summary = report["summary"]
+            if report["executed"] and summary["ok"] and not report["notInstalled"]:
+                SKILLS_MARK.unlink(missing_ok=True)
+                if summary["leftAloneCount"]:
+                    print("ORCAOS WARNING Some Orca skill locations were skipped. Check your existing skills.",
+                          file=sys.stderr, flush=True)
+                return True
+        except (OSError, sp.SubprocessError, ValueError, KeyError, TypeError):
+            pass
+    atomic(SKILLS_MARK, SKILLS_FIX+"\n")
+    print("ORCAOS WARNING Orca skill installation incomplete. As the guest operator, run: "+SKILLS_FIX,
           file=sys.stderr, flush=True)
+    return False
+
+
+def missing_skills(user):
+    """Bundled skills not in place for every CLI, from a dry run that changes nothing."""
+    reply = json.loads(as_user(user, "orca-ide", *SKILLS, "--dry-run", "--json",
+                               timeout=scaled(60, 5), stderr=sp.DEVNULL))
+    # keep: in place. leave: a folder the operator owns under that name, reported by install.
+    missing = {skill["name"] for skill in reply["plan"]["skills"]
+               for op in skill["ops"] if op["kind"] not in ("keep", "leave")}
+    missing.update(item if isinstance(item, str) else item["name"] for item in reply["notInstalled"])
+    return sorted(missing)
 
 
 def switch(user, generation, before, after, *, restore_t3=False):
@@ -119,8 +174,7 @@ def switch(user, generation, before, after, *, restore_t3=False):
 
 def apply(p, resume=False, overrides=None, expected=None):
     user = guard()
-    with (STATE/"writer").open("a") as mutex:
-        fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with writer(STATE):
         old = read(CURRENT) if CURRENT.exists() else None
         if expected is not None:
             require(old and old["generation"]==expected, "STALE-PLAN")
@@ -141,8 +195,9 @@ def apply(p, resume=False, overrides=None, expected=None):
         deferred = []
         for name,item in plan["vendor"].items():
             path = CACHE/item["sha256"]
-            # Only newly selected catalog pins may be missing. Updates must be pre-staged.
-            if (name in ON_DEMAND and name not in active and name not in overrides
+            # Only newly selected catalog pins may be missing: a thin guest fetches
+            # optional tools when they are added. Updates must be pre-staged.
+            if (name not in active and name not in overrides
                     and (old or name == "tailscale") and not path.exists() and not path.is_symlink()):
                 deferred.append(item)
             else:
@@ -165,7 +220,10 @@ def apply(p, resume=False, overrides=None, expected=None):
         prepared = None
         if plan["packages"] != previous or interrupted:
             record("preflight", txn)
-            prepared = apt_preflight(plan, sorted(removed))
+            # One resolution for the download and the final dry run.
+            resolved = resolve_packages(plan, sorted(removed))
+            fetch_archives(resolved)
+            prepared = apt_preflight(plan, sorted(removed), resolved)
         else:
             require(not run("dpkg","--audit"),"CHECKPOINT-REQUIRED")
         if old:
@@ -203,7 +261,7 @@ def apply(p, resume=False, overrides=None, expected=None):
             switch(user,generation,before,plan["groups"])
             for name in sorted(overrides.keys() & plan["vendor"].keys()):
                 version=re.escape(plan["vendor"][name]["version"])
-                value=as_user(user,name,"--version",timeout=60)
+                value=as_user(user,name,"--version",timeout=scaled(60))
                 require(re.search(r"(?<![0-9.])"+version+r"(?![0-9.-])",value), "UPDATE-VERSION")
         except Exception as error:
             record("failed", txn)

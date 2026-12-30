@@ -9,7 +9,6 @@ import re
 import secrets
 import subprocess as sp
 import sys
-import uuid
 
 HERE = Path("/cdrom/orcaos")
 sys.path.insert(0,str(HERE/"payload"))

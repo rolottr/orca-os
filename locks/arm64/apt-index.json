@@ -1,0 +1,2451 @@
+{
+ "adduser": {
+  "Architecture": "all",
+  "Depends": "passwd (>= 1:4.17.2-5)",
+  "Multi-Arch": "foreign"
+ },
+ "at-spi2-common": {
+  "Architecture": "all",
+  "Breaks": "at-spi2-core (<< 2.46.0-2~)",
+  "Multi-Arch": "foreign",
+  "Replaces": "at-spi2-core (<< 2.46.0-2~)"
+ },
+ "base-files": {
+  "Architecture": "arm64",
+  "Breaks": "debian-security-support (<< 2019.04.25), initscripts (<< 2.88dsf-13.3), sendfile (<< 2.1b.20080616-5.2~), ubuntu-server (<< 1.453)",
+  "Depends": "libc6 (>= 2.34), libcrypt1 (>= 1:4.4.10-10ubuntu3)",
+  "Essential": "yes",
+  "Multi-Arch": "foreign",
+  "Pre-Depends": "awk",
+  "Provides": "base, usr-is-merged",
+  "Replaces": "base, dpkg (<= 1.15.0), miscutils"
+ },
+ "base-passwd": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34), libdebconfclient0 (>= 0.145), libselinux1 (>= 3.1~)",
+  "Essential": "yes",
+  "Multi-Arch": "foreign",
+  "Replaces": "base"
+ },
+ "binutils": {
+  "Architecture": "arm64",
+  "Breaks": "binutils-aarch64-linux-gnu (<< 2.43.90), binutils-i686-linux-gnu (<< 2.43.90), binutils-riscv64-linux-gnu (<< 2.43.90), binutils-x86-64-linux-gnu (<< 2.43.90), libc6-dev (<< 2.42-2ubuntu4)",
+  "Conflicts": "binutils-multiarch (<< 2.27-8), modutils (<< 2.4.19-1)",
+  "Depends": "libbinutils (= 2.46-3ubuntu2.2), libc6 (>= 2.38), libgcc-s1 (>= 3.0), libgprofng0 (>= 2.45.50), libstdc++6 (>= 13.1), binutils-common (= 2.46-3ubuntu2.2), binutils-aarch64-linux-gnu (= 2.46-3ubuntu2.2)",
+  "Provides": "elf-binutils",
+  "Replaces": "binutils-aarch64-linux-gnu (<< 2.43.90), binutils-common (<< 2.43.90), binutils-i686-linux-gnu (<< 2.43.90), binutils-riscv64-linux-gnu (<< 2.43.90), binutils-x86-64-linux-gnu (<< 2.43.90)"
+ },
+ "binutils-aarch64-linux-gnu": {
+  "Architecture": "arm64",
+  "Breaks": "binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)",
+  "Depends": "binutils-common (= 2.46-3ubuntu2.2), libbinutils (= 2.46-3ubuntu2.2), libc6 (>= 2.38), libctf-nobfd0 (>= 2.36), libctf0 (>= 2.36), libjansson4 (>= 2.14), libsframe3 (>= 2.45.50), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "allowed",
+  "Replaces": "binutils (<< 2.29-6), binutils-dev (<< 2.38.50.20220609-2)"
+ },
+ "binutils-common": {
+  "Architecture": "arm64",
+  "Breaks": "binutils (<< 2.38.50.20220527-2), binutils-multiarch (<< 2.38.50.20220527-2)",
+  "Multi-Arch": "same",
+  "Replaces": "binutils (<< 2.38.50.20220527-2), binutils-multiarch (<< 2.38.50.20220527-2)"
+ },
+ "binutils-gold": {
+  "Architecture": "arm64",
+  "Breaks": "binutils (<< 2.43.90), binutils-common (<< 2.43.90)",
+  "Conflicts": "binutils-multiarch (<< 2.27-8), modutils (<< 2.4.19-1)",
+  "Depends": "binutils-gold-aarch64-linux-gnu (= 2.44-3build1)",
+  "Provides": "elf-binutils",
+  "Replaces": "binutils (<< 2.43.90), binutils-common (<< 2.43.90)"
+ },
+ "binutils-gold-aarch64-linux-gnu": {
+  "Architecture": "arm64",
+  "Breaks": "binutils (<< 2.29-6), binutils-aarch64-linux-gnu (<< 2.43.90), binutils-common (<< 2.43.90), binutils-dev (<< 2.38.50.20220609-2)",
+  "Depends": "libc6 (>= 2.38), libgcc-s1 (>= 4.2), libjansson4 (>= 2.14), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "allowed",
+  "Replaces": "binutils (<< 2.29-6), binutils-aarch64-linux-gnu (<< 2.43.90), binutils-common (<< 2.43.90), binutils-dev (<< 2.38.50.20220609-2)"
+ },
+ "brotli": {
+  "Architecture": "arm64",
+  "Depends": "libbrotli1 (>= 1.1.0), libc6 (>= 2.34)"
+ },
+ "bsdextrautils": {
+  "Architecture": "arm64",
+  "Breaks": "bsdmainutils (<< 12.1.3), util-linux (<< 2.41.2-2~)",
+  "Depends": "libc6 (>= 2.38), libsmartcols1 (= 2.41.3-3ubuntu2.4), libtinfo6 (>= 6)",
+  "Multi-Arch": "foreign",
+  "Replaces": "bsdmainutils (<< 12.1.3), util-linux (<< 2.41.2-2~)"
+ },
+ "bubblewrap": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libcap2 (>= 1:2.10), libselinux1 (>= 3.1~)",
+  "Multi-Arch": "foreign"
+ },
+ "busybox-static": {
+  "Architecture": "arm64",
+  "Conflicts": "busybox",
+  "Provides": "busybox",
+  "Replaces": "busybox"
+ },
+ "ca-certificates": {
+  "Architecture": "all",
+  "Breaks": "ca-certificates-java (<< 20210218)",
+  "Depends": "openssl (>= 1.1.1), debconf (>= 0.5) | debconf-2.0",
+  "Multi-Arch": "foreign"
+ },
+ "ca-certificates-java": {
+  "Architecture": "all",
+  "Breaks": "openjdk-11-jre-headless (<< 11.0.19+7~1~), openjdk-17-jre-headless (<< 17.0.8~6-3~), openjdk-18-jre-headless (<< 18.0.2+9-2ubuntu1~), openjdk-19-jre-headless (<< 19.0.2+7-0ubuntu4~), openjdk-20-jre-headless (<< 20.0.1+9~1~), openjdk-21-jre-headless (<< 21~9ea-1~), openjdk-8-jre-headless (<< 8u382~b04-2~)",
+  "Depends": "ca-certificates (>= 20260816ubuntu0.26.04.2)",
+  "Multi-Arch": "foreign"
+ },
+ "cargo": {
+  "Architecture": "arm64",
+  "Depends": "rustc, cargo-1.93",
+  "Multi-Arch": "allowed"
+ },
+ "cargo-1.93": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.39), libcurl3t64-gnutls (>= 7.28.0), libgcc-s1 (>= 4.2), libgit2-1.9 (>= 1.9.0), libsqlite3-0 (>= 3.7.15), libssh2-1t64 (>= 1.2.5), libssl3t64 (>= 3.0.0), rustc-1.93 (= 1.93.1+dfsg-0ubuntu6) | rustc (= 1.93.1+dfsg-0ubuntu6), binutils, gcc | clang | c-compiler",
+  "Multi-Arch": "allowed"
+ },
+ "clang": {
+  "Architecture": "arm64",
+  "Breaks": "clang-3.2, clang-3.3, clang-3.4 (<< 1:3.4.2-7~exp1), clang-3.5 (<< 1:3.5~+rc1-3~exp1), clang-tools (<< 1:21.1.5-1~)",
+  "Depends": "clang-21 (>= 1:21.1.6-1)",
+  "Replaces": "clang (<< 3.2-1~exp2), clang-3.2, clang-3.3, clang-3.4 (<< 1:3.4.2-7~exp1), clang-3.5 (<< 1:3.5~+rc1-3~exp1), clang-tools (<< 1:21.1.5-1~)"
+ },
+ "clang-21": {
+  "Architecture": "arm64",
+  "Breaks": "clang-tools-21 (<< 1:21.1.4-4)",
+  "Depends": "libc6 (>= 2.34), libclang-cpp21 (>= 1:21.1.8), libgcc-s1 (>= 3.0), libllvm21 (= 1:21.1.8-6ubuntu1), libstdc++6 (>= 11), libstdc++-15-dev, libgcc-15-dev, libobjc-15-dev, libclang-common-21-dev (= 1:21.1.8-6ubuntu1), llvm-21-linker-tools (= 1:21.1.8-6ubuntu1), libclang1-21 (= 1:21.1.8-6ubuntu1), libc6-dev, binutils",
+  "Provides": "c++-compiler, c-compiler, objc++-compiler, objc-compiler",
+  "Replaces": "clang-tools-21 (<< 1:21.1.4-4)"
+ },
+ "cmake": {
+  "Architecture": "arm64",
+  "Depends": "cmake-data (= 4.2.3-2ubuntu2), procps, libarchive13t64 (>= 3.3.3), libc6 (>= 2.38), libcurl4t64 (>= 7.16.2), libexpat1 (>= 2.0.1), libgcc-s1 (>= 3.0), libjsoncpp26 (>= 1.9.6), librhash1 (>= 1.2.6), libstdc++6 (>= 14), libuv1t64 (>= 1.38.0), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "foreign"
+ },
+ "cmake-data": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "containerd": {
+  "Architecture": "arm64",
+  "Breaks": "docker.io (<< 19.03.13-0ubuntu4)",
+  "Conflicts": "containerd",
+  "Depends": "runc, libc6 (>= 2.34)",
+  "Replaces": "containerd"
+ },
+ "cpp": {
+  "Architecture": "arm64",
+  "Conflicts": "cpp-doc (<< 1:2.95.3), gcc (<< 4:13.2.0-3)",
+  "Depends": "cpp-15 (>= 15.2.0-2~), cpp-aarch64-linux-gnu (= 4:15.2.0-5ubuntu1)",
+  "Multi-Arch": "allowed"
+ },
+ "cpp-15": {
+  "Architecture": "arm64",
+  "Breaks": "hardening-wrapper (<< 2.8+nmu3), libmagics++-dev (<< 2.28.0-4)",
+  "Depends": "gcc-15-base (= 15.2.0-16ubuntu1), cpp-15-aarch64-linux-gnu (= 15.2.0-16ubuntu1)"
+ },
+ "cpp-15-aarch64-linux-gnu": {
+  "Architecture": "arm64",
+  "Breaks": "hardening-wrapper (<< 2.8+nmu3), libmagics++-dev (<< 2.28.0-4)",
+  "Depends": "gcc-15-base (= 15.2.0-16ubuntu1), libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libisl23 (>= 0.15), libmpc3 (>= 1.1.0), libmpfr6 (>= 3.1.3), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "foreign"
+ },
+ "cpp-aarch64-linux-gnu": {
+  "Architecture": "arm64",
+  "Breaks": "cpp (<< 4:13.2.0-3)",
+  "Depends": "cpp-15-aarch64-linux-gnu (>= 15.2.0-2~)",
+  "Multi-Arch": "foreign",
+  "Replaces": "cpp (<< 4:13.2.0-3)"
+ },
+ "curl": {
+  "Architecture": "arm64",
+  "Depends": "libcurl4t64 (= 8.18.0-1ubuntu2.9), libc6 (>= 2.34), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "foreign"
+ },
+ "dbus": {
+  "Architecture": "arm64",
+  "Depends": "dbus-bin (= 1.16.2-2ubuntu4.1), dbus-daemon (= 1.16.2-2ubuntu4.1), dbus-system-bus-common (>= 1.16.2-2ubuntu4.1), base-files (>= 13.4~), libc6 (>= 2.34), libdbus-1-3 (= 1.16.2-2ubuntu4.1), libexpat1 (>= 2.1~beta3)",
+  "Multi-Arch": "foreign",
+  "Provides": "dbus-system-bus (= 1.16.2-2ubuntu4.1), default-dbus-system-bus"
+ },
+ "dbus-bin": {
+  "Architecture": "arm64",
+  "Breaks": "dbus (<< 1.13.18-2~)",
+  "Depends": "libc6 (>= 2.38), libdbus-1-3 (= 1.16.2-2ubuntu4.1)",
+  "Multi-Arch": "foreign",
+  "Replaces": "dbus (<< 1.13.18-2~)"
+ },
+ "dbus-daemon": {
+  "Architecture": "arm64",
+  "Breaks": "dbus (<< 1.13.18-2~)",
+  "Depends": "dbus-bin (= 1.16.2-2ubuntu4.1), dbus-session-bus-common (>= 1.16.2-2ubuntu4.1), libapparmor1 (>= 2.8.94), libaudit1 (>= 1:2.2.1), libc6 (>= 2.34), libcap-ng0 (>= 0.7.9), libdbus-1-3 (= 1.16.2-2ubuntu4.1), libexpat1 (>= 2.1~beta3), libselinux1 (>= 3.1~), libsystemd0",
+  "Multi-Arch": "foreign",
+  "Replaces": "dbus (<< 1.13.18-2~)"
+ },
+ "dbus-session-bus-common": {
+  "Architecture": "all",
+  "Breaks": "dbus (<< 1.13.18-2~)",
+  "Multi-Arch": "foreign",
+  "Replaces": "dbus (<< 1.13.18-2~)"
+ },
+ "dbus-system-bus-common": {
+  "Architecture": "all",
+  "Breaks": "dbus (<< 1.13.18-2~)",
+  "Depends": "adduser (>= 3.130) | systemd-sysusers",
+  "Multi-Arch": "foreign",
+  "Replaces": "dbus (<< 1.13.18-2~)"
+ },
+ "dbus-user-session": {
+  "Architecture": "arm64",
+  "Depends": "dbus-daemon (= 1.16.2-2ubuntu4.1) | dbus-broker, dbus-session-bus-common (>= 1.16.2-2ubuntu4.1), libpam-systemd, systemd",
+  "Multi-Arch": "foreign",
+  "Provides": "dbus-session-bus, default-dbus-session-bus"
+ },
+ "dbus-x11": {
+  "Architecture": "arm64",
+  "Depends": "dbus-bin (= 1.16.2-2ubuntu4.1), dbus-daemon (= 1.16.2-2ubuntu4.1), dbus-session-bus-common (>= 1.16.2-2ubuntu4.1), libc6 (>= 2.38), libdbus-1-3 (= 1.16.2-2ubuntu4.1), libx11-6",
+  "Multi-Arch": "foreign",
+  "Provides": "dbus-session-bus"
+ },
+ "debconf": {
+  "Architecture": "all",
+  "Conflicts": "debconf-tiny, whiptail-utf8 (<= 0.50.17-13)",
+  "Multi-Arch": "foreign",
+  "Provides": "debconf-2.0",
+  "Replaces": "debconf-tiny"
+ },
+ "docker-buildx": {
+  "Architecture": "arm64",
+  "Depends": "docker.io"
+ },
+ "docker-compose-v2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34)",
+  "Provides": "docker-compose"
+ },
+ "docker.io": {
+  "Architecture": "arm64",
+  "Conflicts": "podman-docker",
+  "Depends": "adduser, containerd (>= 1.2.6-0ubuntu1~), iptables, debconf (>= 0.5) | debconf-2.0, libc6 (>= 2.34), libnftables1 (>= 1.0.2), libsystemd0 (>= 209~)",
+  "Provides": "docker-cli (= 29.1.3-0ubuntu4.1)",
+  "Replaces": "podman-docker"
+ },
+ "dpkg": {
+  "Architecture": "arm64",
+  "Breaks": "libapt-pkg5.0 (<< 1.7~b), lsb-base (<< 10.2019031300)",
+  "Depends": "tar (>= 1.28-1)",
+  "Essential": "yes",
+  "Multi-Arch": "foreign",
+  "Pre-Depends": "libbz2-1.0, libc6 (>= 2.38), liblzma5 (>= 5.4.0), libmd0 (>= 0.0.0), libselinux1 (>= 3.1~), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)"
+ },
+ "fontconfig": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libfontconfig1 (>= 2.17.1), libfreetype6 (>= 2.2.1), fontconfig-config",
+  "Multi-Arch": "foreign"
+ },
+ "fontconfig-config": {
+  "Architecture": "arm64",
+  "Breaks": "libfontconfig1 (<< 2.13.0)",
+  "Depends": "fonts-dejavu-core | fonts-liberation | fonts-croscore | fonts-freefont-otf | fonts-freefont-ttf | fonts-urw-base35 | fonts-texgyre | fonts-noto-core",
+  "Multi-Arch": "foreign"
+ },
+ "fonts-dejavu-core": {
+  "Architecture": "all",
+  "Depends": "fonts-dejavu-mono",
+  "Multi-Arch": "foreign"
+ },
+ "fonts-dejavu-mono": {
+  "Architecture": "all",
+  "Breaks": "fonts-dejavu-core (<< 2.37-7~), fonts-dejavu-extra (<< 2.37-7~)",
+  "Multi-Arch": "foreign",
+  "Replaces": "fonts-dejavu-core (<< 2.37-7~), fonts-dejavu-extra (<< 2.37-7~)"
+ },
+ "fonts-liberation": {
+  "Architecture": "all",
+  "Breaks": "fonts-liberation2 (<< 1:2.1.5-2~)",
+  "Multi-Arch": "foreign",
+  "Replaces": "fonts-liberation2 (<< 1:2.1.5-2~)"
+ },
+ "fonts-urw-base35": {
+  "Architecture": "all",
+  "Breaks": "gsfonts (<< 2:20200910-2~), gsfonts-x11 (<< 2:20200910-2~)",
+  "Depends": "xfonts-utils",
+  "Multi-Arch": "foreign",
+  "Replaces": "gsfonts (<< 2:20200910-2~), gsfonts-x11 (<< 2:20200910-2~)"
+ },
+ "fuse-overlayfs": {
+  "Architecture": "arm64",
+  "Depends": "fuse3, libc6 (>= 2.38), libfuse3-4 (>= 3.17.2)"
+ },
+ "fuse3": {
+  "Architecture": "arm64",
+  "Conflicts": "fuse (<< 3.18.2-1)",
+  "Depends": "libc6 (>= 2.38), libfuse3-4 (= 3.18.2-1), adduser, mount (>= 2.19.1), sed (>= 4)",
+  "Provides": "fuse (= 3.18.2-1)"
+ },
+ "g++": {
+  "Architecture": "arm64",
+  "Depends": "cpp (= 4:15.2.0-5ubuntu1), cpp-aarch64-linux-gnu (= 4:15.2.0-5ubuntu1), gcc (= 4:15.2.0-5ubuntu1), g++-15 (>= 15.2.0-2~), g++-aarch64-linux-gnu (= 4:15.2.0-5ubuntu1), gcc-15 (>= 15.2.0-2~)",
+  "Provides": "c++-compiler"
+ },
+ "g++-15": {
+  "Architecture": "arm64",
+  "Depends": "g++-15-aarch64-linux-gnu (= 15.2.0-16ubuntu1), gcc-15-base (= 15.2.0-16ubuntu1), gcc-15 (= 15.2.0-16ubuntu1)",
+  "Provides": "c++-compiler, c++abi2-dev"
+ },
+ "g++-15-aarch64-linux-gnu": {
+  "Architecture": "arm64",
+  "Depends": "gcc-15-base (= 15.2.0-16ubuntu1), gcc-15-aarch64-linux-gnu (= 15.2.0-16ubuntu1), libstdc++-15-dev (= 15.2.0-16ubuntu1), libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libisl23 (>= 0.15), libmpc3 (>= 1.1.0), libmpfr6 (>= 3.1.3), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.2.2)",
+  "Multi-Arch": "foreign",
+  "Provides": "c++-compiler-aarch64-linux-gnu"
+ },
+ "g++-aarch64-linux-gnu": {
+  "Architecture": "arm64",
+  "Breaks": "g++ (<< 4:13.2.0-3)",
+  "Depends": "cpp-aarch64-linux-gnu (= 4:15.2.0-5ubuntu1), gcc-aarch64-linux-gnu (= 4:15.2.0-5ubuntu1), g++-15-aarch64-linux-gnu (>= 15.2.0-2~)",
+  "Multi-Arch": "foreign",
+  "Replaces": "g++ (<< 4:13.2.0-3)"
+ },
+ "gcc": {
+  "Architecture": "arm64",
+  "Conflicts": "gcc-doc (<< 1:2.95.3)",
+  "Depends": "cpp (= 4:15.2.0-5ubuntu1), cpp-aarch64-linux-gnu (= 4:15.2.0-5ubuntu1), gcc-15 (>= 15.2.0-2~), gcc-aarch64-linux-gnu (= 4:15.2.0-5ubuntu1)",
+  "Provides": "c-compiler"
+ },
+ "gcc-15": {
+  "Architecture": "arm64",
+  "Depends": "gcc-15-aarch64-linux-gnu (= 15.2.0-16ubuntu1), gcc-15-base (= 15.2.0-16ubuntu1), cpp-15 (= 15.2.0-16ubuntu1), binutils (>= 2.39)",
+  "Provides": "c-compiler",
+  "Replaces": "cpp-15 (<< 7.1.1-8)"
+ },
+ "gcc-15-aarch64-linux-gnu": {
+  "Architecture": "arm64",
+  "Depends": "cpp-15-aarch64-linux-gnu (= 15.2.0-16ubuntu1), gcc-15-base (= 15.2.0-16ubuntu1), libcc1-0 (>= 15.2.0-16ubuntu1), binutils-aarch64-linux-gnu (>= 2.39), libgcc-15-dev (= 15.2.0-16ubuntu1), libc6 (>= 2.38), libgcc-s1 (>= 3.0), libgmp10 (>= 2:6.3.0+dfsg), libisl23 (>= 0.15), libmpc3 (>= 1.1.0), libmpfr6 (>= 3.1.3), libstdc++6 (>= 5), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "foreign",
+  "Provides": "c-compiler-aarch64-linux-gnu"
+ },
+ "gcc-15-base": {
+  "Architecture": "arm64",
+  "Breaks": "gnat (<< 7)",
+  "Multi-Arch": "same"
+ },
+ "gcc-16-base": {
+  "Architecture": "arm64",
+  "Breaks": "gnat (<< 7)",
+  "Multi-Arch": "same"
+ },
+ "gcc-aarch64-linux-gnu": {
+  "Architecture": "arm64",
+  "Breaks": "gcc (<< 4:13.2.0-3)",
+  "Depends": "cpp-aarch64-linux-gnu (= 4:15.2.0-5ubuntu1), gcc-15-aarch64-linux-gnu (>= 15.2.0-2~)",
+  "Multi-Arch": "foreign",
+  "Replaces": "gcc (<< 4:13.2.0-3)"
+ },
+ "git": {
+  "Architecture": "arm64",
+  "Breaks": "bash-completion (<< 1:1.90-1), cogito (<= 0.18.2+), dgit (<< 5.1~), git-buildpackage (<< 0.6.5), git-el (<< 1:2.32.0~rc2-1~), gitosis (<< 0.2+20090917-7), gitpkg (<< 0.15), guilt (<< 0.33), openssh-client (<< 1:6.8), stgit (<< 0.15), stgit-contrib (<< 0.15)",
+  "Depends": "libc6 (>= 2.42), libcurl3t64-gnutls (>= 8.3.0), libexpat1 (>= 2.0.1), libpcre2-8-0 (>= 10.34), zlib1g (>= 1:1.2.2), perl, liberror-perl, git-man (>> 1:2.53.0), git-man (<< 1:2.53.0-.)",
+  "Multi-Arch": "foreign",
+  "Provides": "git-completion, git-core"
+ },
+ "git-man": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "glycin-loaders": {
+  "Architecture": "arm64",
+  "Breaks": "loupe (<< 49~)",
+  "Depends": "bubblewrap, libc6 (>= 2.39), libcairo2 (>= 1.4.10), libgcc-s1 (>= 4.2), libglib2.0-0t64 (>= 2.16.0), libheif1 (>= 1.17.0), libjxl0.11 (>= 0.11.0), librsvg2-2 (>= 2.52.5)",
+  "Multi-Arch": "foreign"
+ },
+ "glycin-thumbnailers": {
+  "Architecture": "arm64",
+  "Depends": "glycin-loaders (>= 2~), libc6 (>= 2.34), libgcc-s1 (>= 4.2), libglib2.0-0t64 (>= 2.42.0), libglycin-2-0 (>= 2.0~beta)",
+  "Multi-Arch": "foreign"
+ },
+ "golang-1.26-go": {
+  "Architecture": "arm64",
+  "Depends": "binutils-gold, golang-1.26-src (>= 1.26.8-1~ubuntu0.26.04.2)"
+ },
+ "golang-1.26-src": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "golang-go": {
+  "Architecture": "arm64",
+  "Breaks": "gccgo-5 (<< 5.3.1-12~), gccgo-6 (<< 6-20160319-1~), golang-go-darwin-386, golang-go-darwin-amd64, golang-go-freebsd-386, golang-go-freebsd-amd64, golang-go-freebsd-arm, golang-go-linux-386, golang-go-linux-amd64, golang-go-linux-arm, golang-go-netbsd-386, golang-go-netbsd-amd64, golang-go-windows-386, golang-go-windows-amd64",
+  "Conflicts": "gccgo-go",
+  "Depends": "golang-1.26-go, golang-src (>= 2:1.26~1)",
+  "Multi-Arch": "same",
+  "Replaces": "golang-go-darwin-386, golang-go-darwin-amd64, golang-go-freebsd-386, golang-go-freebsd-amd64, golang-go-freebsd-arm, golang-go-linux-386, golang-go-linux-amd64, golang-go-linux-arm, golang-go-netbsd-386, golang-go-netbsd-amd64, golang-go-windows-386, golang-go-windows-amd64"
+ },
+ "golang-src": {
+  "Architecture": "all",
+  "Depends": "golang-1.26-src",
+  "Multi-Arch": "foreign"
+ },
+ "groff-base": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libgcc-s1 (>= 4.0), libstdc++6 (>= 4.1.1), libuchardet0 (>= 0.0.1)",
+  "Multi-Arch": "foreign"
+ },
+ "hicolor-icon-theme": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "imagemagick": {
+  "Architecture": "arm64",
+  "Depends": "imagemagick-7.q16 (>= 8:6.9.2.10+dfsg-2~)",
+  "Multi-Arch": "foreign"
+ },
+ "imagemagick-7-common": {
+  "Architecture": "all",
+  "Breaks": "imagemagick-6-common (<< 8:7.0.0-1~), imagemagick-common (<< 8:6.9.12.98+dfsg1-1~)",
+  "Multi-Arch": "foreign",
+  "Provides": "imagemagick-6-common (= 8:7.1.2.18+dfsg1-1), imagemagick-common (= 8:7.1.2.18+dfsg1-1)",
+  "Replaces": "imagemagick-6-common (<< 8:7.0.0-1~), imagemagick-common (<< 8:6.9.12.98+dfsg1-1~)"
+ },
+ "imagemagick-7.q16": {
+  "Architecture": "arm64",
+  "Breaks": "libmagickcore-dev (<< 8:6.9.2.10+dfsg-2~)",
+  "Depends": "libc6 (>= 2.34), libmagickcore-7.q16-10 (>= 8:7.1.1.21), libmagickwand-7.q16-10 (>= 8:7.1.1.21), hicolor-icon-theme",
+  "Multi-Arch": "foreign",
+  "Provides": "imagemagick, imagemagick-7.defaultquantum (= 8:7.1.2.18+dfsg1-1)",
+  "Replaces": "imagemagick (<< 8:6.9.2.10+dfsg-2~)"
+ },
+ "init-system-helpers": {
+  "Architecture": "all",
+  "Essential": "yes",
+  "Multi-Arch": "foreign"
+ },
+ "iproute2": {
+  "Architecture": "arm64",
+  "Breaks": "iproute2-doc",
+  "Conflicts": "arpd",
+  "Depends": "debconf (>= 0.5) | debconf-2.0, libbpf1 (>= 1:0.6.0), libc6 (>= 2.38), libcap2 (>= 1:2.10), libdb5.3t64, libelf1t64 (>= 0.131), libmnl0 (>= 1.0.3-4~), libselinux1 (>= 3.1~), libtirpc3t64 (>= 1.0.2), libxtables12 (>= 1.6.0+snapshot20161117), libcap2-bin",
+  "Multi-Arch": "foreign",
+  "Provides": "arpd",
+  "Replaces": "iproute2-doc"
+ },
+ "iptables": {
+  "Architecture": "arm64",
+  "Depends": "libip4tc2 (= 1.8.11-2ubuntu3), libip6tc2 (= 1.8.11-2ubuntu3), libxtables12 (= 1.8.11-2ubuntu3), netbase (>= 6.0), libc6 (>= 2.42), libmnl0 (>= 1.0.3-4~), libnetfilter-conntrack3 (>= 1.0.6), libnfnetlink0 (>= 1.0.2), libnftnl11 (>= 1.1.6)",
+  "Multi-Arch": "foreign"
+ },
+ "java-common": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "libacl1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libaom3": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.43)",
+  "Multi-Arch": "same"
+ },
+ "libapparmor1": {
+  "Architecture": "arm64",
+  "Breaks": "libapparmor-perl (<< 3.0.3-3)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same",
+  "Replaces": "libapparmor-perl (<< 3.0.3-3)"
+ },
+ "libarchive13t64": {
+  "Architecture": "arm64",
+  "Breaks": "libarchive13 (<< 3.8.5-1ubuntu2.4)",
+  "Depends": "libacl1 (>= 2.2.23), libbz2-1.0, libc6 (>= 2.38), liblz4-1 (>= 1.8.0), liblzma5 (>= 5.2.2), libnettle8t64, libxml2-16 (>= 2.14.1), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same",
+  "Provides": "libarchive13 (= 3.8.5-1ubuntu2.4)",
+  "Replaces": "libarchive13"
+ },
+ "libasan8": {
+  "Architecture": "arm64",
+  "Depends": "gcc-16-base (= 16-20260322-1ubuntu1.1), libc6 (>= 2.34), libgcc-s1 (>= 3.3)",
+  "Multi-Arch": "same"
+ },
+ "libasound2-data": {
+  "Architecture": "all",
+  "Breaks": "libasound2t64 (<< 1.2.15.3-1ubuntu1.3)",
+  "Multi-Arch": "foreign",
+  "Replaces": "libasound2t64 (<< 1.2.15.3-1ubuntu1.3)"
+ },
+ "libasound2t64": {
+  "Architecture": "arm64",
+  "Breaks": "alsa-utils (<< 1.2.1), libasound2 (<< 1.2.15.3-1ubuntu1.3)",
+  "Depends": "libasound2-data (>= 1.2.15.3-1ubuntu1.3), libc6 (>= 2.43)",
+  "Multi-Arch": "same",
+  "Provides": "libasound2 (= 1.2.15.3-1ubuntu1.3)",
+  "Replaces": "libasound2"
+ },
+ "libatk-bridge2.0-0t64": {
+  "Architecture": "arm64",
+  "Breaks": "libatk-bridge2.0-0 (<< 2.60.4-0ubuntu0.1)",
+  "Depends": "libatk1.0-0t64 (= 2.60.4-0ubuntu0.1), libatspi2.0-0t64 (= 2.60.4-0ubuntu0.1), libc6 (>= 2.38), libdbus-1-3 (>= 1.10), libglib2.0-0t64 (>= 2.80.0)",
+  "Multi-Arch": "same",
+  "Provides": "libatk-bridge2.0-0 (= 2.60.4-0ubuntu0.1)",
+  "Replaces": "libatk-bridge2.0-0"
+ },
+ "libatk1.0-0t64": {
+  "Architecture": "arm64",
+  "Breaks": "libatk1.0-0 (<< 2.60.4-0ubuntu0.1)",
+  "Depends": "libc6 (>= 2.17), libglib2.0-0t64 (>= 2.80.0), at-spi2-common",
+  "Multi-Arch": "same",
+  "Provides": "libatk1.0-0 (= 2.60.4-0ubuntu0.1)",
+  "Replaces": "libatk1.0-0"
+ },
+ "libatomic1": {
+  "Architecture": "arm64",
+  "Depends": "gcc-16-base (= 16-20260322-1ubuntu1.1), libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libatspi2.0-0t64": {
+  "Architecture": "arm64",
+  "Breaks": "libatspi2.0-0 (<< 2.60.4-0ubuntu0.1)",
+  "Depends": "libc6 (>= 2.38), libdbus-1-3 (>= 1.10), libglib2.0-0t64 (>= 2.80.0), libx11-6 (>= 2:1.2.99.901), libxi6 (>= 2:1.2.99.4), libxres1 (>= 2:1.2.1)",
+  "Multi-Arch": "same",
+  "Provides": "libatspi2.0-0 (= 2.60.4-0ubuntu0.1)",
+  "Replaces": "libatspi2.0-0"
+ },
+ "libaudit-common": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "libaudit1": {
+  "Architecture": "arm64",
+  "Depends": "libaudit-common (>= 1:4.1.2-1ubuntu0.1), libc6 (>= 2.38), libcap-ng0 (>= 0.7.9)",
+  "Multi-Arch": "same"
+ },
+ "libavahi-client3": {
+  "Architecture": "arm64",
+  "Depends": "libavahi-common3 (= 0.8-18ubuntu1.1.26.04.1), libc6 (>= 2.34), libdbus-1-3 (>= 1.10)",
+  "Multi-Arch": "same"
+ },
+ "libavahi-common-data": {
+  "Architecture": "arm64",
+  "Multi-Arch": "same"
+ },
+ "libavahi-common3": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libavahi-common-data (= 0.8-18ubuntu1.1.26.04.1)",
+  "Multi-Arch": "same"
+ },
+ "libbinutils": {
+  "Architecture": "arm64",
+  "Breaks": "binutils (<< 2.29-6)",
+  "Depends": "libc6 (>= 2.38), libsframe3, libzstd1 (>= 1.5.5), zlib1g (>= 1:1.2.11), binutils-common (= 2.46-3ubuntu2.2)",
+  "Multi-Arch": "same",
+  "Replaces": "binutils (<< 2.29-6)"
+ },
+ "libblkid1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libbpf1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libelf1t64 (>= 0.144), zlib1g (>= 1:1.2.3.4)",
+  "Multi-Arch": "same"
+ },
+ "libbrotli1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.29)",
+  "Multi-Arch": "same"
+ },
+ "libbsd0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libmd0 (>= 1.0.3-2)",
+  "Multi-Arch": "same"
+ },
+ "libbz2-1.0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libc-dev-bin": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>> 2.43), libc6 (<< 2.44)",
+  "Multi-Arch": "foreign"
+ },
+ "libc-gconv-modules-extra": {
+  "Architecture": "arm64",
+  "Breaks": "libc6 (<< 2.42-1)",
+  "Multi-Arch": "same",
+  "Replaces": "libc6 (<< 2.42-1)"
+ },
+ "libc6": {
+  "Architecture": "arm64",
+  "Breaks": "base-files (<< 13.3~), dhcpcd (<< 1:10.1.0-7~), libamdhip64-5 (<< 5.7.1-5+b1), libhiprtc-builtins5 (<< 5.7.1-5+b1), librccl1 (<< 5.4.3-3build1), libswupdate0.1 (<< 2024.12.1+dfsg-1+b3), locales (<< 2.43), locales-all (<< 2.43), lua-swupdate (<< 2024.12.1+dfsg-1+b3), nscd (<< 2.43), pd-scaf (<< 1:0.14.1+darcs20180201-6build5), postgresql-15-pllua (<< 1:2.0.12-4), postgresql-17-pllua (<< 1:2.0.12-3+b2), python3-mrgingham (<< 1.25-1), python3-onnxruntime (<< 1.20.1+dfsg-2~), sysvinit (<< 3.09-2~), sysvinit-core (<< 3.09-2~), uwsgi-plugin-pypy3 (<< 0.0.2+b1)",
+  "Conflicts": "libc6-lse",
+  "Depends": "libgcc-s1, libc-gconv-modules-extra (= 2.43-2ubuntu2.9)",
+  "Multi-Arch": "same",
+  "Provides": "libc6-lse",
+  "Replaces": "libc6-lse"
+ },
+ "libc6-dev": {
+  "Architecture": "arm64",
+  "Breaks": "catch (<< 1.12.2-0.1), libc6-dev-arm64-cross (<< 2.43~), libmysqlclient-dev (<= 8.0.29-1)",
+  "Conflicts": "libc0.3-dev, libc6.1-dev",
+  "Depends": "libc6 (= 2.43-2ubuntu2.9), libc-dev-bin (= 2.43-2ubuntu2.9), linux-libc-dev, rpcsvc-proto",
+  "Multi-Arch": "same",
+  "Provides": "libc-dev (= 2.43-2ubuntu2.9)"
+ },
+ "libcairo-gobject2": {
+  "Architecture": "arm64",
+  "Depends": "libcairo2 (= 1.18.4-3), libglib2.0-0t64 (>= 2.68.0)",
+  "Multi-Arch": "same"
+ },
+ "libcairo2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.11.1), libpixman-1-0 (>= 0.40.0), libpng16-16t64 (>= 1.6.46), libx11-6, libxcb-render0, libxcb-shm0, libxcb1 (>= 1.6), libxext6, libxrender1 (>= 1:0.9.12), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same"
+ },
+ "libcap-ng0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libcap2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libcap2-bin": {
+  "Architecture": "arm64",
+  "Breaks": "libcap-bin",
+  "Depends": "libc6 (>= 2.38), libcap2 (>= 1:2.63)",
+  "Multi-Arch": "foreign",
+  "Replaces": "libcap-bin"
+ },
+ "libcbor0.10": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libcc1-0": {
+  "Architecture": "arm64",
+  "Depends": "gcc-16-base (= 16-20260322-1ubuntu1.1), libc6 (>= 2.17), libgcc-s1 (>= 3.0), libstdc++6 (>= 13)",
+  "Multi-Arch": "same"
+ },
+ "libclang-common-21-dev": {
+  "Architecture": "arm64",
+  "Multi-Arch": "same"
+ },
+ "libclang-cpp21": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libgcc-s1 (>= 3.0), libllvm21 (= 1:21.1.8-6ubuntu1), libstdc++6 (>= 12)"
+ },
+ "libclang1-21": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libgcc-s1 (>= 3.0), libllvm21 (>= 1:21.1.0), libstdc++6 (>= 11)"
+ },
+ "libcom-err2": {
+  "Architecture": "arm64",
+  "Breaks": "libcom-err2t64 (<< 1.47.0-2.4~exp1~), libcomerr2 (<< 1.43.9-1~)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same",
+  "Provides": "libcom-err2t64 (= 1.47.2-3ubuntu4), libcomerr2 (= 1.47.2-3ubuntu4)",
+  "Replaces": "libcom-err2t64, libcomerr2 (<< 1.43.9-1~)"
+ },
+ "libcrypt1": {
+  "Architecture": "arm64",
+  "Conflicts": "libpam0g (<< 1.4.0-10)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same",
+  "Replaces": "libc6 (<< 2.29-4)"
+ },
+ "libctf-nobfd0": {
+  "Architecture": "arm64",
+  "Breaks": "libbinutils (<< 2.33.50.20191128-1~)",
+  "Depends": "libc6 (>= 2.17), zlib1g (>= 1:1.2.0)",
+  "Multi-Arch": "same",
+  "Replaces": "libbinutils (<< 2.33.50.20191128-1~)"
+ },
+ "libctf0": {
+  "Architecture": "arm64",
+  "Depends": "libbinutils (= 2.46-3ubuntu2.2), libc6 (>= 2.33), zlib1g (>= 1:1.2.0)",
+  "Multi-Arch": "same"
+ },
+ "libcups2t64": {
+  "Architecture": "arm64",
+  "Breaks": "libcups2 (<< 2.4.16-1ubuntu1.6)",
+  "Depends": "libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libc6 (>= 2.38), libgnutls30t64 (>= 3.8.1), libgssapi-krb5-2 (>= 1.17), zlib1g (>= 1:1.2.0)",
+  "Multi-Arch": "same",
+  "Provides": "libcups2 (= 2.4.16-1ubuntu1.6)",
+  "Replaces": "libcups2"
+ },
+ "libcurl3t64-gnutls": {
+  "Architecture": "arm64",
+  "Breaks": "libcurl3-gnutls (<< 8.18.0-1ubuntu2.9)",
+  "Depends": "libbrotli1 (>= 0.6.0), libc6 (>= 2.34), libgnutls30t64 (>= 3.8.6), libgssapi-krb5-2 (>= 1.17), libidn2-0 (>= 2.0.0), libldap2 (>= 2.6.2), libnettle8t64, libnghttp2-14 (>= 1.50.0), libpsl5t64 (>= 0.16.0), librtmp1 (>= 2.3), libssh2-1t64 (>= 1.11.1), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.2.3.4)",
+  "Multi-Arch": "same",
+  "Provides": "libcurl3-gnutls (= 8.18.0-1ubuntu2.9)",
+  "Replaces": "libcurl3-gnutls"
+ },
+ "libcurl4t64": {
+  "Architecture": "arm64",
+  "Breaks": "libcurl4 (<< 8.18.0-1ubuntu2.9)",
+  "Conflicts": "libcurl3",
+  "Depends": "libbrotli1 (>= 0.6.0), libc6 (>= 2.34), libgssapi-krb5-2 (>= 1.17), libidn2-0 (>= 2.0.0), libldap2 (>= 2.6.2), libnghttp2-14 (>= 1.50.0), libpsl5t64 (>= 0.16.0), librtmp1 (>= 2.3), libssh2-1t64 (>= 1.11.1), libssl3t64 (>= 3.2.0), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.2.3.4)",
+  "Multi-Arch": "same",
+  "Provides": "libcurl4 (= 8.18.0-1ubuntu2.9)",
+  "Replaces": "libcurl3, libcurl4"
+ },
+ "libdatrie1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libdb5.3t64": {
+  "Architecture": "arm64",
+  "Breaks": "libdb5.3 (<< 5.3.28+dfsg2-10ubuntu1)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same",
+  "Provides": "libdb5.3 (= 5.3.28+dfsg2-10ubuntu1)",
+  "Replaces": "libdb5.3"
+ },
+ "libdbus-1-3": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libsystemd0",
+  "Multi-Arch": "same"
+ },
+ "libdebconfclient0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libdeflate0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libdrm-amdgpu1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libdrm2 (>= 2.4.108)",
+  "Multi-Arch": "same"
+ },
+ "libdrm-common": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "libdrm2": {
+  "Architecture": "arm64",
+  "Depends": "libdrm-common (>= 2.4.134-3~ubuntu0.26.04.1), libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libedit2": {
+  "Architecture": "arm64",
+  "Depends": "libbsd0 (>= 0.1.3), libc6 (>= 2.42), libtinfo6 (>= 6)",
+  "Multi-Arch": "same",
+  "Replaces": "libedit-dev (<< 3.1-20180525-2~)"
+ },
+ "libelf1t64": {
+  "Architecture": "arm64",
+  "Breaks": "libelf1 (<< 0.194-4)",
+  "Depends": "libc6 (>= 2.38), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same",
+  "Provides": "libelf1 (= 0.194-4)",
+  "Replaces": "libelf1"
+ },
+ "liberror-perl": {
+  "Architecture": "all",
+  "Depends": "perl:any",
+  "Multi-Arch": "foreign"
+ },
+ "libexpat1": {
+  "Architecture": "arm64",
+  "Multi-Arch": "same",
+  "Pre-Depends": "libc6 (>= 2.38)"
+ },
+ "libffi8": {
+  "Architecture": "arm64",
+  "Breaks": "libffi8ubuntu1 (<< 3.4.2-1)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same",
+  "Provides": "libffi8ubuntu1 (= 3.5.2-4)",
+  "Replaces": "libffi8ubuntu1 (<< 3.4.2-1)"
+ },
+ "libfftw3-double3": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34), libgomp1 (>= 4.9)",
+  "Multi-Arch": "same"
+ },
+ "libfido2-1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libcbor0.10 (>= 0.10.2), libssl3t64 (>= 3.0.0), libudev1 (>= 183), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same"
+ },
+ "libfile-readbackwards-perl": {
+  "Architecture": "all",
+  "Depends": "perl:any",
+  "Multi-Arch": "foreign"
+ },
+ "libfontconfig1": {
+  "Architecture": "arm64",
+  "Breaks": "xpdf (<= 3.03-11)",
+  "Depends": "libc6 (>= 2.38), libexpat1 (>= 2.0.1), libfreetype6 (>= 2.9.1), fontconfig-config (>= 2.17.1-3ubuntu1)",
+  "Multi-Arch": "same",
+  "Provides": "libfontconfig"
+ },
+ "libfontenc1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same"
+ },
+ "libfreetype6": {
+  "Architecture": "arm64",
+  "Depends": "libbrotli1 (>= 0.6.0), libbz2-1.0, libc6 (>= 2.38), libpng16-16t64 (>= 1.6.46), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same"
+ },
+ "libfribidi0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libfuse3-4": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libgbm1": {
+  "Architecture": "arm64",
+  "Depends": "mesa-libgallium (= 26.2.4-1ubuntu1~26.04.1), libc6 (>= 2.38), libdrm2 (>= 2.4.134-3~), libexpat1 (>= 2.0.1)",
+  "Multi-Arch": "same"
+ },
+ "libgc1": {
+  "Architecture": "arm64",
+  "Conflicts": "libgc1c2",
+  "Depends": "libc6 (>= 2.38), libstdc++6 (>= 4.1.1)",
+  "Multi-Arch": "same",
+  "Replaces": "libgc1c2"
+ },
+ "libgcc-15-dev": {
+  "Architecture": "arm64",
+  "Breaks": "libtsan2 (<< 12-20211113-2~)",
+  "Depends": "gcc-15-base (= 15.2.0-16ubuntu1), libgcc-s1 (>= 15.2.0-16ubuntu1), libgomp1 (>= 15.2.0-16ubuntu1), libitm1 (>= 15.2.0-16ubuntu1), libatomic1 (>= 15.2.0-16ubuntu1), libasan8 (>= 15.2.0-16ubuntu1), liblsan0 (>= 15.2.0-16ubuntu1), libtsan2 (>= 15.2.0-16ubuntu1), libubsan1 (>= 15.2.0-16ubuntu1), libhwasan0 (>= 15.2.0-16ubuntu1)",
+  "Multi-Arch": "same",
+  "Replaces": "libtsan2 (<< 12-20211113-2~)"
+ },
+ "libgcc-s1": {
+  "Architecture": "arm64",
+  "Breaks": "libgcc-7-dev (<< 7.5.0-4), libgcc-8-dev (<< 8.3.0-27), libgcc-9-dev (<< 9.2.1-26)",
+  "Depends": "gcc-16-base (= 16-20260322-1ubuntu1.1), libc6 (>= 2.35)",
+  "Multi-Arch": "same",
+  "Protected": "yes",
+  "Provides": "libgcc1 (= 1:16-20260322-1ubuntu1.1)",
+  "Replaces": "libgcc1 (<< 1:10)"
+ },
+ "libgdbm-compat4t64": {
+  "Architecture": "arm64",
+  "Breaks": "libgdbm-compat4 (<< 1.26-1build1)",
+  "Depends": "libc6 (>= 2.33), libgdbm6t64 (>= 1.16)",
+  "Multi-Arch": "same",
+  "Provides": "libgdbm-compat4 (= 1.26-1build1)",
+  "Replaces": "libgdbm-compat4"
+ },
+ "libgdbm6t64": {
+  "Architecture": "arm64",
+  "Breaks": "libgdbm6 (<< 1.26-1build1)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same",
+  "Provides": "libgdbm6 (= 1.26-1build1)",
+  "Replaces": "libgdbm6"
+ },
+ "libgdk-pixbuf-2.0-0": {
+  "Architecture": "arm64",
+  "Depends": "glycin-thumbnailers (>= 2.0.8), libgdk-pixbuf2.0-common (>= 2.44.5+dfsg-4ubuntu1), shared-mime-info, libc6 (>= 2.34), libglib2.0-0t64 (>= 2.80.0), libglycin-2-0 (>= 2.0.8)",
+  "Multi-Arch": "same"
+ },
+ "libgdk-pixbuf2.0-common": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "libgif7": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libgit2-1.9": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libgssapi-krb5-2 (>= 1.17), libpcre2-8-0 (>= 10.22), libssh2-1t64 (>= 1.7.0), libssl3t64 (>= 3.0.0), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same"
+ },
+ "libgl1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34), libglvnd0 (= 1.7.0-3), libglx0 (= 1.7.0-3)",
+  "Multi-Arch": "same"
+ },
+ "libgl1-mesa-dri": {
+  "Architecture": "arm64",
+  "Depends": "libgbm1 (= 26.2.4-1ubuntu1~26.04.1), libvulkan1, libc6 (>= 2.34)",
+  "Multi-Arch": "same"
+ },
+ "libglib2.0-0t64": {
+  "Architecture": "arm64",
+  "Breaks": "gnome-shell (<< 44.9-2~), libglib2.0-0 (<< 2.80.0-7~)",
+  "Depends": "libatomic1 (>= 4.8), libc6 (>= 2.43), libffi8 (>= 3.4), libmount1 (>= 2.40~rc2), libpcre2-8-0 (>= 10.22), libselinux1 (>= 3.1~), zlib1g (>= 1:1.2.2)",
+  "Multi-Arch": "same",
+  "Provides": "libgio-2.0-0 (= 2.88.0-1ubuntu0.1), libglib-2.0-0 (= 2.88.0-1ubuntu0.1), libglib2.0-0 (= 2.88.0-1ubuntu0.1), libgmodule-2.0-0 (= 2.88.0-1ubuntu0.1), libgobject-2.0-0 (= 2.88.0-1ubuntu0.1), libgthread-2.0-0 (= 2.88.0-1ubuntu0.1)",
+  "Replaces": "libglib2.0-0 (<< 2.80.0-7~)"
+ },
+ "libglvnd0": {
+  "Architecture": "arm64",
+  "Breaks": "libgldispatch0-nvidia",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same",
+  "Replaces": "libgldispatch0-nvidia"
+ },
+ "libglx-mesa0": {
+  "Architecture": "arm64",
+  "Breaks": "glx-diversions (<< 0.8.4~), libopengl-perl (<< 0.6704+dfsg-2)",
+  "Depends": "libgl1-mesa-dri, mesa-libgallium (= 26.2.4-1ubuntu1~26.04.1), libc6 (>= 2.38), libdrm2 (>= 2.4.134-3~), libexpat1 (>= 2.0.1), libx11-6 (>= 2:1.4.99.1), libx11-xcb1, libxcb-dri3-0, libxcb-glx0 (>= 1.8), libxcb-present0, libxcb-shm0, libxcb-xfixes0, libxcb1, libxext6, libxxf86vm1 (>= 1:1.1.4)",
+  "Multi-Arch": "same",
+  "Provides": "libglx-vendor"
+ },
+ "libglx0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libglvnd0 (= 1.7.0-3), libx11-6 (>= 2:1.4.99.1), libglx-mesa0",
+  "Multi-Arch": "same"
+ },
+ "libglycin-2-0": {
+  "Architecture": "arm64",
+  "Depends": "glycin-loaders (>= 2~), libc6 (>= 2.39), libfontconfig1 (>= 2.12.6), libgcc-s1 (>= 4.2), libglib2.0-0t64 (>= 2.68.0), liblcms2-2 (>= 2.2+git20110628), libseccomp2 (>= 2.1.0)",
+  "Multi-Arch": "same"
+ },
+ "libgmp10": {
+  "Architecture": "arm64",
+  "Breaks": "postgresql-pgmp (<< 1.0.3-1)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libgnutls30t64": {
+  "Architecture": "arm64",
+  "Breaks": "libgnutls30 (<< 3.8.12-2ubuntu1.1)",
+  "Depends": "libc6 (>= 2.43), libgmp10 (>= 2:6.3.0+dfsg), libhogweed6t64 (>= 3.10), libidn2-0 (>= 2.0.0), libnettle8t64 (>= 3.10), libp11-kit0 (>= 0.25.1), libtasn1-6 (>= 4.14), libunistring5 (>= 1.1)",
+  "Multi-Arch": "same",
+  "Provides": "libgnutls30 (= 3.8.12-2ubuntu1.1)",
+  "Replaces": "libgnutls30"
+ },
+ "libgomp1": {
+  "Architecture": "arm64",
+  "Breaks": "gcc-4.3 (<< 4.3.6-1), gcc-4.4 (<< 4.4.6-4), gcc-4.5 (<< 4.5.3-2)",
+  "Depends": "gcc-16-base (= 16-20260322-1ubuntu1.1), libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libgprofng0": {
+  "Architecture": "arm64",
+  "Depends": "libbinutils (= 2.46-3ubuntu2.2), libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 14), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same"
+ },
+ "libgraphite2-3": {
+  "Architecture": "arm64",
+  "Breaks": "libgraphite2-2.0.0 (<< 1.2.0)",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same",
+  "Provides": "libgraphite2-2.0.0",
+  "Replaces": "libgraphite2-2.0.0"
+ },
+ "libgs-common": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "libgs10": {
+  "Architecture": "arm64",
+  "Depends": "libgs10-common (= 10.06.0~dfsg-3ubuntu1.2), poppler-data, libc6 (>= 2.43), libcups2t64 (>= 2.3~b6), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.10.1), libgcc-s1 (>= 3.3.1), libidn12 (>= 1.13), libijs-0.35 (>= 0.35), libjbig2dec0 (>= 0.16+20190905), libjpeg8 (>= 8c), libopenjp2-7 (>= 2.0.0), libpaper2 (>= 2.2.5), libpng16-16t64 (>= 1.6.46), libstdc++6 (>= 13.1), libtiff6 (>= 4.0.3), libx11-6, libxt6t64, zlib1g (>= 1:1.2.0)",
+  "Multi-Arch": "same"
+ },
+ "libgs10-common": {
+  "Architecture": "all",
+  "Depends": "fonts-urw-base35 (>= 20200910), libgs-common",
+  "Multi-Arch": "foreign"
+ },
+ "libgssapi-krb5-2": {
+  "Architecture": "arm64",
+  "Depends": "libkrb5-3 (= 1.22.1-2ubuntu4.4), libc6 (>= 2.38), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.20), libkrb5support0 (= 1.22.1-2ubuntu4.4)",
+  "Multi-Arch": "same"
+ },
+ "libharfbuzz0b": {
+  "Architecture": "arm64",
+  "Conflicts": "libharfbuzz0, libharfbuzz0a",
+  "Depends": "libc6 (>= 2.38), libfreetype6 (>= 2.11.1), libglib2.0-0t64 (>= 2.32.0), libgraphite2-3 (>= 1.2.2)",
+  "Multi-Arch": "same",
+  "Replaces": "libharfbuzz0, libharfbuzz0a"
+ },
+ "libheif-plugin-aomdec": {
+  "Architecture": "arm64",
+  "Depends": "libheif1 (= 1.21.2-3ubuntu0.8), libaom3 (>= 3.2.0), libc6 (>= 2.17), libgcc-s1 (>= 3.0), libstdc++6 (>= 13)",
+  "Multi-Arch": "same"
+ },
+ "libheif1": {
+  "Architecture": "arm64",
+  "Depends": "libbrotli1 (>= 0.6.0), libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libsharpyuv0 (>= 1.5.0), libstdc++6 (>= 13.1), zlib1g (>= 1:1.1.4), libheif-plugin-aomdec (= 1.21.2-3ubuntu0.8) | libheif-plugin-dav1d (= 1.21.2-3ubuntu0.8)",
+  "Multi-Arch": "same"
+ },
+ "libhogweed6t64": {
+  "Architecture": "arm64",
+  "Breaks": "libhogweed6 (<< 3.10.2-1)",
+  "Depends": "libc6 (>= 2.17), libgmp10 (>= 2:6.3.0+dfsg), libnettle8t64",
+  "Multi-Arch": "same",
+  "Provides": "libhogweed6 (= 3.10.2-1)",
+  "Replaces": "libhogweed6"
+ },
+ "libhwasan0": {
+  "Architecture": "arm64",
+  "Depends": "gcc-16-base (= 16-20260322-1ubuntu1.1), libc6 (>= 2.34), libgcc-s1 (>= 3.3)",
+  "Multi-Arch": "same"
+ },
+ "libhwy1t64": {
+  "Architecture": "arm64",
+  "Breaks": "libhwy1 (<< 1.3.0-2)",
+  "Depends": "libc6 (>= 2.38), libstdc++6 (>= 5.2)",
+  "Multi-Arch": "same",
+  "Provides": "libhwy1 (= 1.3.0-2)",
+  "Replaces": "libhwy1"
+ },
+ "libice6": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), x11-common",
+  "Multi-Arch": "same"
+ },
+ "libid3tag0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.33), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same"
+ },
+ "libidn12": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libidn2-0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libunistring5 (>= 1.1)",
+  "Multi-Arch": "same"
+ },
+ "libijs-0.35": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libimlib2t64": {
+  "Architecture": "arm64",
+  "Breaks": "libimlib2 (<< 1.12.6-1)",
+  "Depends": "libbz2-1.0, libc6 (>= 2.38), libcairo2 (>= 1.2.4), libfreetype6 (>= 2.2.1), libgif7 (>= 5.1), libglib2.0-0t64 (>= 2.12.0), libheif1 (>= 1.17.0), libid3tag0 (>= 0.15.1b), libjpeg8 (>= 8c), libjxl0.11 (>= 0.7.0), liblzma5 (>= 5.1.1alpha+20120614), libopenjp2-7 (>= 2.0.0), libpng16-16t64 (>= 1.6.46), librsvg2-2 (>= 2.46.0), libspectre1 (>= 0.2.3), libtiff6 (>= 4.0.3), libwebpdemux2 (>= 1.5.0), libx11-6, libx11-xcb1, libxcb-shm0 (>= 1.10), libxcb1, libxext6, zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same",
+  "Provides": "libimlib2 (= 1.12.6-1)",
+  "Replaces": "libimlib2"
+ },
+ "libip4tc2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libip6tc2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libisl23": {
+  "Architecture": "arm64",
+  "Breaks": "libisl-dbg (<< 0.19)",
+  "Depends": "libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg)",
+  "Multi-Arch": "same",
+  "Replaces": "libisl-dbg (<< 0.19)"
+ },
+ "libitm1": {
+  "Architecture": "arm64",
+  "Depends": "gcc-16-base (= 16-20260322-1ubuntu1.1), libc6 (>= 2.34)",
+  "Multi-Arch": "same"
+ },
+ "libjansson4": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libjbig0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libjbig2dec0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libjpeg-turbo8": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libjpeg8": {
+  "Architecture": "arm64",
+  "Depends": "libjpeg-turbo8 (>= 1.1.90+svn722-1ubuntu6)",
+  "Multi-Arch": "same"
+ },
+ "libjsoncpp26": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 13.1)",
+  "Multi-Arch": "same"
+ },
+ "libjxl0.11": {
+  "Architecture": "arm64",
+  "Depends": "libbrotli1 (>= 0.6.0), libc6 (>= 2.43), libhwy1t64 (>= 1.0.3), liblcms2-2 (>= 2.13), libstdc++6 (>= 12)",
+  "Multi-Arch": "same"
+ },
+ "libk5crypto3": {
+  "Architecture": "arm64",
+  "Breaks": "libgssapi-krb5-2 (<= 1.18~), libkrb5-3 (<= 1.18~)",
+  "Depends": "libc6 (>= 2.38), libkrb5support0 (= 1.22.1-2ubuntu4.4)",
+  "Multi-Arch": "same"
+ },
+ "libkeyutils1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libkrb5-3": {
+  "Architecture": "arm64",
+  "Breaks": "libapache2-mod-auth-kerb (<= 5.4-2.4)",
+  "Depends": "libkrb5support0 (= 1.22.1-2ubuntu4.4), libc6 (>= 2.38), libcom-err2 (>= 1.43.9), libk5crypto3 (>= 1.20), libkeyutils1 (>= 1.5.9), libssl3t64 (>= 3.0.0)",
+  "Multi-Arch": "same"
+ },
+ "libkrb5support0": {
+  "Architecture": "arm64",
+  "Breaks": "krb5-admin-server (<< 1.20.1-4~), krb5-kdc (<< 1.20.1-4~), krb5-pkinit (<< 1.20.1-4~), krb5-user (<< 1.20.1-4~), libgssapi-krb5-2 (<< 1.20), libk5crypto3 (<< 1.20.1-4~), libkadm5clnt-mit9 (<< 1.13~alpha1-1), libkadm5srv-mit12 (<< 1.20.1-4~), libkadm5srv-mit9 (<< 1.13~alpha1-1), libkdb5-10t64 (<< 1.20.1-4~), libkdb5-8 (<< 1.16), libkrb5-3 (<< 1.20.1-4~)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "liblcms2-2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.43)",
+  "Multi-Arch": "same"
+ },
+ "libldap-common": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "libldap2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libsasl2-2 (>= 2.1.28+dfsg1), libssl3t64 (>= 3.0.0), libldap-common",
+  "Multi-Arch": "same"
+ },
+ "liblerc4": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.29), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 5.2)",
+  "Multi-Arch": "same"
+ },
+ "libllvm21": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libedit2 (>= 2.11-20080614-0), libffi8 (>= 3.4), libgcc-s1 (>= 4.2), libstdc++6 (>= 12), libxml2-16 (>= 2.14.1), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.2.0)",
+  "Multi-Arch": "same"
+ },
+ "libllvm22": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libedit2 (>= 2.11-20080614-0), libffi8 (>= 3.4), libgcc-s1 (>= 4.2), libstdc++6 (>= 12), libxml2-16 (>= 2.14.1), libz3-4 (>= 4.13.3), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.2.0)",
+  "Multi-Arch": "same"
+ },
+ "liblqr-1-0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.27), libglib2.0-0t64 (>= 2.24.0)",
+  "Multi-Arch": "same"
+ },
+ "liblsan0": {
+  "Architecture": "arm64",
+  "Depends": "gcc-16-base (= 16-20260322-1ubuntu1.1), libc6 (>= 2.34), libgcc-s1 (>= 3.3)",
+  "Multi-Arch": "same"
+ },
+ "libltdl7": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "liblz4-1": {
+  "Architecture": "arm64",
+  "Breaks": "liblz4-1a",
+  "Depends": "libc6 (>= 2.17), libxxhash0 (>= 0.6.5)",
+  "Multi-Arch": "same",
+  "Replaces": "liblz4-1a"
+ },
+ "liblzma5": {
+  "Architecture": "arm64",
+  "Breaks": "liblzma2 (<< 5.1.1alpha+20110809-3~)",
+  "Depends": "libc6 (>= 2.34)",
+  "Multi-Arch": "same"
+ },
+ "libmagickcore-7.q16-10": {
+  "Architecture": "arm64",
+  "Depends": "libbz2-1.0, libc6 (>= 2.43), libfftw3-double3 (>= 3.3.10), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.10.1), libgcc-s1 (>= 3.3.1), libgomp1 (>= 6), libheif1 (>= 1.19.1), libjbig0 (>= 2.0), libjpeg8 (>= 8c), liblcms2-2 (>= 2.6), liblqr-1-0 (>= 0.4.0), libltdl7 (>= 2.5.4), liblzma5 (>= 5.1.1alpha+20120614), libopenjp2-7 (>= 2.0.0), libpng16-16t64 (>= 1.6.46), libraw23t64 (>= 0.21.5b), libtiff6 (>= 4.5.0~rc1), libwebp7 (>= 1.5.0), libwebpdemux2 (>= 1.5.0), libwebpmux3 (>= 1.5.0), libx11-6, libxext6, libxml2-16 (>= 2.14.1), zlib1g (>= 1:1.1.4), imagemagick-7-common (>= 8:7.0.0~)",
+  "Multi-Arch": "same",
+  "Pre-Depends": "dpkg (>= 1.17.6)"
+ },
+ "libmagickwand-7.q16-10": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libgomp1 (>= 4.9), libmagickcore-7.q16-10 (>= 8:7.1.1.33), libx11-6, imagemagick-7-common (>= 8:7.0.0~)",
+  "Multi-Arch": "same",
+  "Pre-Depends": "dpkg (>= 1.17.6)"
+ },
+ "libmd0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.33)",
+  "Multi-Arch": "same"
+ },
+ "libmnl0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libmount1": {
+  "Architecture": "arm64",
+  "Depends": "libblkid1 (= 2.41.3-3ubuntu2.4), libc6 (>= 2.38), libselinux1 (>= 3.1~)",
+  "Multi-Arch": "same"
+ },
+ "libmpc3": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libgmp10 (>= 2:6.3.0+dfsg), libmpfr6 (>= 4.0.0)",
+  "Multi-Arch": "same"
+ },
+ "libmpfr6": {
+  "Architecture": "arm64",
+  "Breaks": "libgmp3 (<< 4.1.4-3), libmpc3 (<< 1.1.0-1~)",
+  "Depends": "libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg)",
+  "Multi-Arch": "same"
+ },
+ "libncursesw6": {
+  "Architecture": "arm64",
+  "Depends": "libtinfo6 (= 6.6+20251231-1), libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libnetfilter-conntrack3": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libmnl0 (>= 1.0.3-4~), libnfnetlink0 (>= 1.0.2)",
+  "Multi-Arch": "same"
+ },
+ "libnettle8t64": {
+  "Architecture": "arm64",
+  "Breaks": "libnettle8 (<< 3.10.2-1)",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same",
+  "Provides": "libnettle8 (= 3.10.2-1)",
+  "Replaces": "libnettle8"
+ },
+ "libnfnetlink0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libnftables1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libjansson4 (>= 2.14), libmnl0 (>= 1.0.3-4~), libnftnl11 (>= 1.3.1), libxtables12 (>= 1.6.0+snapshot20161117)",
+  "Multi-Arch": "same"
+ },
+ "libnftnl11": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34), libmnl0 (>= 1.0.3-4~)",
+  "Multi-Arch": "same"
+ },
+ "libnghttp2-14": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libnspr4": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libnss3": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34), libnspr4 (>= 2:4.34), libsqlite3-0 (>= 3.5.9)",
+  "Multi-Arch": "same"
+ },
+ "libobjc-15-dev": {
+  "Architecture": "arm64",
+  "Depends": "gcc-15-base (= 15.2.0-16ubuntu1), libgcc-15-dev (= 15.2.0-16ubuntu1), libobjc4 (>= 15.2.0-16ubuntu1)",
+  "Multi-Arch": "same"
+ },
+ "libobjc4": {
+  "Architecture": "arm64",
+  "Depends": "gcc-16-base (= 16-20260322-1ubuntu1.1), libc6 (>= 2.38), libgc1 (>= 1:7.2d), libgcc-s1 (>= 3.0)",
+  "Multi-Arch": "same"
+ },
+ "libobrender32": {
+  "Architecture": "arm64",
+  "Conflicts": "libobrender32v5",
+  "Depends": "libc6 (>= 2.38), libcairo2 (>= 1.2.4), libglib2.0-0t64 (>= 2.36.0), libimlib2t64 (>= 1.4.5), libobt2 (>= 3.6.0), libpango-1.0-0 (>= 1.18.0), libpangoxft-1.0-0 (>= 1.14.0), librsvg2-2 (>= 2.14.4), libx11-6, libxft2 (>> 2.1.1)",
+  "Replaces": "libobrender32v5 (<< 3.6.1-12ubuntu1)"
+ },
+ "libobt2": {
+  "Architecture": "arm64",
+  "Conflicts": "libobt2v5",
+  "Depends": "libc6 (>= 2.38), libglib2.0-0t64 (>= 2.36.0), libx11-6, libxext6, libxinerama1 (>= 2:1.1.4), libxml2-16 (>= 2.14.1), libxrandr2",
+  "Multi-Arch": "same",
+  "Replaces": "libobt2v5 (<< 3.6.1-12ubuntu1)"
+ },
+ "libopenjp2-7": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libp11-kit0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libffi8 (>= 3.4)",
+  "Multi-Arch": "same"
+ },
+ "libpam-modules": {
+  "Architecture": "arm64",
+  "Conflicts": "libpam-mkhomedir, libpam-motd, libpam-umask",
+  "Multi-Arch": "same",
+  "Pre-Depends": "libaudit1 (>= 1:2.2.1), libc6 (>= 2.43), libcrypt1 (>= 1:4.3.0), libdb5.3t64, libpam0g (>= 1.4.1), libselinux1 (>= 3.1~), libsystemd0 (>= 254), debconf (>= 0.5) | debconf-2.0, libpam-modules-bin (= 1.7.0-5ubuntu3.2)",
+  "Provides": "libpam-mkhomedir, libpam-motd, libpam-umask",
+  "Replaces": "libpam-umask, libpam0g-util"
+ },
+ "libpam-modules-bin": {
+  "Architecture": "arm64",
+  "Depends": "libaudit1 (>= 1:2.2.1), libc6 (>= 2.43), libcrypt1 (>= 1:4.3.0), libpam0g (>= 0.99.7.1), libselinux1 (>= 3.1~), libsystemd0 (>= 254)",
+  "Multi-Arch": "foreign",
+  "Replaces": "libpam-modules (<< 1.5.2-5~)"
+ },
+ "libpam-runtime": {
+  "Architecture": "all",
+  "Breaks": "libpam-modules (<< 1.7.0), libpam-modules-bin (<< 1.7.0)",
+  "Depends": "debconf (>= 0.5) | debconf-2.0, debconf (>= 1.5.19) | cdebconf, libpam-modules (>= 1.0.1-6)",
+  "Multi-Arch": "foreign",
+  "Replaces": "libpam-modules (<< 1.7.0), libpam-modules-bin (<< 1.7.0)"
+ },
+ "libpam-systemd": {
+  "Architecture": "arm64",
+  "Conflicts": "libpam-elogind-compat",
+  "Depends": "libc6 (>= 2.39), libpam0g (>= 0.99.7.1), systemd (= 259.9-0ubuntu0.1), libpam-runtime, default-dbus-system-bus | dbus-system-bus, systemd-sysv",
+  "Multi-Arch": "same",
+  "Provides": "default-logind (= 259.9-0ubuntu0.1), logind (= 259.9-0ubuntu0.1)"
+ },
+ "libpam0g": {
+  "Architecture": "arm64",
+  "Breaks": "libpam0t64 (<< 1.5.3-5)",
+  "Depends": "libaudit1 (>= 1:2.2.1), libc6 (>= 2.43), debconf (>= 0.5) | debconf-2.0",
+  "Multi-Arch": "same",
+  "Replaces": "libpam0g-util, libpam0t64 (<< 1.5.3-5)"
+ },
+ "libpango-1.0-0": {
+  "Architecture": "arm64",
+  "Depends": "fontconfig (>= 2.17.0), libc6 (>= 2.38), libfribidi0 (>= 1.0.0), libglib2.0-0t64 (>= 2.82), libharfbuzz0b (>= 11.4.5), libthai0 (>= 0.1.25)",
+  "Multi-Arch": "same"
+ },
+ "libpangocairo-1.0-0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libcairo2 (>= 1.18.0), libfontconfig1 (>= 2.17.1), libglib2.0-0t64 (>= 2.82), libharfbuzz0b (>= 11.4.5), libpango-1.0-0 (= 1.57.0-1ubuntu0.1), libpangoft2-1.0-0 (= 1.57.0-1ubuntu0.1)",
+  "Multi-Arch": "same"
+ },
+ "libpangoft2-1.0-0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libfontconfig1 (>= 2.17.1), libfreetype6 (>= 2.2.1), libglib2.0-0t64 (>= 2.82), libharfbuzz0b (>= 11.4.5), libpango-1.0-0 (= 1.57.0-1ubuntu0.1)",
+  "Multi-Arch": "same"
+ },
+ "libpangoxft-1.0-0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libfontconfig1 (>= 2.17.0), libglib2.0-0t64 (>= 2.82), libpango-1.0-0 (= 1.57.0-1ubuntu0.1), libpangoft2-1.0-0 (= 1.57.0-1ubuntu0.1), libx11-6, libxft2 (>> 2.1.1), libxrender1 (>= 1:0.9.12)",
+  "Multi-Arch": "same"
+ },
+ "libpaper2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), debconf (>= 0.5) | debconf-2.0",
+  "Multi-Arch": "same",
+  "Provides": "libpaperg"
+ },
+ "libpcre2-8-0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34)",
+  "Multi-Arch": "same"
+ },
+ "libpcsclite1": {
+  "Architecture": "arm64",
+  "Breaks": "libpcsclite-dev (<< 2.4.1-1), pcscd (<< 2.4.1-1)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libperl5.40": {
+  "Architecture": "arm64",
+  "Breaks": "libcompress-raw-bzip2-perl (<< 2.212), libcompress-raw-zlib-perl (<< 2.212), libcompress-zlib-perl (<< 2.212), libdigest-md5-perl (<< 2.58.01), libdigest-sha-perl (<< 6.04), libencode-perl (<< 3.21), libfilter-perl (<< 1.64), libio-compress-base-perl (<< 2.212), libio-compress-bzip2-perl (<< 2.212), libio-compress-perl (<< 2.212), libio-compress-zlib-perl (<< 2.212), libmime-base64-perl (<< 3.16.01), libstorable-perl (<< 3.32), libsys-syslog-perl (<< 0.36), libthreads-perl (<< 2.40), libthreads-shared-perl (<< 1.69), libtime-hires-perl (<< 1.9777), libtime-piece-perl (<< 1.3401.01)",
+  "Depends": "libbz2-1.0, libc6 (>= 2.43), libcrypt1 (>= 1:4.1.0), libdb5.3t64, libgdbm-compat4t64 (>= 1.18-3), libgdbm6t64 (>= 1.21), zlib1g (>= 1:1.2.3.4), perl-modules-5.40 (>= 5.40.1-7ubuntu0.7)",
+  "Multi-Arch": "same",
+  "Replaces": "libarchive-tar-perl (<= 1.38-2), libcompress-raw-bzip2-perl (<< 2.212), libcompress-raw-zlib-perl (<< 2.212), libcompress-zlib-perl (<< 2.212), libdigest-md5-perl (<< 2.58.01), libdigest-sha-perl (<< 6.04), libencode-perl (<< 3.21), libio-compress-base-perl (<< 2.212), libio-compress-bzip2-perl (<< 2.212), libio-compress-perl (<< 2.212), libio-compress-zlib-perl (<< 2.212), libmime-base64-perl (<< 3.16.01), libmodule-corelist-perl (<< 2.14-2), libstorable-perl (<< 3.32), libsys-syslog-perl (<< 0.36), libthreads-perl (<< 2.40), libthreads-shared-perl (<< 1.69), libtime-hires-perl (<< 1.9777), libtime-piece-perl (<< 1.3401.01), perl (<< 5.22.0~), perl-base (<< 5.22.0~)"
+ },
+ "libpipeline1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.32)",
+  "Multi-Arch": "same"
+ },
+ "libpixman-1-0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.29)",
+  "Multi-Arch": "same"
+ },
+ "libpkgconf7": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libpng16-16t64": {
+  "Architecture": "arm64",
+  "Breaks": "libpng16-16 (<< 1.6.57-1ubuntu0.1)",
+  "Depends": "libc6 (>= 2.29), zlib1g (>= 1:1.2.3.4)",
+  "Multi-Arch": "same",
+  "Provides": "libpng16-16 (= 1.6.57-1ubuntu0.1)",
+  "Replaces": "libpng16-16"
+ },
+ "libproc2-0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libsystemd0",
+  "Multi-Arch": "same",
+  "Replaces": "procps (<< 1:3.3.2-1)"
+ },
+ "libpsl5t64": {
+  "Architecture": "arm64",
+  "Breaks": "libpsl5 (<< 0.21.2-1.1build2)",
+  "Depends": "libidn2-0 (>= 0.16), libc6 (>= 2.38), libunistring5 (>= 1.1)",
+  "Multi-Arch": "same",
+  "Provides": "libpsl5 (= 0.21.2-1.1build2)",
+  "Replaces": "libpsl5"
+ },
+ "libpython3-stdlib": {
+  "Architecture": "arm64",
+  "Depends": "libpython3.14-stdlib (>= 3.14.3)",
+  "Multi-Arch": "same"
+ },
+ "libpython3.14-minimal": {
+  "Architecture": "arm64",
+  "Breaks": "libpython3.14-stdlib (<< 3.13.1-3~)",
+  "Conflicts": "binfmt-support (<< 1.1.2)",
+  "Depends": "libc6 (>= 2.17), libssl3t64 (>= 3.4.0)",
+  "Multi-Arch": "same",
+  "Replaces": "libpython3.14-stdlib (<< 3.13.1-3~)"
+ },
+ "libpython3.14-stdlib": {
+  "Architecture": "arm64",
+  "Depends": "libpython3.14-minimal (= 3.14.4-1ubuntu0.2), media-types | mime-support, netbase, tzdata, libbz2-1.0, libc6 (>= 2.42), libdb5.3t64, libffi8 (>= 3.4), liblzma5 (>= 5.1.1alpha+20120614), libncursesw6 (>= 6.1), libreadline8t64 (>= 7.0~beta), libsqlite3-0 (>= 3.36.0), libtinfo6 (>= 6), libuuid1 (>= 2.20.1), libzstd1 (>= 1.5.5)",
+  "Multi-Arch": "same"
+ },
+ "libraw23t64": {
+  "Architecture": "arm64",
+  "Breaks": "libraw23 (<< 0.21.5b-1ubuntu1.1)",
+  "Depends": "libc6 (>= 2.43), libgcc-s1 (>= 3.3.1), libgomp1 (>= 6), libjpeg8 (>= 8c), liblcms2-2 (>= 2.2+git20110628), libstdc++6 (>= 5.2)",
+  "Multi-Arch": "same",
+  "Provides": "libraw23 (= 0.21.5b-1ubuntu1.1)",
+  "Replaces": "libraw23"
+ },
+ "libreadline8t64": {
+  "Architecture": "arm64",
+  "Breaks": "libreadline8 (<< 8.3-4)",
+  "Depends": "readline-common, libc6 (>= 2.38), libtinfo6 (>= 6)",
+  "Multi-Arch": "same",
+  "Provides": "libreadline8 (= 8.3-4)",
+  "Replaces": "libreadline8"
+ },
+ "librhash1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34)",
+  "Multi-Arch": "same"
+ },
+ "librsvg2-2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34), libcairo-gobject2 (>= 1.10.0), libcairo2 (>= 1.15.8), libgcc-s1 (>= 4.2), libgdk-pixbuf-2.0-0 (>= 2.25.2), libglib2.0-0t64 (>= 2.54.0), libpango-1.0-0 (>= 1.48.11), libpangocairo-1.0-0 (>= 1.48.11), libxml2-16 (>= 2.14.1)",
+  "Multi-Arch": "same"
+ },
+ "librtmp1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libgmp10 (>= 2:6.3.0+dfsg), libgnutls30t64 (>= 3.8.1), libhogweed6t64, libnettle8t64, zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same"
+ },
+ "libsasl2-2": {
+  "Architecture": "arm64",
+  "Depends": "libsasl2-modules-db (>= 2.1.28+dfsg1-9ubuntu3.1), libc6 (>= 2.38), libssl3t64 (>= 3.0.0)",
+  "Multi-Arch": "same",
+  "Replaces": "libsasl2"
+ },
+ "libsasl2-modules-db": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libdb5.3t64",
+  "Multi-Arch": "same"
+ },
+ "libseccomp2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libselinux1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libpcre2-8-0 (>= 10.22)",
+  "Multi-Arch": "same"
+ },
+ "libsemanage-common": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "libsemanage2": {
+  "Architecture": "arm64",
+  "Depends": "libsemanage-common (>= 3.9-1build1), libaudit1 (>= 1:2.2.1), libbz2-1.0, libc6 (>= 2.38), libselinux1 (>= 3.1~), libsepol2 (>= 3.9)",
+  "Multi-Arch": "same"
+ },
+ "libsensors-config": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "libsensors5": {
+  "Architecture": "arm64",
+  "Depends": "libsensors-config, libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libsepol2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libsframe3": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libsharpyuv0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.29)",
+  "Multi-Arch": "same"
+ },
+ "libslirp0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.33), libglib2.0-0t64 (>= 2.76.0)",
+  "Multi-Arch": "same"
+ },
+ "libsm6": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libice6 (>= 1:1.0.0), libuuid1 (>= 2.16)",
+  "Multi-Arch": "same"
+ },
+ "libsmartcols1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libspectre1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libgs10 (>= 9.53.0~dfsg)",
+  "Multi-Arch": "same"
+ },
+ "libsqlite3-0": {
+  "Architecture": "arm64",
+  "Breaks": "crowdsec (<< 1.4), python-migrate (<< 0.11.0-4~), python3-migrate (<< 0.11.0-4~)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libssh2-1t64": {
+  "Architecture": "arm64",
+  "Breaks": "libssh2-1 (<< 1.11.1-1ubuntu0.26.04.4)",
+  "Depends": "libc6 (>= 2.38), libssl3t64 (>= 3.0.0), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same",
+  "Provides": "libssh2-1 (= 1.11.1-1ubuntu0.26.04.4)",
+  "Replaces": "libssh2-1"
+ },
+ "libssl3t64": {
+  "Architecture": "arm64",
+  "Breaks": "libssl3 (<< 3.5.5-1ubuntu3.8), openssh-client (<< 1:9.4p1), openssh-server (<< 1:9.4p1), python3-m2crypto (<< 0.38.0-4)",
+  "Depends": "libc6 (>= 2.38), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4), openssl-provider-legacy",
+  "Multi-Arch": "same",
+  "Provides": "libssl3 (= 3.5.5-1ubuntu3.8)",
+  "Replaces": "libssl3"
+ },
+ "libstartup-notification0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libx11-xcb1, libxcb-util1 (>= 0.4.0), libxcb1",
+  "Multi-Arch": "same"
+ },
+ "libstd-rust-1.93": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.39), libgcc-s1 (>= 4.2), libllvm21 (>= 1:21.1.0), libstdc++6 (>= 13.1)",
+  "Multi-Arch": "same"
+ },
+ "libstd-rust-1.93-dev": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.39), libgcc-s1 (>= 4.2), libstd-rust-1.93 (= 1.93.1+dfsg-0ubuntu6)",
+  "Multi-Arch": "same"
+ },
+ "libstdc++-15-dev": {
+  "Architecture": "arm64",
+  "Depends": "gcc-15-base (= 15.2.0-16ubuntu1), libgcc-15-dev (= 15.2.0-16ubuntu1), libstdc++6 (>= 15.2.0-16ubuntu1), libc6-dev (>= 2.13-0ubuntu6)",
+  "Multi-Arch": "same",
+  "Provides": "libstdc++-dev"
+ },
+ "libstdc++6": {
+  "Architecture": "arm64",
+  "Breaks": "gcc-4.3 (<< 4.3.6-1), gcc-4.4 (<< 4.4.6-4), gcc-4.5 (<< 4.5.3-2)",
+  "Conflicts": "scim (<< 1.4.2-1)",
+  "Depends": "gcc-16-base (= 16-20260322-1ubuntu1.1), libc6 (>= 2.38), libgcc-s1 (>= 4.5)",
+  "Multi-Arch": "same",
+  "Replaces": "libstdc++6-16-dbg (<< 4.9.0-3)"
+ },
+ "libsubid5": {
+  "Architecture": "arm64",
+  "Depends": "libaudit1 (>= 1:2.2.1), libc6 (>= 2.43), libselinux1 (>= 3.1~)",
+  "Multi-Arch": "same"
+ },
+ "libsystemd-shared": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.39), libcrypt1 (>= 1:4.4.0), libssl3t64 (>= 3.4.0)",
+  "Multi-Arch": "same"
+ },
+ "libsystemd0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.39)",
+  "Multi-Arch": "same"
+ },
+ "libtasn1-6": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libtext-charwidth-perl": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), perl-base (>= 5.40.0-6), perlapi-5.40.0",
+  "Multi-Arch": "same"
+ },
+ "libtext-wrapi18n-perl": {
+  "Architecture": "all",
+  "Depends": "libtext-charwidth-perl"
+ },
+ "libthai-data": {
+  "Architecture": "all",
+  "Breaks": "libthai0 (<< 0.1.10)",
+  "Multi-Arch": "foreign"
+ },
+ "libthai0": {
+  "Architecture": "arm64",
+  "Depends": "libthai-data (>= 0.1.10), libc6 (>= 2.17), libdatrie1 (>= 0.2.0)",
+  "Multi-Arch": "same"
+ },
+ "libtiff6": {
+  "Architecture": "arm64",
+  "Breaks": "libimager-perl (<< 1.022+dfsg)",
+  "Depends": "libc6 (>= 2.38), libdeflate0 (>= 1.0), libjbig0 (>= 2.0), libjpeg8 (>= 8c), liblerc4 (>= 3.0), liblzma5 (>= 5.1.1alpha+20120614), libwebp7 (>= 1.5.0), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same"
+ },
+ "libtinfo6": {
+  "Architecture": "arm64",
+  "Breaks": "tmux (<< 3.3a-4)",
+  "Depends": "libc6 (>= 2.42)",
+  "Multi-Arch": "same"
+ },
+ "libtirpc-common": {
+  "Architecture": "all",
+  "Breaks": "libtirpc1, libtirpc3t64 (<< 1.1.4-0.1~)",
+  "Multi-Arch": "foreign",
+  "Replaces": "libtirpc1, libtirpc3t64 (<< 1.1.4-0.1~)"
+ },
+ "libtirpc3t64": {
+  "Architecture": "arm64",
+  "Breaks": "libtirpc3 (<< 1.3.7-0.1), nfs-common (<< 1:1.2.8-7), nfs-kernel-server (<< 1:1.2.8-7)",
+  "Depends": "libc6 (>= 2.38), libgssapi-krb5-2 (>= 1.17), libtirpc-common (>= 1.3.7-0.1)",
+  "Multi-Arch": "same",
+  "Provides": "libtirpc3 (= 1.3.7-0.1)",
+  "Replaces": "libtirpc3"
+ },
+ "libtsan2": {
+  "Architecture": "arm64",
+  "Depends": "gcc-16-base (= 16-20260322-1ubuntu1.1), libc6 (>= 2.34), libgcc-s1 (>= 3.3)",
+  "Multi-Arch": "same"
+ },
+ "libubsan1": {
+  "Architecture": "arm64",
+  "Depends": "gcc-16-base (= 16-20260322-1ubuntu1.1), libc6 (>= 2.34), libgcc-s1 (>= 3.3), libstdc++6 (>= 4.1.1)",
+  "Multi-Arch": "same"
+ },
+ "libuchardet0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 4.1.1)",
+  "Multi-Arch": "same"
+ },
+ "libudev1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libunistring5": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34)",
+  "Multi-Arch": "same"
+ },
+ "libutempter0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34)",
+  "Multi-Arch": "same"
+ },
+ "libuuid1": {
+  "Architecture": "arm64",
+  "Breaks": "libuuid1t64 (<< 2.41.3-3ubuntu2.4)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same",
+  "Provides": "libuuid1t64 (= 2.41.3-3ubuntu2.4)",
+  "Replaces": "libuuid1t64"
+ },
+ "libuv1t64": {
+  "Architecture": "arm64",
+  "Breaks": "libuv1 (<< 1.48.0-1.1)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same",
+  "Provides": "libuv1 (= 1.51.0-2ubuntu1)",
+  "Replaces": "libuv1"
+ },
+ "libvulkan1": {
+  "Architecture": "arm64",
+  "Breaks": "libvulkan-dev (<< 1.1.70+dfsg1-2), vulkan-loader",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same",
+  "Replaces": "libvulkan-dev (<< 1.1.70+dfsg1-2), vulkan-loader"
+ },
+ "libwebp7": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34), libsharpyuv0 (>= 1.5.0)",
+  "Multi-Arch": "same"
+ },
+ "libwebpdemux2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libwebp7 (>= 1.5.0)",
+  "Multi-Arch": "same"
+ },
+ "libwebpmux3": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.29), libwebp7 (>= 1.5.0)",
+  "Multi-Arch": "same"
+ },
+ "libwrap0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libx11-6": {
+  "Architecture": "arm64",
+  "Breaks": "libx11-xcb1 (<< 2:1.7.0-2)",
+  "Depends": "libc6 (>= 2.38), libxcb1 (>= 1.11.1), libx11-data",
+  "Multi-Arch": "same"
+ },
+ "libx11-data": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "libx11-xcb1": {
+  "Architecture": "arm64",
+  "Depends": "libx11-6 (= 2:1.8.13-1ubuntu0.1)",
+  "Multi-Arch": "same"
+ },
+ "libxau6": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.33)",
+  "Multi-Arch": "same"
+ },
+ "libxaw7": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libx11-6, libxext6, libxmu6 (>= 2:1.1.3), libxpm4, libxt6t64",
+  "Multi-Arch": "same"
+ },
+ "libxcb-damage0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libxcb1",
+  "Multi-Arch": "same"
+ },
+ "libxcb-dri3-0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libxcb1 (>= 1.12)",
+  "Multi-Arch": "same"
+ },
+ "libxcb-glx0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libxcb1",
+  "Multi-Arch": "same"
+ },
+ "libxcb-present0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libxcb1",
+  "Multi-Arch": "same"
+ },
+ "libxcb-randr0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libxcb1 (>= 1.9.2)",
+  "Multi-Arch": "same"
+ },
+ "libxcb-render0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libxcb1 (>= 1.8)",
+  "Multi-Arch": "same"
+ },
+ "libxcb-shape0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libxcb1",
+  "Multi-Arch": "same"
+ },
+ "libxcb-shm0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libxcb1 (>= 1.12)",
+  "Multi-Arch": "same"
+ },
+ "libxcb-sync1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libxcb1",
+  "Multi-Arch": "same"
+ },
+ "libxcb-util1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libxcb1",
+  "Multi-Arch": "same"
+ },
+ "libxcb-xfixes0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libxcb1",
+  "Multi-Arch": "same"
+ },
+ "libxcb1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libxau6 (>= 1:1.0.11), libxdmcp6 (>= 1:1.1.5)",
+  "Multi-Arch": "same"
+ },
+ "libxcomposite1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6 (>= 2:1.4.99.1)",
+  "Multi-Arch": "same"
+ },
+ "libxcursor1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libx11-6 (>= 2:1.4.99.1), libxfixes3, libxrender1 (>= 1:0.9.12)",
+  "Multi-Arch": "same"
+ },
+ "libxcvt0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libxdamage1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6 (>= 2:1.4.99.1)",
+  "Multi-Arch": "same"
+ },
+ "libxdmcp6": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.36)",
+  "Multi-Arch": "same"
+ },
+ "libxdo3": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6, libxinerama1 (>= 2:1.1.4), libxkbcommon0 (>= 0.5.0), libxtst6 (>= 2:1.2.5)",
+  "Multi-Arch": "same"
+ },
+ "libxext6": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6 (>= 2:1.6.0)",
+  "Multi-Arch": "same"
+ },
+ "libxfixes3": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6 (>= 2:1.6.0)",
+  "Multi-Arch": "same"
+ },
+ "libxfont2": {
+  "Architecture": "arm64",
+  "Breaks": "xfs (<< 1:1.1.4)",
+  "Depends": "libbz2-1.0, libc6 (>= 2.38), libfontenc1 (>= 1:1.1.8), libfreetype6 (>= 2.2.1), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same"
+ },
+ "libxft2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.3.5), libx11-6, libxrender1 (>= 1:0.9.12)",
+  "Multi-Arch": "same"
+ },
+ "libxi6": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6 (>= 2:1.6.0), libxext6",
+  "Multi-Arch": "same"
+ },
+ "libxinerama1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6 (>= 2:1.6.0), libxext6",
+  "Multi-Arch": "same"
+ },
+ "libxkbcommon0": {
+  "Architecture": "arm64",
+  "Depends": "xkb-data, libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libxkbfile1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libx11-6",
+  "Multi-Arch": "same"
+ },
+ "libxml2-16": {
+  "Architecture": "arm64",
+  "Breaks": "libxml-libxml-perl (<< 2.0207+dfsg+really+2.0134-3~)",
+  "Conflicts": "w3c-dtd-xhtml",
+  "Depends": "libc6 (>= 2.38), zlib1g (>= 1:1.2.2.3)",
+  "Multi-Arch": "same"
+ },
+ "libxmu6": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libx11-6, libxext6, libxt6t64",
+  "Multi-Arch": "same"
+ },
+ "libxmuu1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6",
+  "Multi-Arch": "same"
+ },
+ "libxpm4": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libx11-6",
+  "Multi-Arch": "same"
+ },
+ "libxrandr2": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6 (>= 2:1.6.0), libxext6, libxrender1 (>= 1:0.9.12)",
+  "Multi-Arch": "same"
+ },
+ "libxrender1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6 (>= 2:1.6.0)",
+  "Multi-Arch": "same"
+ },
+ "libxres1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6 (>= 2:1.6.0), libxext6",
+  "Multi-Arch": "same"
+ },
+ "libxshmfence1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libxt6t64": {
+  "Architecture": "arm64",
+  "Breaks": "libxt6 (<< 1:1.2.1-1.3build1)",
+  "Depends": "libc6 (>= 2.38), libice6 (>= 1:1.0.0), libsm6 (>= 2:1.2.6), libx11-6",
+  "Multi-Arch": "same",
+  "Provides": "libxt6 (= 1:1.2.1-1.3build1)",
+  "Replaces": "libxt6"
+ },
+ "libxtables12": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "same"
+ },
+ "libxtst6": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6 (>= 2:1.6.0), libxext6, x11-common",
+  "Multi-Arch": "same"
+ },
+ "libxv1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6 (>= 2:1.6.0), libxext6",
+  "Multi-Arch": "same"
+ },
+ "libxxf86dga1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34), libx11-6 (>= 2:1.6.0), libxext6",
+  "Multi-Arch": "same"
+ },
+ "libxxf86vm1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17), libx11-6 (>= 2:1.6.0), libxext6",
+  "Multi-Arch": "same"
+ },
+ "libxxhash0": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same"
+ },
+ "libz3-4": {
+  "Architecture": "arm64",
+  "Breaks": "libz3-dev (<< 4.4.1)",
+  "Depends": "libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 14)",
+  "Multi-Arch": "same",
+  "Replaces": "libz3-dev (<< 4.4.1)"
+ },
+ "libzstd1": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.34)",
+  "Multi-Arch": "same"
+ },
+ "linux-libc-dev": {
+  "Architecture": "arm64",
+  "Conflicts": "linux-kernel-headers",
+  "Multi-Arch": "same",
+  "Provides": "aufs-dev, linux-kernel-headers",
+  "Replaces": "linux-kernel-headers"
+ },
+ "llvm-21-linker-tools": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libgcc-s1 (>= 3.0), libllvm21 (>= 1:21.1.0), libstdc++6 (>= 11)"
+ },
+ "login.defs": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign",
+  "Replaces": "login (<< 1:4.16.0-2~)"
+ },
+ "lsb-base": {
+  "Architecture": "all",
+  "Depends": "sysvinit-utils (>= 3.05-4~)",
+  "Multi-Arch": "foreign"
+ },
+ "make": {
+  "Architecture": "arm64",
+  "Conflicts": "make-guile",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "allowed",
+  "Replaces": "make-guile"
+ },
+ "man-db": {
+  "Architecture": "arm64",
+  "Conflicts": "man",
+  "Depends": "bsdextrautils | bsdmainutils (<< 12.1.1~), groff-base, debconf (>= 0.5) | debconf-2.0, libc6 (>= 2.38), libgdbm6t64 (>= 1.16), libpipeline1 (>= 1.5.0), libseccomp2 (>= 2.1.0), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "foreign",
+  "Provides": "man, man-browser",
+  "Replaces": "man"
+ },
+ "mawk": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "foreign",
+  "Provides": "awk"
+ },
+ "media-types": {
+  "Architecture": "all",
+  "Breaks": "mime-support (<< 3.65)",
+  "Multi-Arch": "foreign",
+  "Replaces": "mime-support (<< 3.65)"
+ },
+ "mesa-libgallium": {
+  "Architecture": "arm64",
+  "Breaks": "mesa-va-drivers (<< 25.2.8-3), mesa-vdpau-drivers (<< 25.2.8-3)",
+  "Depends": "libc6 (>= 2.43), libdrm-amdgpu1 (>= 2.4.134-3~), libdrm2 (>= 2.4.134-3~), libelf1t64 (>= 0.142), libexpat1 (>= 2.0.1), libgcc-s1 (>= 3.0), libllvm22 (>= 1:22.1.0), libsensors5 (>= 1:3.5.0), libstdc++6 (>= 11), libx11-xcb1, libxcb-dri3-0 (>= 1.13), libxcb-present0, libxcb-randr0, libxcb-sync1, libxcb-xfixes0, libxcb1 (>= 1.9.2), libxshmfence1, libzstd1 (>= 1.5.5), zlib1g (>= 1:1.2.3.4)",
+  "Multi-Arch": "same",
+  "Provides": "libglapi-mesa, mesa-va-drivers, mesa-vdpau-drivers, va-driver",
+  "Replaces": "mesa-va-drivers (<< 25.2.8-3), mesa-vdpau-drivers (<< 25.2.8-3)"
+ },
+ "mount": {
+  "Architecture": "arm64",
+  "Multi-Arch": "foreign",
+  "Pre-Depends": "libblkid1 (= 2.41.3-3ubuntu2.4), libc6 (>= 2.38), libmount1 (= 2.41.3-3ubuntu2.4), libselinux1 (>= 3.1~), libsmartcols1 (= 2.41.3-3ubuntu2.4)"
+ },
+ "netbase": {
+  "Architecture": "all",
+  "Breaks": "ebtables (<< 2.0.11-2)",
+  "Multi-Arch": "foreign",
+  "Replaces": "ebtables (<< 2.0.11-2)"
+ },
+ "nftables": {
+  "Architecture": "arm64",
+  "Depends": "libnftables1 (= 1.1.6-1), libc6 (>= 2.34), libedit2 (>= 3.1-20130611-0)"
+ },
+ "ninja-build": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 13.1)",
+  "Multi-Arch": "foreign"
+ },
+ "openbox": {
+  "Architecture": "arm64",
+  "Breaks": "openbox-theme-breeze (<< 1.0)",
+  "Depends": "libc6 (>= 2.38), libglib2.0-0t64 (>= 2.76.0), libice6 (>= 1:1.0.0), libobrender32 (>= 3.6.0), libobt2 (>= 3.6.0), libsm6 (>= 2:1.2.6), libstartup-notification0 (>= 0.7), libx11-6, libxau6 (>= 1:1.0.11), libxcursor1 (>> 1.1.2), libxext6, libxi6 (>= 2:1.2.99.4), libxinerama1 (>= 2:1.1.4), libxrandr2, python3",
+  "Provides": "x-session-manager, x-window-manager"
+ },
+ "openjdk-21-jdk-headless": {
+  "Architecture": "arm64",
+  "Breaks": "openjdk-17-jre-headless (<< 17~10), openjdk-21-jre-headless (<< 21~27ea)",
+  "Depends": "openjdk-21-jre-headless (= 21.0.13.1+2-1~26.04.1), libc6 (>= 2.34), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "same",
+  "Provides": "java-compiler, java-sdk-headless (= 21), java10-sdk-headless, java11-sdk-headless, java12-sdk-headless, java13-sdk-headless, java14-sdk-headless, java15-sdk-headless, java16-sdk-headless, java17-sdk-headless, java18-sdk-headless, java19-sdk-headless, java2-sdk-headless, java20-sdk-headless, java21-sdk-headless, java5-sdk-headless, java6-sdk-headless, java7-sdk-headless, java8-sdk-headless, java9-sdk-headless",
+  "Replaces": "openjdk-17-jre-headless (<< 17~10), openjdk-21-jre-headless (<< 21~27ea)"
+ },
+ "openjdk-21-jre-headless": {
+  "Architecture": "arm64",
+  "Breaks": "clojure1.8 (<= 1.8.0-7ubuntu1~)",
+  "Conflicts": "openjdk-11-jdk-headless (<< 11~18-2), oracle-java11-installer",
+  "Depends": "ca-certificates-java (>= 20190405~), java-common (>= 0.28), liblcms2-2 (>= 2.8), libjpeg8 (>= 8c), libnss3 (>= 2:3.17.1), util-linux (>= 2.26.2-4), libc6 (>= 2.42), libgcc-s1 (>= 3.0), libpcsclite1 (>= 1.3.0), libstdc++6 (>= 5), zlib1g (>= 1:1.2.2)",
+  "Multi-Arch": "same",
+  "Provides": "java-runtime-headless (= 21), java10-runtime-headless, java11-runtime-headless, java12-runtime-headless, java13-runtime-headless, java14-runtime-headless, java15-runtime-headless, java16-runtime-headless, java17-runtime-headless, java19-runtime-headless, java2-runtime-headless, java20-runtime-headless, java21-runtime-headless, java5-runtime-headless, java6-runtime-headless, java7-runtime-headless, java8-runtime-headless, java9-runtime-headless",
+  "Replaces": "openjdk-11-jdk-headless (<< 11~18-2)"
+ },
+ "openssh-client": {
+  "Architecture": "arm64",
+  "Breaks": "openssh-sk-helper",
+  "Depends": "adduser, init-system-helpers (>= 1.66~), passwd, libc6 (>= 2.42), libedit2 (>= 2.11-20080614-0), libfido2-1 (>= 1.8.0), libgssapi-krb5-2 (>= 1.17), libselinux1 (>= 3.1~), libssl3t64 (>= 3.0.0), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "foreign",
+  "Provides": "ssh-client",
+  "Replaces": "openssh-sk-helper, ssh, ssh-krb5"
+ },
+ "openssh-server": {
+  "Architecture": "arm64",
+  "Depends": "libpam-modules, libpam-runtime, lsb-base, openssh-client (= 1:10.2p1-2ubuntu3.8), openssh-sftp-server, procps, ucf, debconf (>= 0.5) | debconf-2.0, systemd | systemd-standalone-sysusers | systemd-sysusers, libaudit1 (>= 1:2.2.1), libc6 (>= 2.42), libcom-err2 (>= 1.43.9), libcrypt1 (>= 1:4.1.0), libgssapi-krb5-2 (>= 1.17), libkrb5-3 (>= 1.13~alpha1+dfsg), libpam0g (>= 0.99.7.1), libselinux1 (>= 3.1~), libssl3t64 (>= 3.0.0), libwrap0 (>= 7.6-4~), zlib1g (>= 1:1.1.4)",
+  "Multi-Arch": "foreign",
+  "Provides": "ssh-server",
+  "Replaces": "openssh-client (<< 1:7.9p1-8), ssh, ssh-krb5"
+ },
+ "openssh-sftp-server": {
+  "Architecture": "arm64",
+  "Breaks": "openssh-server (<< 1:6.5p1-5)",
+  "Depends": "openssh-client (= 1:10.2p1-2ubuntu3.8), libc6 (>= 2.38)",
+  "Multi-Arch": "foreign",
+  "Replaces": "openssh-server (<< 1:6.5p1-5)"
+ },
+ "openssl": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libssl3t64 (>= 3.5.0)",
+  "Multi-Arch": "foreign"
+ },
+ "openssl-provider-legacy": {
+  "Architecture": "arm64",
+  "Breaks": "libssl3 (<< 3.3.1-5), libssl3t64 (<< 3.3.1-5)",
+  "Depends": "libc6 (>= 2.38), libssl3t64 (>= 3.0.3)",
+  "Multi-Arch": "foreign",
+  "Replaces": "libssl3 (<< 3.3.1-5), libssl3t64 (<< 3.3.1-5)"
+ },
+ "passwd": {
+  "Architecture": "arm64",
+  "Depends": "base-passwd (>= 3.6.4), libpam-modules, login.defs, libacl1 (>= 2.2.23), libaudit1 (>= 1:2.2.1), libbsd0 (>= 0.11.0), libc6 (>= 2.43), libcrypt1 (>= 1:4.1.0), libpam0g (>= 0.99.7.1), libselinux1 (>= 3.1~), libsemanage2 (>= 2.0.32)",
+  "Multi-Arch": "foreign",
+  "Replaces": "login (<< 1:4.16.0-2~)"
+ },
+ "perl": {
+  "Architecture": "arm64",
+  "Breaks": "apt-show-versions (<< 0.22.10), libdist-inkt-perl (<< 0.024-5), libmarc-charset-perl (<< 1.35-3), libperl-dev (<< 5.24.0~), perl-doc (<< 5.40.1-1), perl-modules-5.22, perl-modules-5.24, perl-modules-5.26 (<< 5.26.2-5)",
+  "Conflicts": "libjson-pp-perl (<< 2.27200-2)",
+  "Depends": "perl-base (= 5.40.1-7ubuntu0.7), perl-modules-5.40 (>= 5.40.1-7ubuntu0.7), libperl5.40 (= 5.40.1-7ubuntu0.7)",
+  "Multi-Arch": "allowed",
+  "Provides": "libansicolor-perl (= 5.01), libarchive-tar-perl (= 3.02.001), libattribute-handlers-perl (= 1.03), libautodie-perl (= 2.37), libcompress-raw-bzip2-perl (= 2.212), libcompress-raw-zlib-perl (= 2.212), libcompress-zlib-perl (= 2.212), libcpan-meta-perl (= 2.150010), libcpan-meta-requirements-perl (= 2.143), libcpan-meta-yaml-perl (= 0.018), libdigest-md5-perl (= 2.58.01), libdigest-perl (= 1.20), libdigest-sha-perl (= 6.04), libencode-perl (= 3.21), libexperimental-perl (= 0.032), libextutils-cbuilder-perl (= 0.280240), libextutils-command-perl (= 7.70), libextutils-install-perl (= 2.22), libextutils-parsexs-perl (= 3.510000), libfile-spec-perl (= 3.9100), libhttp-tiny-perl (= 0.088), libi18n-langtags-perl (= 0.45), libio-compress-base-perl (= 2.212), libio-compress-bzip2-perl (= 2.212), libio-compress-perl (= 2.212), libio-compress-zlib-perl (= 2.212), libio-zlib-perl (= 1.15), libjson-pp-perl (= 4.16000), liblocale-maketext-perl (= 1.33), liblocale-maketext-simple-perl (= 0.21.01), libmath-bigint-perl (= 2.003002), libmath-complex-perl (= 1.6200), libmime-base64-perl (= 3.16.01), libmodule-corelist-perl (= 5.20250118.40), libmodule-load-conditional-perl (= 0.74), libmodule-load-perl (= 0.36), libmodule-metadata-perl (= 1.000038), libnet-perl (= 1:3.15), libnet-ping-perl (= 2.76), libparams-check-perl (= 0.38), libparent-perl (= 0.241), libparse-cpan-meta-perl (= 2.150010), libperl-ostype-perl (= 1.010), libpod-escapes-perl (= 1.07), libpod-simple-perl (= 3.45), libstorable-perl (= 3.32), libsys-syslog-perl (= 0.36), libterm-table-perl (= 0.018), libtest-harness-perl (= 3.48), libtest-simple-perl (= 1.302199), libtest-tester-perl (= 1.302199), libtest-use-ok-perl (= 1.302199), libtext-balanced-perl (= 2.06), libthread-queue-perl (= 3.14), libthreads-perl (= 2.40), libthreads-shared-perl (= 1.69), libtime-hires-perl (= 1.9777), libtime-local-perl (= 1.3500), libtime-piece-perl (= 1.3401.01), libunicode-collate-perl (= 1.31), libversion-perl (= 1:0.9930), libversion-requirements-perl, podlators-perl (= 5.01.02)",
+  "Replaces": "perl-base (<< 5.36.0-2), perl-modules (<< 5.22.0~)"
+ },
+ "perl-base": {
+  "Architecture": "arm64",
+  "Breaks": "amanda-common (<< 1:3.3.9-2), backuppc (<< 4.4.0-7~), bucardo (<< 5.5.0-1.1), debconf (<< 1.5.61), dh-haskell (<< 0.3), duck (<< 0.14.1), intltool (<< 0.51.0-4), kio-perldoc (<< 20.04.1-1), latexml (<< 0.8.4-2), libdevel-mat-dumper-perl (<< 0.42-3), libencode-arabic-perl (<< 14.2-2), libexception-class-perl (<< 1.42), libfile-path-perl (<< 2.18), libfile-spec-perl (<< 3.9100), libfile-temp-perl (<< 0.2311), libgnupg-interface-perl (<< 1.02-4), libio-socket-ip-perl (<< 0.42), liblexical-failure-perl (<< 0.001000), libmp3-tag-perl (<< 1.13-1.2), libnumber-format-perl (<< 1.76), libsbuild-perl (<< 0.67.0-1), libscalar-list-utils-perl (<< 1:1.63), libsocket-perl (<< 2.038), libur-perl (<< 0.470+ds-3), libxsloader-perl (<< 0.32), mailagent (<< 1:3.1-81-2), perl (<< 5.40.1~), perl-modules (<< 5.40.1~), pod2pdf (<< 0.42-5.1), slic3r (<< 1.2.9+dfsg-6.1), slic3r-prusa (<< 1.37.0+dfsg-1.1), texinfo (<< 6.1.0.dfsg.1-8)",
+  "Conflicts": "defoma (<< 0.11.12), doc-base (<< 0.10.3), mono-gac (<< 2.10.8.1-3), safe-rm (<< 0.8), update-inetd (<< 4.41)",
+  "Essential": "yes",
+  "Pre-Depends": "libc6 (>= 2.43), libcrypt1 (>= 1:4.1.0)",
+  "Provides": "libfile-path-perl (= 2.18), libfile-temp-perl (= 0.2311), libio-socket-ip-perl (= 0.42), libscalar-list-utils-perl (= 1:1.63), libsocket-perl (= 2.038), libxsloader-perl (= 0.32), perlapi-5.40.0, perlapi-5.40.1",
+  "Replaces": "libfile-path-perl (<< 2.18), libfile-temp-perl (<< 0.2311), libio-socket-ip-perl (<< 0.42), libscalar-list-utils-perl (<< 1:1.63), libsocket-perl (<< 2.038), libxsloader-perl (<< 0.32), perl (<< 5.10.1-12), perl-modules (<< 5.20.1-3)"
+ },
+ "perl-modules-5.40": {
+  "Architecture": "all",
+  "Breaks": "libansicolor-perl (<< 5.01), libarchive-tar-perl (<< 3.02.001), libattribute-handlers-perl (<< 1.03), libautodie-perl (<< 2.37), libcpan-meta-perl (<< 2.150010), libcpan-meta-requirements-perl (<< 2.143), libcpan-meta-yaml-perl (<< 0.018), libdigest-perl (<< 1.20), libexperimental-perl (<< 0.032), libextutils-cbuilder-perl (<< 0.280240), libextutils-command-perl (<< 7.70), libextutils-install-perl (<< 2.22), libextutils-parsexs-perl (<< 3.510000), libfile-spec-perl (<< 3.9100), libhttp-tiny-perl (<< 0.088), libi18n-langtags-perl (<< 0.45), libio-zlib-perl (<< 1.15), libjson-pp-perl (<< 4.16000), liblocale-maketext-perl (<< 1.33), liblocale-maketext-simple-perl (<< 0.21.01), libmath-bigint-perl (<< 2.003002), libmath-complex-perl (<< 1.6200), libmodule-corelist-perl (<< 5.20250118.40), libmodule-load-conditional-perl (<< 0.74), libmodule-load-perl (<< 0.36), libmodule-metadata-perl (<< 1.000038), libnet-perl (<< 1:3.15), libnet-ping-perl (<< 2.76), libparams-check-perl (<< 0.38), libparent-perl (<< 0.241), libparse-cpan-meta-perl (<< 2.150010), libperl-ostype-perl (<< 1.010), libpod-escapes-perl (<< 1.07), libpod-simple-perl (<< 3.45), libterm-table-perl (<< 0.018), libtest-harness-perl (<< 3.48), libtest-simple-perl (<< 1.302199), libtest-tester-perl (<< 1.302199), libtest-use-ok-perl (<< 1.302199), libtest2-suite-perl (<< 0.000162), libtext-balanced-perl (<< 2.06), libthread-queue-perl (<< 3.14), libtime-local-perl (<< 1.3500), libunicode-collate-perl (<< 1.31), libversion-perl (<< 1:0.9930), maildirsync (<< 1.2-2.1), perl (<< 5.40.1~), podlators-perl (<< 5.01.02)",
+  "Conflicts": "perl-modules (<< 5.22.0~)",
+  "Depends": "perl-base (>= 5.40.1-1)",
+  "Multi-Arch": "foreign",
+  "Provides": "perl-modules",
+  "Replaces": "libansicolor-perl (<< 5.01), libarchive-tar-perl (<< 3.02.001), libattribute-handlers-perl (<< 1.03), libautodie-perl (<< 2.37), libcpan-meta-perl (<< 2.150010), libcpan-meta-requirements-perl (<< 2.143), libcpan-meta-yaml-perl (<< 0.018), libdigest-perl (<< 1.20), libexperimental-perl (<< 0.032), libextutils-cbuilder-perl (<< 0.280240), libextutils-command-perl (<< 7.70), libextutils-install-perl (<< 2.22), libextutils-parsexs-perl (<< 3.510000), libfile-spec-perl (<< 3.9100), libhttp-tiny-perl (<< 0.088), libi18n-langtags-perl (<< 0.45), libio-zlib-perl (<< 1.15), libjson-pp-perl (<< 4.16000), liblocale-maketext-perl (<< 1.33), liblocale-maketext-simple-perl (<< 0.21.01), libmath-bigint-perl (<< 2.003002), libmath-complex-perl (<< 1.6200), libmodule-corelist-perl (<< 5.20250118.40), libmodule-load-conditional-perl (<< 0.74), libmodule-load-perl (<< 0.36), libmodule-metadata-perl (<< 1.000038), libnet-perl (<< 1:3.15), libnet-ping-perl (<< 2.76), libparams-check-perl (<< 0.38), libparent-perl (<< 0.241), libparse-cpan-meta-perl (<< 2.150010), libperl-ostype-perl (<< 1.010), libpod-escapes-perl (<< 1.07), libpod-simple-perl (<< 3.45), libterm-table-perl (<< 0.018), libtest-harness-perl (<< 3.48), libtest-simple-perl (<< 1.302199), libtest-tester-perl (<< 1.302199), libtest-use-ok-perl (<< 1.302199), libtest2-suite-perl (<< 0.000162), libtext-balanced-perl (<< 2.06), libthread-queue-perl (<< 3.14), libtime-local-perl (<< 1.3500), libunicode-collate-perl (<< 1.31), libversion-perl (<< 1:0.9930), perl-base (<< 5.22.0~), perl-modules, podlators-perl (<< 5.01.02)"
+ },
+ "pkg-config": {
+  "Architecture": "arm64",
+  "Depends": "pkgconf (>= 2.5.1-4)",
+  "Multi-Arch": "same"
+ },
+ "pkgconf": {
+  "Architecture": "arm64",
+  "Breaks": "pkg-config (<< 1.8)",
+  "Depends": "pkgconf-bin (>= 2.5.1-4)",
+  "Multi-Arch": "same",
+  "Provides": "pkg-config (= 2.5.1-4)",
+  "Replaces": "pkg-config (<< 1.8)"
+ },
+ "pkgconf-bin": {
+  "Architecture": "arm64",
+  "Breaks": "pkgconf (<< 1.8.0-2~)",
+  "Depends": "libc6 (>= 2.34), libpkgconf7 (>= 2.5.1)",
+  "Multi-Arch": "foreign",
+  "Replaces": "pkg-config (<< 1.8), pkgconf (<< 1.8.0-2~)"
+ },
+ "poppler-data": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign",
+  "Pre-Depends": "dpkg (>= 1.15.6~)"
+ },
+ "procps": {
+  "Architecture": "arm64",
+  "Breaks": "manpages-de (<< 4.9.1-2), manpages-fr (<< 4.9.1-2), manpages-fr-extra (<< 20151231+nmu1), manpages-pl (<< 1:4.9.1-2)",
+  "Depends": "libc6 (>= 2.42), libncursesw6 (>= 6), libproc2-0 (>= 2:4.0.4), libsystemd0 (>= 254), libtinfo6 (>= 6), init-system-helpers (>= 1.29~)",
+  "Multi-Arch": "foreign",
+  "Provides": "watch",
+  "Replaces": "manpages-de (<< 4.9.1-2), manpages-fr (<< 4.9.1-2), manpages-fr-extra (<< 20151231+nmu1), manpages-pl (<< 1:4.9.1-2)"
+ },
+ "python3": {
+  "Architecture": "arm64",
+  "Conflicts": "python3-distutils",
+  "Depends": "python3.14 (>= 3.14.3), libpython3-stdlib (= 3.14.3-0ubuntu2)",
+  "Multi-Arch": "allowed",
+  "Pre-Depends": "python3-minimal (= 3.14.3-0ubuntu2)",
+  "Provides": "python3-profiler, python3-supported-max (= 3.14), python3-supported-min (= 3.14)",
+  "Replaces": "python3-minimal (<< 3.1.2-2)"
+ },
+ "python3-minimal": {
+  "Architecture": "arm64",
+  "Multi-Arch": "allowed",
+  "Pre-Depends": "python3.14-minimal (>= 3.14.3)"
+ },
+ "python3-pip-whl": {
+  "Architecture": "all",
+  "Breaks": "python-pip-whl (<< 21.3.1+dfsg-2~)",
+  "Depends": "ca-certificates",
+  "Multi-Arch": "foreign",
+  "Replaces": "python-pip-whl (<< 21.3.1+dfsg-2~)"
+ },
+ "python3-setuptools-whl": {
+  "Architecture": "all",
+  "Breaks": "python-pip-whl (<< 21.3.1+dfsg-2~)",
+  "Replaces": "python-pip-whl (<< 21.3.1+dfsg-2~)"
+ },
+ "python3-venv": {
+  "Architecture": "arm64",
+  "Depends": "python3.14-venv (>= 3.14.3), python3 (= 3.14.3-0ubuntu2)",
+  "Multi-Arch": "allowed"
+ },
+ "python3.14": {
+  "Architecture": "arm64",
+  "Breaks": "python3-all (<< 3.6.5~rc1-1), python3-dev (<< 3.6.5~rc1-1), python3-venv (<< 3.6.5-2)",
+  "Depends": "python3.14-minimal (= 3.14.4-1ubuntu0.2), libpython3.14-stdlib (= 3.14.4-1ubuntu0.2), media-types | mime-support, tzdata",
+  "Multi-Arch": "allowed"
+ },
+ "python3.14-minimal": {
+  "Architecture": "arm64",
+  "Conflicts": "binfmt-support (<< 1.1.2)",
+  "Depends": "libpython3.14-minimal (= 3.14.4-1ubuntu0.2), libexpat1 (>= 2.7.2), zlib1g (>= 1:1.2.0)",
+  "Multi-Arch": "allowed",
+  "Pre-Depends": "libc6 (>= 2.38)"
+ },
+ "python3.14-venv": {
+  "Architecture": "arm64",
+  "Breaks": "python3-pip (<< 1.5.6-4)",
+  "Depends": "python3.14 (= 3.14.4-1ubuntu0.2), python3-pip-whl (>= 22.2), python3-setuptools-whl (>= 70.1)",
+  "Multi-Arch": "allowed"
+ },
+ "readline-common": {
+  "Architecture": "all",
+  "Conflicts": "libreadline-common, libreadline5 (<< 5.0-11)",
+  "Multi-Arch": "foreign",
+  "Replaces": "libreadline-common, libreadline4 (<< 4.3-16), libreadline5 (<< 5.0-11)"
+ },
+ "rootlesskit": {
+  "Architecture": "arm64",
+  "Depends": "uidmap, libc6 (>= 2.34)"
+ },
+ "rpcsvc-proto": {
+  "Architecture": "arm64",
+  "Breaks": "libc-dev-bin (<< 2.31-14), libc6-dev (<< 2.31-14)",
+  "Depends": "libc6 (>= 2.38)",
+  "Multi-Arch": "foreign",
+  "Replaces": "libc-dev-bin (<< 2.31-14), libc6-dev (<< 2.31-14)"
+ },
+ "runc": {
+  "Architecture": "arm64",
+  "Conflicts": "runc",
+  "Depends": "libc6 (>= 2.38), libseccomp2 (>= 2.6.0)",
+  "Replaces": "runc"
+ },
+ "rustc": {
+  "Architecture": "arm64",
+  "Depends": "rustc-1.93",
+  "Multi-Arch": "allowed"
+ },
+ "rustc-1.93": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.39), libgcc-s1 (>= 4.2), libllvm21 (>= 1:21.1.0), libstdc++6 (>= 5.2), libstd-rust-1.93-dev (= 1.93.1+dfsg-0ubuntu6), gcc, libc-dev, binutils (>= 2.26)",
+  "Multi-Arch": "allowed"
+ },
+ "sed": {
+  "Architecture": "arm64",
+  "Essential": "yes",
+  "Multi-Arch": "foreign",
+  "Pre-Depends": "libacl1 (>= 2.2.23), libc6 (>= 2.38), libselinux1 (>= 3.1~)"
+ },
+ "sensible-utils": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "shared-mime-info": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libglib2.0-0t64 (>= 2.76.0), libstdc++6 (>= 12), libxml2-16 (>= 2.14.1)",
+  "Multi-Arch": "foreign"
+ },
+ "slirp4netns": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libglib2.0-0t64 (>= 2.28.0), libseccomp2 (>= 2.3.0), libslirp0 (>= 4.1.0)"
+ },
+ "sudo": {
+  "Architecture": "arm64",
+  "Conflicts": "sudo-ldap",
+  "Depends": "libpam-modules, libapparmor1 (>= 2.7.0~beta1+bzr1772), libaudit1 (>= 1:2.2.1), libc6 (>= 2.42), libpam0g (>= 0.99.7.1), libselinux1 (>= 3.1~), libssl3t64 (>= 3.0.0), zlib1g (>= 1:1.2.0.2)",
+  "Multi-Arch": "foreign",
+  "Pre-Depends": "sudo-common",
+  "Replaces": "sudo-ldap"
+ },
+ "sudo-common": {
+  "Architecture": "all",
+  "Breaks": "sudo (<< 1.9.17p2-1ubuntu2~)",
+  "Multi-Arch": "foreign",
+  "Replaces": "sudo (<< 1.9.17p2-1ubuntu2~)"
+ },
+ "sudo-rs": {
+  "Architecture": "arm64",
+  "Depends": "python3:any, sudo-common, libc6 (>= 2.39), libgcc-s1 (>= 4.2), libpam0g (>= 0.99.7.1)"
+ },
+ "systemd": {
+  "Architecture": "arm64",
+  "Breaks": "dracut-core (<< 102-2~), less (<< 563), sicherboot (<< 0.1.6)",
+  "Conflicts": "consolekit, elogind, libpam-ck-connector, opensysusers (<< 0.7.3-4.1~), systemctl, systemd-shim",
+  "Depends": "libc6 (>= 2.41), libssl3t64 (>= 3.4.0), libsystemd0 (= 259.9-0ubuntu0.1), mount",
+  "Multi-Arch": "foreign",
+  "Pre-Depends": "libc6 (>= 2.38), libsystemd-shared (= 259.9-0ubuntu0.1)",
+  "Provides": "systemd-sysusers (= 259.9-0ubuntu0.1), systemd-tmpfiles (= 259.9-0ubuntu0.1)"
+ },
+ "systemd-sysv": {
+  "Architecture": "arm64",
+  "Conflicts": "bfh-container (<< 20211009-22~), file-rc, finit-sysv, initscripts, insserv, molly-guard (<< 0.8.2~), orphan-sysvinit-scripts, runit-init, startpar, systemd-shim, sysv-rc, sysvinit-core",
+  "Depends": "systemd (= 259.9-0ubuntu0.1)",
+  "Multi-Arch": "foreign",
+  "Pre-Depends": "systemd",
+  "Protected": "yes",
+  "Replaces": "sysvinit-core"
+ },
+ "sysvinit-utils": {
+  "Architecture": "arm64",
+  "Conflicts": "lsb-base (<< 11.3~)",
+  "Depends": "libc6 (>= 2.38)",
+  "Essential": "yes",
+  "Multi-Arch": "foreign",
+  "Provides": "lsb-base (= 11.1.0)",
+  "Replaces": "lsb-base"
+ },
+ "tar": {
+  "Architecture": "arm64",
+  "Breaks": "dpkg-dev (<< 1.14.26)",
+  "Conflicts": "cpio (<= 2.4.2-38)",
+  "Essential": "yes",
+  "Multi-Arch": "foreign",
+  "Pre-Depends": "libacl1 (>= 2.2.23), libc6 (>= 2.43), libselinux1 (>= 3.1~)",
+  "Replaces": "cpio (<< 2.4.2-39)"
+ },
+ "tigervnc-common": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 5.2), libx11-6 (>= 2:1.4.99.1)"
+ },
+ "tigervnc-standalone-server": {
+  "Architecture": "arm64",
+  "Depends": "xkb-data, x11-xkb-utils, xauth, tigervnc-common (= 1.15.0+dfsg-2build1), libaudit1 (>= 1:2.2.1), libc6 (>= 2.38), libgbm1 (>= 17.3.0~rc1), libgcc-s1 (>= 3.3.1), libgl1 (>= 1.3.2), libgmp10 (>= 2:6.3.0+dfsg), libgnutls30t64 (>= 3.8.1), libhogweed6t64, libjpeg8 (>= 8c), libnettle8t64, libpam0g (>= 0.99.7.1), libpixman-1-0 (>= 0.30.0), libselinux1 (>= 3.1~), libstdc++6 (>= 14), libsystemd0, libxau6 (>= 1:1.0.11), libxcvt0 (>= 0.1.0), libxdmcp6 (>= 1:1.1.5), libxfont2 (>= 1:2.0.1), libxshmfence1, zlib1g (>= 1:1.1.4), perl:any, libfile-readbackwards-perl (>= 1.05)",
+  "Provides": "vnc-server, xserver"
+ },
+ "tigervnc-tools": {
+  "Architecture": "arm64",
+  "Breaks": "tigervnc-common (<< 1.12)",
+  "Depends": "libc6 (>= 2.34), libgcc-s1 (>= 3.3.1), libstdc++6 (>= 5.2)",
+  "Replaces": "tigervnc-common (<< 1.12)"
+ },
+ "tzdata": {
+  "Architecture": "all",
+  "Breaks": "rust-coreutils (<< 0.5.0), tzdata-legacy (= 2023c-8), tzdata-legacy (= 2023c-9)",
+  "Depends": "debconf (>= 0.5) | debconf-2.0",
+  "Multi-Arch": "foreign",
+  "Provides": "tzdata-forky",
+  "Replaces": "tzdata-legacy (= 2023c-8), tzdata-legacy (= 2023c-9)"
+ },
+ "ucf": {
+  "Architecture": "all",
+  "Depends": "debconf (>= 0.5) | debconf-2.0, libtext-wrapi18n-perl, procps, sensible-utils",
+  "Multi-Arch": "foreign"
+ },
+ "uidmap": {
+  "Architecture": "arm64",
+  "Depends": "libaudit1 (>= 1:2.2.1), libc6 (>= 2.43), libselinux1 (>= 3.1~), libsubid5 (= 1:4.17.4-2ubuntu3.2)",
+  "Multi-Arch": "foreign"
+ },
+ "util-linux": {
+  "Architecture": "arm64",
+  "Breaks": "bsdutils (<< 1:2.41.1-4~), dracut (<< 108-6~)",
+  "Conflicts": "hardlink",
+  "Essential": "yes",
+  "Multi-Arch": "foreign",
+  "Pre-Depends": "libpam-modules, libpam-runtime, libblkid1 (= 2.41.3-3ubuntu2.4), libc6 (>= 2.42), libcap-ng0 (>= 0.7.9), libcrypt1 (>= 1:4.1.0), libmount1 (= 2.41.3-3ubuntu2.4), libpam0g (>= 0.99.7.1), libselinux1 (>= 3.1~), libsmartcols1 (= 2.41.3-3ubuntu2.4), libsystemd0, libtinfo6 (>= 6), libudev1 (>= 183), libuuid1 (= 2.41.3-3ubuntu2.4)",
+  "Provides": "hardlink",
+  "Replaces": "bsdutils (<< 1:2.41.1-4~), hardlink"
+ },
+ "x11-apps": {
+  "Architecture": "arm64",
+  "Conflicts": "bitmap, oclock, transset, x11perf, xbiff, xcalc, xclipboard, xclock, xconsole, xcursorgen, xditview, xeyes, xgc, xload, xlogo, xmag, xman, xmore, xwd, xwud",
+  "Depends": "libc6 (>= 2.38), libpng16-16t64 (>= 1.6.46), libsm6 (>= 2:1.2.6), libx11-6, libx11-xcb1, libxaw7 (>= 2:1.0.16), libxcb-damage0, libxcb-present0, libxcb-xfixes0, libxcb1, libxcursor1 (>> 1.1.2), libxext6, libxft2 (>> 2.1.1), libxi6 (>= 2:1.2.99.4), libxkbfile1 (>= 1:1.1.0), libxmu6 (>= 2:1.1.3), libxmuu1 (>= 2:1.1.3), libxrender1 (>= 1:0.9.12), libxt6t64 (>= 1:1.1.0), man-db",
+  "Replaces": "bitmap, oclock, transset, x11perf, xbiff, xcalc, xclipboard, xclock, xconsole, xcursorgen, xditview, xeyes, xgc, xload, xlogo, xmag, xman, xmore, xwd, xwud"
+ },
+ "x11-common": {
+  "Architecture": "all",
+  "Depends": "lsb-base",
+  "Multi-Arch": "foreign"
+ },
+ "x11-utils": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libfontconfig1 (>= 2.12.6), libgl1, libx11-6, libx11-xcb1, libxaw7 (>= 2:1.0.16), libxcb-shape0, libxcb1 (>= 1.6), libxcomposite1 (>= 1:0.4.6), libxext6, libxft2 (>> 2.1.1), libxi6, libxinerama1 (>= 2:1.1.4), libxkbfile1 (>= 1:1.1.0), libxmu6 (>= 2:1.1.3), libxmuu1 (>= 2:1.1.3), libxrandr2 (>= 2:1.2.0), libxrender1 (>= 1:0.9.12), libxt6t64 (>= 1:1.1.0), libxtst6 (>= 2:1.2.5), libxv1 (>= 2:1.0.13), libxxf86dga1 (>= 2:1.1.5), libxxf86vm1 (>= 1:1.1.4)",
+  "Multi-Arch": "foreign"
+ },
+ "x11-xkb-utils": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libx11-6, libxaw7 (>= 2:1.0.16), libxkbfile1 (>= 1:1.1.0), libxrandr2 (>= 2:1.2.99.2), libxt6t64",
+  "Multi-Arch": "foreign"
+ },
+ "xauth": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libx11-6, libxau6 (>= 1:1.0.11), libxext6, libxmuu1 (>= 2:1.1.3)",
+  "Multi-Arch": "foreign"
+ },
+ "xbitmaps": {
+  "Architecture": "all",
+  "Multi-Arch": "foreign"
+ },
+ "xclip": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libx11-6, libxmu6 (>= 2:1.1.3)"
+ },
+ "xdotool": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libx11-6, libxdo3 (>= 1:3.20150503.1)",
+  "Multi-Arch": "foreign"
+ },
+ "xfonts-encodings": {
+  "Architecture": "all",
+  "Depends": "x11-common",
+  "Multi-Arch": "foreign",
+  "Replaces": "xfonts-base (<< 1:1.0.0)"
+ },
+ "xfonts-utils": {
+  "Architecture": "arm64",
+  "Depends": "libc6 (>= 2.38), libfontenc1 (>= 1:1.1.8), libfreetype6 (>= 2.6), zlib1g (>= 1:1.1.4), x11-common, xfonts-encodings",
+  "Multi-Arch": "foreign"
+ },
+ "xkb-data": {
+  "Architecture": "all",
+  "Breaks": "x11-xkb-utils (<< 7.7+5)",
+  "Multi-Arch": "foreign"
+ },
+ "xterm": {
+  "Architecture": "arm64",
+  "Depends": "xbitmaps, libc6 (>= 2.38), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.2.1), libice6 (>= 1:1.0.0), libtinfo6 (>= 6), libutempter0 (>= 1.1.5), libx11-6, libxaw7 (>= 2:1.0.16), libxext6, libxft2 (>> 2.1.1), libxinerama1 (>= 2:1.1.4), libxmu6 (>= 2:1.1.3), libxpm4, libxt6t64",
+  "Multi-Arch": "foreign",
+  "Provides": "x-terminal-emulator"
+ },
+ "xz-utils": {
+  "Architecture": "arm64",
+  "Breaks": "lzip (<< 1.8~rc2), manpages-de (<< 4.17.0-2~bpo11+1), manpages-fr (<< 4.17.0-2~bpo11+1), pristine-tar (<< 1.50+nmu1)",
+  "Conflicts": "lzma (<< 9.22-1), xz-lzma",
+  "Depends": "libc6 (>= 2.34), liblzma5 (>= 5.6.2)",
+  "Multi-Arch": "foreign",
+  "Provides": "lzma",
+  "Replaces": "lzip (<< 1.8~rc2), manpages-de (<< 4.17.0-2~bpo11+1), manpages-fr (<< 4.17.0-2~bpo11+1), xz-lzma"
+ },
+ "zlib1g": {
+  "Architecture": "arm64",
+  "Breaks": "libxml2 (<< 2.7.6.dfsg-2), texlive-binaries (<< 2023.20230311.66589-8)",
+  "Conflicts": "zlib1 (<= 1:1.0.4-7)",
+  "Depends": "libc6 (>= 2.17)",
+  "Multi-Arch": "same",
+  "Provides": "libz1"
+ }
+}

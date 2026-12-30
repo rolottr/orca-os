@@ -1,12 +1,12 @@
-# Qualifying OrcaOS in disposable VMs
+# Qualifying OrcaOS in dedicated test VMs
 
-**Qualification is incomplete.** Review the selected commit and its supplier evidence independently. Use disposable guests, synthetic projects and blank virtual disks only. Only the enrolled SSH identity can log in. The guest account has passwordless sudo. Keep projects, credentials, host devices, agent sockets and real accounts out of the lab. Read [security](security.md) and [source and licensing](../NOTICE.md) first.
+**Qualification is incomplete.** Review the selected commit and its supplier evidence independently. Use dedicated test guests, synthetic projects and blank virtual disks only. Only the enrolled SSH identity can log in. The guest account has passwordless sudo. Keep projects, credentials, host devices, agent sockets and real accounts out of the lab. Read [security](security.md) and [source and licensing](../NOTICE.md) first.
 
 Use a non-root account with Git, Bash 3.2 or later, Python 3.9 or later and an isolated Docker environment with working resource limits. The Linux replay also needs cgroup v2 and non-root Docker access. The native Apple silicon path needs the macOS command line developer tools and a volume that supports file cloning. Run the Bash blocks in order in the same shell unless marked as alternatives or guest commands. Keep scratch outside the checkout on a volume with enough space. Choose a short absolute path without commas so Docker mounts and VM console sockets work.
 
 ## Verify the source
 
-Start in a clean Git checkout at the independently reviewed commit. Review `git ls-tree -r HEAD`, including new files under exported directories, executable modes and the complete license. No parent commit, remote, tag or submodule is required. A generic source ZIP lacks the revision metadata. Keep `REVISION` out of the checkout. The exporter creates it from HEAD and the runner reads it from the extracted source.
+Start in a clean Git checkout at the independently reviewed commit. Review `git ls-tree -r HEAD`, including new files under exported directories, executable modes and the complete license. No parent commit, remote, tag or submodule is required. A generic source ZIP lacks the revision metadata. Keep `REVISION` out of the checkout. The exporter creates it from HEAD and the runner reads it from the extracted source. The export is byte-reproducible: the same commit gives the same archive and the same SHA-256 on any host with the same zlib, whatever the file times, owner, umask or output name. A second reviewer can export the same commit and compare digests.
 
 ```bash
 set -euo pipefail
@@ -31,10 +31,10 @@ archive = lab/"candidate.tar.gz"
 digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 if (lab/"receipts/export.sha256").read_text().split() != [digest, archive.name]:
     raise SystemExit("Archive digest mismatch")
-allowed = ("LICENSE NOTICE.md README.md UPDATING.md docs/qualification.md docs/setup-by-hand.md "
-           "docs/security.md docs/daily-use.md docs/distribution.md docs/assets/orca-os-social.png "
-           "setup bin catalog locks profiles guest orcaos vm stick e2e "
-           "tools/export tools/catalog-bump tools/resolve-apt tools/refresh_vendor.py")
+allowed = ("LICENSE NOTICE.md README.md SECURITY.md UPDATING.md docs/qualification.md docs/setup-by-hand.md "
+           "docs/security.md docs/daily-use.md docs/distribution.md docs/releasing.md docs/assets/orca-os-social.png "
+           "setup bin catalog locks profiles guest orcaos vm stick e2e tests release "
+           "tools/export tools/catalog-bump tools/resolve-apt tools/refresh_vendor.py tools/check-pins tools/release-sign tools/release-files tools/verify-release")
 entries = sp.check_output(["git","ls-tree","-rz",rev,"--",*allowed.split()])
 expected = {"REVISION": (0o644, (rev+"\n").encode())}
 for row in entries.decode().split("\0"):
@@ -170,7 +170,7 @@ Run `python3 e2e/run.py Q2 --arch arm64` on the host for an instrumented fresh g
 
 ### Optional private management
 
-Use a fresh disposable desktop profile with `--qualification`. The launcher
+Use a fresh test desktop profile with `--qualification`. The launcher
 uses VZ vsock or the restricted QEMU management link. The NAT uplink supplies
 the only default route and DNS. Keep SSH and the client inside the same
 private runner for QEMU. Never publish ports or pair accounts in tests.
@@ -206,7 +206,7 @@ dynamic_docker(worktree())
 PY
 ```
 
-Q4 interrupts staging on the original disk, resumes, then interrupts activation on a separate restored clone. Require an unhealthy pending diagnosis both before and after the latter reboot, a successful managed rollback, and preservation of both the newer worktree marker and the newer original disk. Q5 includes three displays across two worktrees, a bounded 48 MiB child cgroup with swap disabled inside one display slice, scoped OOM and peer checks, loss of a verified X server, eviction of the oldest detached display, expiry and ten clean start/stop cycles. Run these probes only in disposable guests.
+Q4 interrupts staging on the original disk, resumes, then interrupts activation on a separate restored clone. Require an unhealthy pending diagnosis both before and after the latter reboot, a successful managed rollback, and preservation of both the newer worktree marker and the newer original disk. Q5 includes three displays across two worktrees, a bounded 48 MiB child cgroup with swap disabled inside one display slice, scoped OOM and peer checks, loss of a verified X server, eviction of the oldest detached display, expiry and ten clean start/stop cycles. Run these probes only in dedicated test guests.
 
 For Q5 inspect the `pressure` observation. The child must confirm the assigned cgroup and limits before allocating, including group kill and the four-task cap. Require a nonzero service failure, positive `oom` and `oom_kill` deltas in that slice, exactly one `oom_group_kill`, and collection of the child. One group event can account for multiple kills. Require all three displays reachable with unchanged lease fingerprints before deliberate display loss.
 
@@ -280,6 +280,8 @@ This check uses a preverified cache. To evaluate [automatic first boot](distribu
 
 ### Isolated reproducibility runs
 
+Nobody answers the guest's first-boot recovery menu during a run. When the console prints `ORCAOS SETUP FAILED`, the runner records the step and an error family under `setup_failures` in the result. The family is the error code, `INTERNET-UNAVAILABLE` with the failed network checks or curl exit status, or `DOWNLOAD-FAILED`. Other console text is never copied. The runner answers the menu with `p` to power off at once and fails the case as `SETUP-FAILED`. People who start a guest themselves still get the menu.
+
 The Linux Q1–Q8 cases below keep `--network=none` on the **outer test container only**. Guest NAT still supplies DHCP. Cases that reach provisioning expect `ORCAOS INTERNET UNAVAILABLE` and an unhealthy doctor specifically for external HTTPS and possibly DNS. Other failures remain errors. Such a result provides no evidence of working Internet access. Never use those container settings to launch a product VM.
 
 Run this Bash block from the verified export. Each invocation acquires the same exclusive scratch lock and releases it on exit. Use one operator and one campaign at a time. Each block creates a new private ledger of campaign directory, individual runner exit and scenario arguments. The outer status stays nonzero if any scenario is incomplete. Inspect any missing result or unconfirmed cleanup before continuing.
@@ -349,7 +351,7 @@ PY
 
 The pinned AAVMF stopped at its banner with an unmodified ARM64 TCG `max` CPU, before a single disk read. See [Ubuntu bug 2173906](https://go.mail-archive.com/ubuntu-bugs%40lists.ubuntu.com/msg6331816.html). Disabling LPA2 alone produced a synchronous firmware exception. The ARM64 runner maps its capable `max` preset to `neoverse-n1` and records the effective CPU separately. Both optical and virtual USB images reached their GRUB menus under that model. The Cortex-A72 negative case and all in-guest Blood ISA, ABI and compile checks remain in effect.
 
-The loop covers both layers and omits the thin-only corrupt cache case for layered media. The runner checks for 112 GiB free for Q4, 80 GiB for Q7 and 48 GiB for other rows. These thresholds do not guarantee capacity. Allow up to three 64 GiB virtual disks for Q4 plus input copies, EFI, workspace and shared headroom. Check actual free space before each run. Rebuild and re-review the runner if signed indexes retire the pinned QEMU or EFI builds. Never float the pins. The install scenario enrolls only the disposable local account using a fresh value held in memory. It boots without media, attempts a root-only snapshot and checks separate home data after reboot. Use the default orca username for this scenario.
+The loop covers both layers and omits the thin-only corrupt cache case for layered media. The runner checks for 112 GiB free for Q4, 80 GiB for Q7 and 48 GiB for other rows. These thresholds do not guarantee capacity. Allow up to three 64 GiB virtual disks for Q4 plus input copies, EFI, workspace and shared headroom. Check actual free space before each run. The runner installs from a dated Ubuntu snapshot, so archive updates do not retire the pinned QEMU or EFI builds. Change the snapshot ID and the pins together and re-review the runner. Never float the pins. The install scenario enrolls only a test local account using a fresh value held in memory. It boots without media, attempts a root-only snapshot and checks separate home data after reboot. Use the default orca username for this scenario.
 
 ### Reading the results
 

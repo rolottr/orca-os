@@ -1,6 +1,5 @@
 from pathlib import Path
 import json
-import os
 import shutil
 import subprocess as sp
 import sys
@@ -36,7 +35,7 @@ system = target/"etc/systemd/system"
 Wants=network-online.target chrony.service systemd-resolved.service dbus.service systemd-logind.service systemd-user-sessions.service
 After=network-online.target chrony.service systemd-resolved.service local-fs.target dbus.service systemd-logind.service systemd-user-sessions.service
 OnFailure=poweroff.target
-ConditionPathExists=!/etc/orcaos/enrolled
+ConditionPathExists=!/etc/orcaos/setup-complete
 [Service]
 Type=oneshot
 TimeoutStartSec=0
@@ -59,7 +58,7 @@ generators = system.parent/"system-generators"
 generators.mkdir(exist_ok=True)
 (generators/"systemd-ssh-generator").symlink_to("/dev/null")
 sp.run(["systemctl","--root",target,"mask","ssh.socket","ssh.service",f"serial-getty@{tty}.service"],check=True)
-stage_network(target)
+stage_network(target, intent["arch"])
 # Blood needs the enrolled home and Tailscale has a separate, online pin.
 profile = intent["profile"]
 if "blood" not in profile["languages"] and "tailscale" not in profile["modules"]:

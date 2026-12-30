@@ -5,7 +5,8 @@ import subprocess as sp
 import time
 from pathlib import Path
 
-from .common import as_user, require, run
+from .common import ARCH, COMPLETE, as_user, atomic, emulated, require, run, scaled
+from . import updates
 from vm.keys import read_public, MANAGEMENT_ADDRESS, MANAGEMENT_GATEWAY, MANAGEMENT_MAC, UPLINK_MAC
 
 # Netplan's generator.late/10-netplan.conf captures interface names before
@@ -21,17 +22,25 @@ ExecStart=
 ExecStart=/usr/lib/systemd/systemd-networkd-wait-online --ipv4 --operational-state=routable --dns
 """
 
-# Keep unattended APT jobs from changing the package set behind the catalog.
 # Manual APT uses the normal distribution keyring and release pockets.
-APT_POLICY = "etc/apt/apt.conf.d/99orcaos"
-MANUAL_APT = 'APT::Periodic::Enable "0";\n'
+# Automatic runs install security updates only (see updates.py).
 APT_SOURCES = "etc/apt/sources.list.d/ubuntu.sources"
-UBUNTU = """Types: deb
-URIs: https://archive.ubuntu.com/ubuntu/
+# Ubuntu serves arm64 from the ports archive, not archive.ubuntu.com.
+MIRRORS = {"amd64": "https://archive.ubuntu.com/ubuntu/", "arm64": "https://ports.ubuntu.com/ubuntu-ports/"}
+
+
+def ubuntu_sources(arch):
+    return f"""Types: deb
+URIs: {MIRRORS[arch]}
 Suites: resolute resolute-updates resolute-security resolute-backports
 Components: main restricted universe multiverse
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 """
+
+
+def guest_files(arch):
+    """APT sources and the security update files, as (path relative to /, content)."""
+    return [(APT_SOURCES, ubuntu_sources(arch)), *updates.files()]
 
 
 def netplan(mac, management):
@@ -45,10 +54,9 @@ def netplan(mac, management):
     return {"version": 2, "renderer": "networkd", "ethernets": links}
 
 
-def stage_network(root):
+def stage_network(root, arch=ARCH):
     for name, content in (("etc/netplan/90-orcaos.yaml", json.dumps({"network": netplan(UPLINK_MAC, management=True)})+"\n"),
-                          (WAIT_ONLINE, UPLINK_WAIT),
-                          (APT_POLICY, MANUAL_APT), (APT_SOURCES, UBUNTU)):
+                          (WAIT_ONLINE, UPLINK_WAIT), *guest_files(arch)):
         path = root/name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
@@ -65,7 +73,8 @@ def dhcp_ready():
 
 def wait_dhcp():
     # A generated network-online unit may run before udev sees the NIC.
-    deadline = time.monotonic()+60
+    # Under software emulation udev and networkd start several times slower.
+    deadline = time.monotonic()+scaled(60)
     while not dhcp_ready():
         if time.monotonic() >= deadline:
             return False
@@ -75,7 +84,7 @@ def wait_dhcp():
     unit = "systemd-networkd-wait-online.service"
     try:
         if run("systemctl", "show", unit, "-p", "ActiveState", "--value", timeout=5) == "failed":
-            run("systemctl", "start", unit, timeout=30)
+            run("systemctl", "start", unit, timeout=scaled(30))
             run("systemctl", "is-active", "--quiet", unit, timeout=5)
             return dhcp_ready()
         return True
@@ -92,14 +101,16 @@ def checks(user):
     # In isolation only local chrony can be checked. Never let this fallback
     # override a TLS validation failure, missing Date or observed skew.
     clock = "ok"
+    # TLS handshakes and process startup are several times slower under emulation.
+    slow = 3 if emulated() else 1
     # No credentials, curlrc, proxies, redirects or response bodies. A single
     # registry outage must not take every guest out of service.
     for url in ("https://registry.npmjs.org/-/ping", "https://pypi.org/"):
         try:
             response = as_user(user, "/usr/bin/curl", "-q", "--silent", "--ipv4", "--head",
-                               "--noproxy", "*", "--connect-timeout", "6", "--max-time", "12",
+                               "--noproxy", "*", "--connect-timeout", str(6*slow), "--max-time", str(12*slow),
                                "--output", "/dev/null", "--write-out", "%{http_code}\n%header{date}",
-                               url, timeout=16, stderr=sp.DEVNULL)
+                               url, timeout=16*slow, stderr=sp.DEVNULL)
             status, _, date = response.partition("\n")
             result["dns"] = "ok"
             if status == "200":
@@ -132,8 +143,9 @@ def checks(user):
 
 def ready(user):
     result = checks(user) if wait_dhcp() else {"dhcp": "unhealthy"}
-    if any(status != "ok" for status in result.values()):
-        # DHCP can precede resolver configuration and clock startup.
+    # DHCP can precede resolver configuration and clock startup.
+    deadline = time.monotonic()+scaled(20)
+    while any(status != "ok" for status in result.values()) and time.monotonic() < deadline:
         time.sleep(2)
         result = checks(user)
     failures = [name for name, status in result.items() if status != "ok"]
@@ -143,6 +155,18 @@ def ready(user):
     else:
         print("ORCAOS READY", flush=True)
     announce(user)
+
+
+def finish(user):
+    """End first setup on every installation route.
+
+    The completion marker is written durably first, so SSH, the boot
+    announcement and automatic security updates never start on a guest whose
+    setup did not finish, and a failure before this point leaves SSH closed.
+    """
+    atomic(COMPLETE, "")
+    run("systemctl", "start", "orcaos-ssh.socket")
+    ready(user)
 
 
 def announce(user):

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Open a saved guest or start a matching preinstalled image on the local Docker engine."""
+"""Start an OrcaOS VM: a published Docker or QCOW2 download, or a local preinstalled build.
+
+Repeat the same command to reconnect or restart a saved VM."""
 import argparse
 import fcntl
 import json
@@ -15,13 +17,22 @@ import uuid
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from orcaos.common import atomic, read, require
-from vm.launch import QEMU_OVERHEAD_GIB, guest_size
+from orcaos.errors import text
+from vm import backup, downloads
+from vm.launch import GUEST_SIZES, QEMU_OVERHEAD_GIB, STOP_TIMEOUT, guest_size
 from vm.keys import create_identity, identity, read_public
 from vm.prebuilt import (HOME, IMAGE_ID, engine, load, location, output, private, receipt, regular,
-                         selection, verify_image, version)
+                         same_source, selection, verify_image, version)
 from vm.tunnel import pin_host, ssh
 
 GIB = 1 << 30
+# Written before a new Docker VM's first start creates anything in its folder,
+# and removed once initializing.json takes over. See resume_creation().
+CREATING = "creating.json"
+# What a first start creates before initializing.json, besides the marker.
+CREATION_FILES = ("identity", "identity.pub")
+# Docker must outwait the launcher's own clean-shutdown timeout before SIGKILL.
+DOCKER_STOP_TIMEOUT = STOP_TIMEOUT + 30
 
 
 def check_resources(docker, platform, image, state, cores, limit):
@@ -45,6 +56,23 @@ def check_resources(docker, platform, image, state, cores, limit):
                  f"Retry bin/orcaos-start when at least {limit} GiB is available.")
 
 
+KVM_PROBE = "import fcntl, os; print(fcntl.ioctl(os.open('/dev/kvm', os.O_RDWR), 0xAE00))"
+
+
+def kvm_options(docker, platform, image, state):
+    """Pass /dev/kvm when the engine runs natively on this x86-64 Linux host and allows it."""
+    if platform != "linux/amd64" or not sys.platform.startswith("linux") or not os.path.exists("/dev/kvm"):
+        return []
+    options = ["--device=/dev/kvm", f"--group-add={os.stat('/dev/kvm').st_gid}"]
+    with tempfile.TemporaryDirectory(dir=state) as config:
+        probe = sp.run([*docker, "--config", config, "run", "--rm", "--pull=never", "--platform", platform,
+                        "--network=none", "--cap-drop=ALL", "--read-only", "--security-opt=no-new-privileges",
+                        "--pids-limit=8", "--memory=64m", "--cpus=0.25", "--log-driver=none", *options,
+                        "--entrypoint=/usr/bin/python3", image, "-I", "-c", KVM_PROBE],
+                       stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.DEVNULL, text=True)
+    return options if probe.returncode == 0 and probe.stdout.strip() == "12" else []
+
+
 def shell(docker, name, state):
     cfg = dict(instance=name, backend="docker")
     proxy = [*docker, "exec", "-i", name, "nc", "127.0.0.1", "2222"]
@@ -58,15 +86,34 @@ def session(docker, name, command, state):
     # The serial stream belongs to this container. Never learn a host key from a network probe.
     proc = sp.Popen(command, stdin=sp.DEVNULL, stdout=sp.PIPE)
     opened = False
-    for line in proc.stdout:
-        if line.startswith(b"ORCAOS SSH orca "):
-            pin_host(state, name, line.removeprefix(b"ORCAOS SSH orca ").decode().strip())
-            opened = True
-            shell(docker, name, state)
-            print("Waiting for shutdown or reboot. To reconnect, repeat the same start command.",
-                  flush=True)
-        elif line.startswith((b"ORCAOS ", b"OrcaOS ")):
+
+    def relay(line):
+        if line.startswith((b"ORCAOS ", b"OrcaOS ")):
             print(line.decode(errors="replace").strip(), flush=True)
+
+    try:
+        for line in proc.stdout:
+            if line.startswith(b"ORCAOS SSH orca "):
+                pin_host(state, name, line.removeprefix(b"ORCAOS SSH orca ").decode().strip())
+                opened = True
+                shell(docker, name, state)
+                print("Waiting for shutdown or reboot. To reconnect, repeat the same start command. "
+                      "Ctrl+C shuts the VM down cleanly.", flush=True)
+            else:
+                relay(line)
+                if line.startswith(b"ORCAOS SETUP FAILED"):
+                    print("This window cannot answer the console menu. Press Ctrl+C to shut the VM "
+                          "down, then repeat the same command to retry.", flush=True)
+    except KeyboardInterrupt:
+        # Docker forwards the same SIGINT to the launcher, which powers the guest down.
+        print(f"Shutting down the VM cleanly (up to {STOP_TIMEOUT} s). Press Ctrl+C again to stop it at once.",
+              flush=True)
+        for line in proc.stdout:
+            relay(line)
+        proc.wait()
+        sys.exit("The VM was shut down. To start it again, repeat the same command.")
+    finally:
+        proc.stdout.close()
     require(proc.wait() == 0 and opened, "The VM stopped before completing the session.")
 
 
@@ -81,7 +128,52 @@ def same_image(container, saved):
             and container["Image"] == digests["config"] and container["Config"]["Image"] == image)
 
 
-def start(docker, platform, state, slot, profile, path, requested, fresh, lock):
+def resume_creation(state, lock, engine_command):
+    """Recognize a first start that stopped before it saved its receipt.
+
+    Return the creation record when there is one, None otherwise. The
+    interrupted start recorded each folder and file it made in the VM folder,
+    and its image tag, before it made them, see backup.Journal. Under the VM's
+    lock they are renamed, unchanged, into a private set-aside folder, so the
+    same command starts over from a clean folder. Nothing is deleted. A tag
+    that names another image, an unclear answer from Docker, or anything in
+    the folder the record does not name stops the retry before anything
+    changes.
+    """
+    marker = state/CREATING
+    if not os.path.lexists(marker) or any(os.path.lexists(state/n) for n in ("guest.json", "initializing.json")):
+        return None
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    journal = backup.Journal(state, CREATING, read(regular(marker)))
+    names = journal.check("the interrupted first start")
+    tag, image = journal.record.get("tag"), journal.record.get("image")
+    if tag:
+        require(re.fullmatch("orcaos-[0-9a-f-]{36}", tag) and IMAGE_ID.fullmatch(image or ""),
+                f"{marker} is not a record this OrcaOS can read. Nothing was changed. Move the folder aside with "
+                f"{backup.move_aside(state)}, then repeat the same command.")
+        # Kept for the retry to reuse, unless it names another image now.
+        backup.check_tag(engine_command(), tag, image)
+    journal.set_aside(names, "the interrupted first start")
+    return journal.record
+
+
+def new_identity(state, journal):
+    """Record the VM's SSH key files, then make them in the VM folder. ssh-keygen and
+    create_identity() never overwrite a file. Return the public key."""
+    for name in CREATION_FILES:
+        journal.plan(name, "file")
+    return create_identity(state)
+
+
+def set_aside_markers(state):
+    """Under the VM's lock, before a saved VM runs: set aside a first-start or restore
+    marker that an earlier run left beside the receipt. It is never deleted."""
+    found = [n for n in (CREATING, backup.RESTORING) if os.path.lexists(state/n)]
+    if found and any(os.path.lexists(state/n) for n in ("guest.json", "initializing.json")):
+        backup.set_aside(state, found, "an earlier first start or restore")
+
+
+def start(docker, platform, state, slot, profile, path, requested, fresh, lock, download=None, retried=None):
     pending_file = state/"initializing.json"
     receipt_file = state/"guest.json"
     recover = f"Restore {receipt_file} and its original Docker image and volume on the same engine."
@@ -90,20 +182,36 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock):
     if fresh:
         require(not output(*docker, "volume", "ls", "-q", "--filter", "label="+owner),
                 "A guest volume already exists. "+recover)
-        if requested is None:
-            build = version(profile or selection("developer"), platform)
-            path = location(build)
-            require(path.exists(), f"No matching preinstalled image at {path}. Run bin/orcaos-build first.")
-            private(HOME)
-            requested = receipt(path, platform, build["profile"])
-        image = load(docker, path, requested)
-        cores, memory = guest_size(requested["build"]["profile"])
+        journal = backup.Journal(state, CREATING)
+        journal.save()
+        if download is not None:
+            image, source = downloads.load(docker, download["path"], download["info"], platform, download["sums"],
+                                           staging=state, journal=journal)
+            kind = "download"
+            cores, memory = GUEST_SIZES[source["preset"]]
+        else:
+            if requested is None:
+                build = version(profile or selection("developer"), platform)
+                path = location(build)
+                require(path.exists(), f"No matching preinstalled image at {path}. Run bin/orcaos-build first.")
+                private(HOME)
+                requested = receipt(path, platform, build["profile"], source=False)
+            # A new VM still needs the clean checkout that matches the build.
+            same_source(requested, profile)
+            image = load(docker, path, requested)
+            kind, source = "prebuilt", requested
+            cores, memory = guest_size(requested["build"]["profile"])
         check_resources(docker, platform, image, state, cores, memory + QEMU_OVERHEAD_GIB)
-        machine = str(uuid.uuid4())
-        output(*docker, "image", "tag", image, "orcaos-"+machine)
-        public = create_identity(state)
-        atomic(pending_file, dict(machine=machine, image=image, platform=platform, public=public,
-                                  prebuilt=requested, create_volume=True), 0o600)
+        # A retry of the same image reuses the tag the interrupted start made for it.
+        machine = (retried["tag"][len("orcaos-"):] if retried and retried.get("tag") and retried.get("image") == image
+                   else str(uuid.uuid4()))
+        journal.record.update(tag="orcaos-"+machine, image=image)
+        journal.save()
+        backup.claim_tag(docker, "orcaos-"+machine, image)
+        public = new_identity(state, journal)
+        atomic(pending_file, {"machine": machine, "image": image, "platform": platform, "public": public,
+                              kind: source, "create_volume": True}, 0o600)
+        backup.retire(journal.marker)  # initializing.json now records this VM
 
     pending = os.path.lexists(pending_file)
     require(not pending or not os.path.lexists(receipt_file), "Conflicting guest receipts. "+recover)
@@ -118,16 +226,33 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock):
     if "prebuilt" in saved:
         record = saved["prebuilt"]
         build = record["build"]
-        require((requested is None or requested == record)
-                and version(profile or build["profile"], platform) == build,
-                "This guest belongs to another build. Use its matching checkout or a fresh --name.")
-        verify_image(docker, record, image)
+        # Trust the receipt saved with this VM. The checkout may have moved on or be dirty.
+        require((requested is None or requested == record) and (profile is None or profile == build["profile"])
+                and build["platform"] == platform,
+                "This VM belongs to another build. Restart it without --image and --profile, "
+                "or use --name for a new VM.")
         expected["prebuilt"] = record
         profile = build["profile"]
         cores, memory = guest_size(profile)
         options = ["--size", profile["preset"], "--memory", str(memory * 1024)]
+    elif "download" in saved:
+        record = saved["download"]
+        require(record.get("format") == "docker" and record.get("preset") in GUEST_SIZES,
+                "Invalid VM receipt. "+recover)
+        require(requested is None and (download is None or download["info"]["file"] == record["file"]),
+                f"This VM was started from {record['file']}. Repeat its original command, "
+                "or use --name for another VM.")
+        require(profile is None or profile["preset"] == record["preset"],
+                f"This VM uses the {record['preset']} profile.")
+        expected["download"] = record
+        profile = dict(preset=record["preset"])
+        cores, memory = GUEST_SIZES[record["preset"]]
+        options = ["--size", record["preset"], "--memory", str(memory * 1024)]
     else:
-        require(slot == "developer" and requested is None and profile is None,
+        # A Developer VM built from source by an earlier OrcaOS, in its own slot
+        # or restored from a backup into a named one.
+        require(download is None, "This VM was not started from a download. Use --name for another VM.")
+        require(slot != "minimal" and requested is None and profile is None,
                 "Existing source-built VM. Use its original checkout or choose a fresh --name.")
         print("Resuming the original source-built Developer guest.", flush=True)
         profile = selection("developer")
@@ -135,22 +260,30 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock):
         options = []
     limit = memory + QEMU_OVERHEAD_GIB
     require(saved == expected and IMAGE_ID.fullmatch(image), recover)
+    reload_image(docker, platform, name, saved, download, state, path)
+    if "prebuilt" in saved:
+        # After a reload, so a pruned image is brought back before it is checked.
+        verify_image(docker, saved["prebuilt"], image)
     actual = output(*docker, "image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", name)
     require(actual == image+" "+platform, "Image or platform mismatch. "+recover)
     if create_volume:
         if not fresh:
             check_resources(docker, platform, image, state, cores, limit)
         output(*docker, "volume", "create", "--label", owner, "--label", "org.orcaos.image="+image, name)
-    volume, = json.loads(output(*docker, "volume", "inspect", name))
-    require(volume["Name"] == name and volume["Driver"] == "local" and not volume["Options"]
-            and volume["Labels"] == {label: str(os.getuid()), "org.orcaos.image": image},
-            "Volume mismatch. "+recover)
+    try:
+        volume, = json.loads(output(*docker, "volume", "inspect", name, stderr=sp.DEVNULL))
+    except sp.CalledProcessError:
+        raise ValueError(f"The Docker volume {name} with this VM's disk is gone, for example after "
+                         f"docker volume prune -a. Move {state} aside, then restore the VM from a backup "
+                         "with --restore, see docs/distribution.md#back-up-and-restore-a-vm.") from None
+    require(backup.owned_volume(volume, name, label, image), "Volume mismatch. "+recover)
     if not pending and output(*docker, "ps", "-q", "--filter", "name=^/"+name+"$"):
         container, = json.loads(output(*docker, "container", "inspect", name))
         require(same_image(container, saved) and any(m.get("Name") == name and m["Destination"] == "/state"
                 for m in container["Mounts"]), recover)
         sys.exit(shell(docker, name, state))
     require(lock is not None, "Another launch is in progress.")
+    backup.keep(docker, name, image)
     if not create_volume:
         check_resources(docker, platform, image, state, cores, limit)
     if create_volume:
@@ -166,30 +299,151 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock):
             require(proof == "ORCAOS INITIALIZED "+machine, "Guest initialization was not confirmed.")
             pending_file.replace(receipt_file)
             os.fsync(lock)
+        kvm = kvm_options(docker, platform, image, state)
         print(f"Starting {profile['preset']} with {cores} vCPUs and {memory} GiB RAM. "
               "The private shell opens automatically after setup.", flush=True)
         session(docker, name, [*run, "--name", name, "--network=bridge", f"--memory={limit}g",
+                               f"--stop-timeout={DOCKER_STOP_TIMEOUT}", *kvm,
                                f"--cpus={cores}", "-e", f"ORCAOS_GUEST=resume:{machine}", image, *options], state)
+
+
+def reload_image(docker, platform, name, saved, download, state, image_dir=None):
+    """Bring back a VM's image after a prune, from the same verified source. The volume is unchanged.
+
+    A download is checked against the name and digest the VM recorded, so an
+    older download still reloads with a newer kit. A preinstalled image comes
+    from --image when given, which must hold the same receipt, or from its
+    default folder.
+    """
+    image = saved["image"]
+    if backup.check_tag(docker, name, image):
+        return
+    if sp.run([*docker, "image", "inspect", image], stdin=sp.DEVNULL, stdout=sp.DEVNULL,
+              stderr=sp.DEVNULL).returncode == 0:
+        backup.claim_tag(docker, name, image)
+        return
+    print("The Docker image of this VM is missing, for example after docker image prune -a. "
+          "Your work is in the VM's volume, which is unchanged. Reloading the image.", flush=True)
+    if "download" in saved and download is not None:
+        loaded, _ = downloads.load(docker, download["path"], download["info"], platform, download["sums"],
+                                   staging=state, receipt=saved["download"])
+    elif "prebuilt" in saved and (image_dir or location(saved["prebuilt"]["build"])).is_dir():
+        folder = image_dir or location(saved["prebuilt"]["build"])
+        require(receipt(folder, platform, source=False) == saved["prebuilt"],
+                f"{folder} holds another build than this VM's.")
+        loaded = load(docker, folder, saved["prebuilt"])
+    elif "download" in saved:
+        raise ValueError(f"Repeat the command with --download {saved['download']['file']} to reload "
+                         "the image, or restore the VM from a backup with --restore.")
+    else:
+        raise ValueError("Rebuild the same image with bin/orcaos-build, or restore the VM from a backup "
+                         "with --restore.")
+    require(loaded == image, "The reloaded image is not the one this VM was created from.")
+    backup.claim_tag(docker, name, image)
+
+
+def run_backup(state, dest, lock):
+    require((state/"guest.json").exists() and not (state/"initializing.json").exists(),
+            f"No finished VM in {state}. Start it once before taking a backup.")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise ValueError("The VM is open. Shut it down with sudo poweroff in the guest, then retry.") from None
+    if saved_format(state) == "qcow2":
+        folder = backup.backup_qcow2(state, dest)
+    else:
+        docker, _ = engine()
+        folder = backup.backup_docker(docker, state, dest)
+    print(f"Backup saved in {folder}. Keep it private: it holds the VM's SSH key.", flush=True)
+
+
+def run_restore(state, source, slot, lock, record):
+    """Restore from a backup whose manifest read_manifest() has read once."""
+    command = "bin/orcaos-start" + (f" --name {slot[3:]}" if slot.startswith("vm-") else
+                                    " --profile minimal" if slot == "minimal" else "")
+    # A restore stopped after its last step but before it removed its marker has finished.
+    require(not (os.path.lexists(state/"guest.json") and os.path.lexists(state/backup.RESTORING)),
+            f"A restore into {state} already finished before it was interrupted. Start it with: {command}")
+    require(not any(os.path.lexists(state/n) for n in ("guest.json", "initializing.json")),
+            f"{state} already holds a VM. Use --name NAME to restore as another VM, or move "
+            f"{state} aside first if its Docker volume or disk is lost.")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if record["format"] == "qcow2":
+        downloads.host_ready()
+        backup.resume_restore(state)
+        backup.restore_qcow2(state, source.absolute(), slot, record)
+    else:
+        docker, platform = engine()
+        # Before anything is set aside or imported: never move a tag that names another image,
+        # and never remove or reuse a volume of this VM's name.
+        tag, image = backup.docker_names(record)
+        backup.check_tag(docker, tag, image)
+        backup.no_volume(docker, tag)
+        backup.resume_restore(state)
+        backup.restore_docker(docker, platform, state, source.absolute(), f"org.orcaos.{slot}.uid", slot, record)
+    print(f"Restored into {state}. Start it with: {command}", flush=True)
+
+
+def saved_format(state):
+    for name in ("initializing.json", "guest.json"):
+        file = state/name
+        if os.path.lexists(file):
+            record = read(regular(file)).get("download") or {}
+            return record.get("format", "docker")
+    return None
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--download", type=Path, metavar="FILE",
+                        help="Published Docker archive (.docker.tar.gz) or QCOW2 disk (.qcow2) "
+                             "from the same release as this kit")
+    parser.add_argument("--sums", type=Path, metavar="FILE",
+                        help="SHA256SUMS from that release (default: next to the download)")
     parser.add_argument("--image", type=Path, help="Verified private image directory from bin/orcaos-build")
     parser.add_argument("--profile", help="developer (default), minimal, or matching profile JSON path")
     parser.add_argument("--name", help="Separate named VM, also required on every restart of that VM")
+    parser.add_argument("--backup", type=Path, metavar="DIR",
+                        help="Copy the stopped VM (disk, receipts, SSH key and Docker image) into a new folder")
+    parser.add_argument("--restore", type=Path, metavar="DIR",
+                        help="Recreate a VM from a backup folder. Refuses to replace an existing VM")
     args = parser.parse_args()
     require(os.getuid() and sys.stdin.isatty() and sys.stdout.isatty(),
             "Use a private interactive terminal as a regular user.")
     require(shutil.which("ssh") and shutil.which("ssh-keygen"), "Install the OpenSSH client first.")
+    require(not (args.download and args.image), "Use either --download or --image, not both.")
+    require(args.download or not args.sums, "--sums applies only to --download.")
+    require(not (args.backup or args.restore) or not (args.backup and args.restore or args.download or args.image),
+            "Use --backup or --restore alone, with --name or --profile to choose the VM.")
     os.umask(0o077)
-    docker, platform = engine()
-    path = args.image.absolute() if args.image else None
-    profile = selection(args.profile) if args.profile else None
-    requested = receipt(path, platform, profile) if path else None
-    if requested:
-        profile = requested["build"]["profile"]
-    slot = profile["preset"] if profile else "developer"
+    download = None
+    profile = None
+    # The local preinstalled image directory (--image) and a published download
+    # (--download) are separate requests. Keep them in separate variables.
+    image_dir = None
+    requested = None
+    docker = platform = None
+    if args.download:
+        file = args.download.absolute()
+        info = downloads.describe(file)
+        download = dict(path=file, info=info, sums=args.sums and args.sums.absolute())
+        if args.profile:
+            require(args.profile == info["preset"],
+                    f"{info['file']} is the {info['preset']} profile. Drop --profile or use the other download.")
+        slot = info["preset"]
+    else:
+        image_dir = args.image.absolute() if args.image else None
+        profile = selection(args.profile) if args.profile else None
+        if image_dir:
+            # A local build directory always runs on the local Docker engine.
+            docker, platform = engine()
+            requested = receipt(image_dir, platform, profile, source=False)
+            profile = requested["build"]["profile"]
+        slot = profile["preset"] if profile else "developer"
     require(slot in ("developer", "minimal"), "Unknown profile.")
+    manifest = backup.read_manifest(args.restore) if args.restore else None
+    if args.restore and not args.profile:
+        slot = manifest["slot"]
     if args.name is not None:
         require(re.fullmatch("[a-z][a-z0-9-]{0,40}", args.name), "Use a lowercase VM name.")
         slot = "vm-"+args.name
@@ -203,17 +457,67 @@ def main():
     private(state)
     lock = os.open(state, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
+        if args.backup:
+            require(not fresh, f"No saved VM in {state}.")
+            return run_backup(state, args.backup, lock)
+        if args.restore:
+            return run_restore(state, args.restore, slot, lock, manifest)
+        retried = None if fresh else resume_creation(state, lock, lambda: docker or engine()[0])
+        # An empty folder is one a first start made and left before writing anything.
+        fresh = fresh or retried is not None or backup.vacant(state)
+        if not fresh and not any(os.path.lexists(state/n) for n in ("guest.json", "initializing.json")):
+            require(not os.path.lexists(state/backup.RESTORING),
+                    f"A restore into {state} did not finish. Repeat the same --restore command.")
+            raise ValueError(f"{state} holds files but no VM, for example from a first start that stopped "
+                             "before it recorded anything. Nothing was changed. Move the folder aside with "
+                             f"{backup.move_aside(state)}, then repeat the same command.")
+        existing = None if fresh else saved_format(state)
+        wanted = download["info"]["format"] if download else None
+        require(not (existing and wanted and existing != wanted),
+                f"{state} already holds a {existing} VM. Use --name NAME for another VM.")
+        if (existing or wanted) == "qcow2":
+            require(not image_dir, "This VM runs from a QCOW2 download. Drop --image.")
+            return direct(state, download, lock)
+        if docker is None:
+            docker, platform = engine()
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             if not (state/"guest.json").exists():
                 raise
-            return start(docker, platform, state, slot, profile, path, requested, False, None)
-        start(docker, platform, state, slot, profile, path, requested, fresh, lock)
+            return start(docker, platform, state, slot, profile, image_dir, requested, False, None, download)
+        set_aside_markers(state)
+        start(docker, platform, state, slot, profile, image_dir, requested, fresh, lock, download, retried)
     finally:
+        if fresh and backup.vacant(state, CREATING):
+            # This start failed before it left anything else: its own marker goes, if unchanged.
+            backup.retire(state/CREATING)
         if fresh and not any(state.iterdir()):
             state.rmdir()
         os.close(lock)
+
+
+def direct(state, download, lock):
+    """Run a QCOW2 download with vm/launch.py on this Linux host."""
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        require((state/"session.json").exists(), "Another launch of this VM is starting. Wait and retry.")
+        sys.exit(downloads.direct_attach(state))
+    receipt_file = state/"guest.json"
+    if not os.path.lexists(receipt_file):
+        require(download is not None, f"Missing {receipt_file}. Repeat the original --download command.")
+        downloads.host_ready()
+        journal = backup.Journal(state, CREATING)
+        journal.save()
+        downloads.prepare_direct(state, download["path"], download["info"], download["sums"], journal)
+        backup.retire(journal.marker)  # guest.json now records this VM
+    set_aside_markers(state)
+    record = read(regular(receipt_file))["download"]
+    require(download is None or download["info"]["file"] == record["file"],
+            f"This VM was started from {record['file']}. Repeat its original command, "
+            "or use --name for another VM.")
+    downloads.run_direct(state)
 
 
 if __name__ == "__main__":
@@ -224,4 +528,4 @@ if __name__ == "__main__":
     except BlockingIOError:
         sys.exit("The VM is already open. Return to its terminal.")
     except (OSError, ValueError, KeyError, TypeError, AttributeError, sp.CalledProcessError) as error:
-        sys.exit(f"OrcaOS could not start the VM. {error}\nKeep the original receipts, Docker image and volume together.")
+        sys.exit(f"OrcaOS could not start the VM. {text(error)}\nKeep the original receipts, Docker image and volume together.")

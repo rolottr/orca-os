@@ -11,15 +11,18 @@ import shlex
 import subprocess as sp
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(ROOT), str(ROOT/"tools")]
 from orcaos.common import read, require, sha, unique
 from refresh_vendor import VENDORS, refresh
+from vm.acquire import SNAPSHOT
 
 ARCHES = ("amd64", "arm64")
-TARGETS = {f"locks/{arch}/{kind}.json" for arch in ARCHES for kind in ("apt", "vendor")}
+TARGETS = {f"locks/{arch}/{kind}.json" for arch in ARCHES for kind in ("apt", "apt-index", "vendor")}
+TARGETS |= {f"locks/{arch}/apt-snapshot.json" for arch in SNAPSHOT}
 
 
 def clean_head():
@@ -53,15 +56,23 @@ def preview(base, selected, output):
             for arch in ARCHES:
                 path = f"locks/{arch}/apt.json"
                 dest = Path(work)/arch
+                planning = Path(work)/(arch+"-index")
                 print(f"Resolving Ubuntu for {arch}", flush=True)
-                sp.run(["tools/resolve-apt", arch, "catalog/packages.json", dest, "--fresh", path],
-                       stdin=sp.DEVNULL, check=True)
+                sp.run(["tools/resolve-apt", arch, "catalog/packages.json", dest, "--fresh", path,
+                        "--index", planning], stdin=sp.DEVNULL, check=True)
+                # Builds fall back to the archive as it was just after these signed indexes.
+                stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
                 old, new = read(Path(path)), read(dest)
                 require(old.keys() <= new.keys(), "Refusing to remove locked packages")
                 upgrades = sum(old[k] != new[k] for k in old)
                 print(f"{arch}: {len(new)} packages, {upgrades} upgraded, {len(new)-len(old)} added")
                 if old != new:
                     changes[path] = dest.read_text()
+                    # The guest plans first-boot downloads from these control fields.
+                    changes[f"locks/{arch}/apt-index.json"] = planning.read_text()
+                    if arch in SNAPSHOT:
+                        changes[f"locks/{arch}/apt-snapshot.json"] = json.dumps(
+                            dict(snapshot=stamp), indent=1)+"\n"
 
     for name in sorted(set(selected) - {"apt"}):
         before = catalogs["amd64"][name]["version"]

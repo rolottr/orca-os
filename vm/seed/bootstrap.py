@@ -78,5 +78,5 @@ with Path("/run/orcaos-apply.log").open("xb") as log:
 if result.returncode:
     print("ORCAOS APPLY FAILED (see /run/orcaos-apply.log)", flush=True)
     raise SystemExit(1)
-from orcaos.network import ready
-ready(info["user"])
+from orcaos.network import finish
+finish(info["user"])

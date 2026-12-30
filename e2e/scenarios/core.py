@@ -48,6 +48,8 @@ def diagnostic():
               failed in ({"dns","https"},{"https"}) and checks["dhcp"]=="ok","ISOLATED-DOCTOR")
     else:
         check(result.returncode==0 and data["healthy"] and checks["https"]=="ok","DOCTOR")
+    # Every installation route must leave automatic security updates able to run.
+    check(data.get("security_updates",{}).get("automatic") is True,"SECURITY-UPDATES")
     return data
 
 

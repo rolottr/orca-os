@@ -12,7 +12,6 @@ import re
 import secrets
 import select
 import shutil
-import signal
 import subprocess as sp
 import sys
 import time
@@ -109,6 +108,72 @@ def probes(path, cfg, row, cycle, nonce, mode, host_key):
                     stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.DEVNULL)
 
 
+SETUP_MENU=b"type r and Enter to retry now, d for details or p to power off"
+
+
+# The steps vm/firstboot.py and stick/enroll.py name in ORCAOS SETUP FAILED.
+# Any other text is recorded as "other", so console text is never copied.
+SETUP_STEPS=("checking the virtual hardware","planning the locked packages","waiting for the network",
+             "downloading locked packages and tools","creating the operator account","enrolling the SSH key",
+             "activating preinstalled tools","verifying the private cache","installing the selected tools",
+             "checking network and SSH")
+NETWORK_CHECKS=("dhcp","dns","https","clock")
+ERROR_CODE=re.compile(r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*")
+EXCEPTION=re.compile(r"[A-Z][A-Za-z0-9]*(?:Error|Exception|Expired|Interrupt)")
+
+
+def setup_failure(line,cycle):
+    """A bounded record of a first-boot failure line: a known step and an error family.
+
+    Reasons can hold URLs, paths or tool output. Only a code, an exception
+    name, the failed network checks and a curl exit status are kept.
+    """
+    found=re.fullmatch(rb"ORCAOS SETUP FAILED while (.{1,200}?): (.{0,4096})",line,re.S)
+    step=found[1].decode(errors="replace") if found else ""
+    reason=found[2].decode(errors="replace").strip() if found else ""
+    record=dict(cycle=cycle,step=step if step in SETUP_STEPS else "other",reason="unrecognized")
+    curl=re.search(r"\bcurl exit ([0-9]{1,3})\b",reason)
+    if reason.startswith("ORCAOS INTERNET UNAVAILABLE"):
+        record["reason"]="INTERNET-UNAVAILABLE"
+        words=reason.split()[3:]
+        checks=[word for word in words if word in NETWORK_CHECKS]
+        if checks:
+            record["checks"]=checks
+    elif reason.startswith("Locked download failed"):
+        record["reason"]="DOWNLOAD-FAILED"
+    elif len(reason)<=64 and (ERROR_CODE.fullmatch(reason) or EXCEPTION.fullmatch(reason)):
+        record["reason"]=reason
+    if curl and record["reason"] in ("INTERNET-UNAVAILABLE","DOWNLOAD-FAILED"):
+        record["curl_exit"]=int(curl[1])
+    return record
+
+
+def announcements(buf):
+    """The console without first-boot failure lines, which can quote ORCAOS markers in their reason."""
+    return re.sub(rb"ORCAOS SETUP FAILED[^\n]*",b"",buf)
+
+
+def announced(buf,marker):
+    return marker in announcements(buf)
+
+
+def setup_line(line,proc,report,cycle):
+    """Record a first-boot failure and answer its menu with power off. True for a failure line.
+
+    Nobody answers the guest's recovery menu in a test run. Answering at once
+    stops the 10-minute wait. Real users still get the menu (orcaos/console.py).
+    """
+    if SETUP_MENU in line:
+        proc.stdin.write(b"p\r")
+        proc.stdin.flush()
+    if not line.startswith(b"ORCAOS SETUP FAILED"):
+        return False
+    failures=report.setdefault("setup_failures",[])
+    require(len(failures)<20,"RESULT-BOUNDS")
+    failures.append(setup_failure(line,cycle))
+    return True
+
+
 def execute(path,cfg,row,cycle,report,deadline,media=None,refusal=None,stop_enrollment=False):
     if media:
         attempts=report["media_attempts"]
@@ -150,18 +215,25 @@ def execute(path,cfg,row,cycle,report,deadline,media=None,refusal=None,stop_enro
                 require(len(buf)+len(data)<=65536,"CONSOLE-LINE-BOUNDS")
             buf=(buf+data)[-65536:]
             if stop_enrollment:
-                require(b"ORCAOS READY" not in buf and b"ORCAOS INTERNET UNAVAILABLE" not in buf and b"login: " not in buf,"EARLY-LOGIN")
-                if b"OrcaOS enrolling SSH key" in buf and not proof:
+                require(not announced(buf,b"ORCAOS READY") and not announced(buf,b"ORCAOS INTERNET UNAVAILABLE")
+                        and b"login: " not in buf,"EARLY-LOGIN")
+                if b"OrcaOS enrolling SSH key" in buf and not proof and failed is None:
                     vm.poweroff(path,cfg,proc)
                     proof=True
                     report["interrupted_at"]="key-enrollment"
+                # Setup can fail before enrollment. Its menu must still be answered.
+                while b"\n" in buf:
+                    line,buf=buf.split(b"\n",1)
+                    if setup_line(line.removesuffix(b"\r"),proc,report,cycle) and failed is None and not proof:
+                        failed="SETUP-FAILED"
                 continue
             if not report["isolated"] and b"ORCAOS INTERNET UNAVAILABLE" in buf:
-                failed_checks=re.search(rb"ORCAOS INTERNET UNAVAILABLE((?: (?:dhcp|dns|https|clock))+)\r?\n",buf)
+                failed_checks=re.search(rb"ORCAOS INTERNET UNAVAILABLE((?: (?:dhcp|dns|https|clock))+)\r?\n",
+                                      announcements(buf))
                 if failed_checks:
                     report["failed_checks"]=failed_checks[1].decode().split()
                     raise ValueError("GUEST-INTERNET")
-            ready = ready or marker in buf
+            ready = ready or announced(buf,marker)
             if not sent and not media and not refusal and ready:
                 host = re.search(rb"(?m)^ORCAOS SSH orca (ssh-ed25519 [A-Za-z0-9+/]{68})\r*\n", buf)
                 if host:
@@ -224,6 +296,8 @@ def execute(path,cfg,row,cycle,report,deadline,media=None,refusal=None,stop_enro
                     proof=result==b"complete"
                     if not proof:
                         failed=re.sub("[^A-Za-z0-9_-]","",result.decode(errors="ignore"))[:60]
+                if setup_line(line,proc,report,cycle) and failed is None and not proof:
+                    failed="SETUP-FAILED"
                 if refusal:
                     require(b"ORCAOS packages" not in line and b"ORCAOS READY" not in line,
                             "RESTRICTED-ACTIVATION")

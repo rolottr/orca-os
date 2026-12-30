@@ -12,9 +12,13 @@ import tempfile
 from orcaos.common import ROOT, atomic, read, require, run, sha, username
 from orcaos.profile import resolve
 from orcaos.network import APT_SOURCES, WAIT_ONLINE, stage_network
+from orcaos import updates
+from orcaos.updates import GATED
 from orcaos.packages import hashes, verify
 from .acquire import acquire, fetch
+from .release import release_names
 from .image import prepare
+from .launch import size_mark
 from .payload import iso, payload
 
 ARCH = "amd64"
@@ -22,7 +26,7 @@ SERVICE = """[Unit]
 Wants=network-online.target chrony.service systemd-resolved.service dbus.service systemd-logind.service systemd-user-sessions.service
 After=network-online.target chrony.service systemd-resolved.service local-fs.target dbus.service systemd-logind.service systemd-user-sessions.service
 OnFailure=poweroff.target
-ConditionPathExists=!/etc/orcaos/configured
+ConditionPathExists=!/etc/orcaos/setup-complete
 [Service]
 Type=oneshot
 TimeoutStartSec=0
@@ -89,11 +93,13 @@ def inject(work, profile, user, revision, *, preinstalled=False):
     (config/"orcaos.conf").write_text("[Manager]\nDefaultDeviceTimeoutSec=10min\n")
     (tree/"etc/cloud").mkdir()
     (tree/"etc/cloud/cloud-init.disabled").touch()
-    stage_network(tree)
+    stage_network(tree, ARCH)
     (tree/"etc/hostname").write_text("orcaos\n")
     existing = inspect("ls -p /etc/systemd")
     commands = [f"mkdir /etc/systemd/{name}" for name in ("system.conf.d", "system-generators")
                 if f"/{name}/" not in existing]
+    services = inspect("ls -p /etc/systemd/system")
+    commands += [f"mkdir /etc/systemd/system/{unit}.d" for unit in GATED if f"/{unit}.d/" not in services]
     commands += [
         f"symlink {system}/{name} /dev/null" for name in
         ("ssh.service", "ssh.socket", "serial-getty@ttyS0.service")
@@ -124,6 +130,7 @@ def inject(work, profile, user, revision, *, preinstalled=False):
             inspect("cat /etc/hostname") == "orcaos" and
             inspect("cat /etc/netplan/90-orcaos.yaml") == (tree/"etc/netplan/90-orcaos.yaml").read_text().strip() and
             inspect(f"cat /{WAIT_ONLINE}") == (tree/WAIT_ONLINE).read_text().strip() and
+            all(inspect(f"cat /{name}") == content.strip() for name, content in updates.files()) and
             inspect("cat /opt/orcaos/rescue/manifest.json") == (rescue/"manifest.json").read_text(),
             "UNCLEAN-DISK")
 
@@ -155,6 +162,8 @@ def build_disk(cloud, output, profile, user, revision, *, factory=None):
             run("qemu-img", "resize", "-f", "qcow2", output, "64G")
         else:
             factory(work, offset, output, resolve(profile, ARCH))
+        # Launchers read the profile size from this name instead of defaulting to Developer.
+        run("qemu-img", "snapshot", "-c", size_mark(profile), output)
         run("qemu-img", "check", "-f", "qcow2", output)
 
 
@@ -176,8 +185,10 @@ def main():
     require(re.fullmatch("[0-9a-f]{40}", revision) and not out.stat().st_mode & 0o077, "BUILD-INPUT")
     profile = read(args.profile)
     resolve(profile, ARCH)
-    ext = {"disk": "qcow2", "cache": "cache.iso", "iso": "iso"}[args.action]
-    name = f"orcaos-{revision[:12]}-{ARCH}.{ext}"
+    # The disk and ISO carry the profile in their name, as the starter and
+    # release notes expect. The cache holds every locked file for both profiles.
+    base = release_names(revision, "developer" if args.action == "cache" else profile["preset"])[0]
+    name = base+"."+{"disk": "qcow2", "cache": "cache.iso", "iso": "iso"}[args.action]
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         target = Path(tmp)/name
         if args.action == "disk":

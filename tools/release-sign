@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Sign a finished release folder's SHA256SUMS with the OrcaOS release key (maintainer only).
+
+Every file in the folder must be listed in SHA256SUMS and match. The key's
+public half must already be committed in release/allowed_signers. Writes
+SHA256SUMS.sig next to SHA256SUMS and checks it. Publishes nothing.
+"""
+import argparse
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from vm import release  # noqa: E402
+
+parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+parser.add_argument("folder", type=Path, help="folder with the release files and SHA256SUMS")
+parser.add_argument("--key", type=Path, required=True, help="private Ed25519 release key")
+parser.add_argument("--write-sums", action="store_true", help="create SHA256SUMS for every file first")
+args = parser.parse_args()
+try:
+    report = release.sign(args.folder.absolute(), args.key, write_sums=args.write_sums)
+except (ValueError, OSError) as error:
+    sys.exit(f"Not signed. {error}")
+print(report)
+print(f"Upload {release.SUMS}.sig with the other release files.")

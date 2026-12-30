@@ -10,14 +10,83 @@ import time
 import uuid
 
 sys.path.insert(0, "/opt/orcaos/rescue")
-from orcaos.common import ARCH, CACHE, ETC, ROOT, STATE, atomic, guard, read, require, run, username
-from orcaos.packages import copy_cache
+from orcaos.common import ARCH, CACHE, ETC, ROOT, STATE, atomic, guard, read, require, run, scaled, username
+from orcaos.console import retry_or_raise
+from orcaos.packages import copy_cache, required
 from orcaos.preinstall import activate_preinstalled
-from orcaos.network import checks, ready, wait_dhcp
-from orcaos.profile import ON_DEMAND, hardware, resolve
+from orcaos.network import checks, finish, wait_dhcp
+from orcaos.profile import hardware, resolve
 from orcaos.transaction import apply
-from vm.acquire import acquire
+from vm.acquire import acquire, failure
 from vm.keys import firmware_key
+
+STEP = "checking the virtual hardware"
+
+
+def step(name):
+    global STEP
+    STEP = name
+
+
+def account(user):
+    """Return (uid or None, own group exists) for a name."""
+    try:
+        uid = pwd.getpwnam(user).pw_uid
+    except KeyError:
+        uid = None
+    try:
+        grp.getgrnam(user)
+        group = True
+    except KeyError:
+        group = False
+    return uid, group
+
+
+def uid_free():
+    try:
+        pwd.getpwuid(1000)
+    except KeyError:
+        return True
+    return False
+
+
+def create_operator(user, owner):
+    """Create the operator with UID 1000 exactly once, even across reboots.
+
+    The marker is written before useradd. Its presence means any account,
+    group or home folder of this name was made by an earlier, interrupted
+    attempt on this machine and holds no user data yet, so it is removed and
+    made again. Without the marker the name, UID and home folder must be free,
+    so a home folder that was already on the disk is never removed.
+    """
+    marker = ETC/"enrolling.json"
+    home = Path("/home")/user
+    if marker.exists():
+        require(read(marker) == owner, "EXISTING-USER")
+        uid, group = account(user)
+        if uid is not None:
+            # Only the account the interrupted attempt made, with the home it gave it.
+            require(uid == 1000 and pwd.getpwnam(user).pw_dir == "/home/"+user, "EXISTING-USER")
+            code = sp.run(["userdel", "-r", user], stdin=sp.DEVNULL).returncode
+            # Exit 12 means userdel could not remove the home folder. That is
+            # expected only when useradd stopped before creating it.
+            if code not in (0, 12) or (code == 12 and os.path.lexists(home)):
+                raise ValueError("USERDEL")
+            uid, group = account(user)
+        if group:
+            run("groupdel", user)
+        # No home existed when the marker was written, so a home folder now
+        # is one an interrupted useradd made.
+        if os.path.lexists(home):
+            require(home.is_dir() and not home.is_symlink(), "EXISTING-HOME")
+            shutil.rmtree(home)
+    else:
+        require(account(user) == (None, False) and uid_free(), "EXISTING-USER")
+        require(not os.path.lexists(home), "EXISTING-HOME")
+        atomic(marker, owner, 0o600)
+    require(uid_free(), "EXISTING-USER")
+    run("useradd", "-u", "1000", "-m", "-s", "/bin/bash", "-G", "sudo", user)
+    require(pwd.getpwnam(user).pw_uid == 1000 and user in grp.getgrnam("sudo").gr_mem, "EXISTING-USER")
 
 
 def enroll(info):
@@ -32,38 +101,35 @@ def enroll(info):
             run("growpart", "/dev/vda", "1")
         run("resize2fs", "/dev/vda1")
     machine = Path("/etc/machine-id").read_text().strip()
-    marker = ETC/"enrolling.json"
-    owner = dict(user=user, machine=machine, public=public)
-    if not marker.exists():
-        # useradd rejects both an existing name and an occupied UID.
-        run("useradd", "-u", "1000", "-m", "-s", "/bin/bash", "-G", "sudo", user)
-        atomic(marker, owner, 0o600)
-    require(read(marker) == owner and pwd.getpwnam(user).pw_uid == 1000 and
-            user in grp.getgrnam("sudo").gr_mem, "EXISTING-USER")
+    create_operator(user, dict(user=user, machine=machine, public=public))
     instance = "orcaos-" + uuid.uuid4().hex
     meta = Path("/var/lib/cloud/data")
     meta.mkdir(parents=True, exist_ok=True)
     atomic(meta/"instance-id", instance)
     atomic(ETC/"instance.json", dict(info, instance=instance, machine=machine, public=public))
-    marker.unlink()
+    (ETC/"enrolling.json").unlink()
 
 
 def download(user, incoming, plan):
+    # Fetch only what this profile installs. Optional modules are fetched when added.
+    step("planning the locked packages")
+    archives = {entry[2] for entry in required(plan).values()}
+    vendors = read(ROOT/"locks"/ARCH/"vendor.json").keys()
+    step("waiting for the network")
     require(wait_dhcp(), "ORCAOS INTERNET UNAVAILABLE dhcp")
-    deadline = time.monotonic()+60
+    deadline = time.monotonic()+scaled(60)
     while True:
         failed = [key for key, value in checks(user).items() if value != "ok"]
         if not failed:
             break
         require(time.monotonic() < deadline, "ORCAOS INTERNET UNAVAILABLE "+" ".join(failed))
         time.sleep(2)
+    step("downloading locked packages and tools")
     try:
         acquire(ROOT/"locks"/ARCH, incoming, staging=STATE/"staging",
-                skip_vendors=ON_DEMAND - plan["vendor"].keys())
+                skip_vendors=vendors - plan["vendor"].keys(), only=archives)
     except sp.CalledProcessError as error:
-        if error.returncode in (5, 6, 7, 28, 35, 56, 60):
-            raise ValueError(f"ORCAOS INTERNET UNAVAILABLE curl exit {error.returncode}") from None
-        raise ValueError(f"Locked download failed, curl exit {error.returncode}") from None
+        raise ValueError(failure(error)) from error
 
 
 def main():
@@ -75,18 +141,23 @@ def main():
     hardware(plan)
     STATE.mkdir(exist_ok=True)
     if not (ETC/"instance.json").exists():
+        step("creating the operator account")
         enroll(info)
+    # A reboot right after enrollment can leave its marker behind.
+    (ETC/"enrolling.json").unlink(missing_ok=True)
     user = guard()
     if "preinstalled" in info:
+        step("activating preinstalled tools")
         require(not Path("/sys/class/block/vdb").exists(), "DETACH-CACHE")
         print("OrcaOS activating preinstalled tools", flush=True)
         activate_preinstalled(info)
-        (ETC/"configured").touch()
-        return ready(user)
+        step("checking network and SSH")
+        return finish(user)
     require(not (ETC/"preinstalled.json").exists(), "UNEXPECTED-PREINSTALL")
     if not CACHE.exists():
         incoming = STATE/"incoming"
         if Path("/sys/class/block/vdb").exists():
+            step("verifying the private cache")
             require(Path("/sys/class/block/vdb/ro").read_text().strip() == "1", "READONLY-CACHE")
             run("mount", "-t", "iso9660", "-o", "ro,nosuid,nodev,noexec", "/dev/vdb", "/media")
             try:
@@ -106,9 +177,10 @@ def main():
             download(user, incoming, plan)
             incoming.rename(CACHE)
     CACHE.chmod(0o755)
+    step("installing the selected tools")
     apply(info["profile"], resume=(STATE/"pending").exists())
-    (ETC/"configured").touch()
-    ready(user)
+    step("checking network and SSH")
+    finish(user)
 
 
 if __name__ == "__main__":
@@ -116,5 +188,5 @@ if __name__ == "__main__":
         main()
     except Exception as error:
         reason = str(error) if type(error) is ValueError else type(error).__name__
-        print("ORCAOS SETUP FAILED", reason, flush=True)
-        raise
+        print("ORCAOS SETUP FAILED", f"while {STEP}:", reason, flush=True)
+        retry_or_raise(STEP, reason, error)
