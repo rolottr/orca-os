@@ -24,7 +24,7 @@ class BuildNames(unittest.TestCase):
         (self.root/"out").mkdir(mode=0o700)
         (self.root/".dockerenv").touch()
 
-    def build(self, action, preset):
+    def build(self, action, preset, arch=None):
         real = Path
 
         def mapped(*parts):
@@ -38,6 +38,8 @@ class BuildNames(unittest.TestCase):
             target.write_bytes(b"image")
 
         argv = ["distribute", action, "--profile", str(ROOT/f"profiles/{preset}.json")]
+        if arch:
+            argv += ["--arch", arch]
         out = io.StringIO()
         with mock.patch.object(distribute, "Path", side_effect=mapped), \
                 mock.patch.object(distribute, "ROOT", self.root/"src"), \
@@ -60,6 +62,15 @@ class BuildNames(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.root/"out")), sorted([
             f"orcaos-{rev12}-amd64-minimal.qcow2", f"orcaos-{rev12}-amd64.qcow2",
             f"orcaos-{rev12}-amd64-minimal.iso", f"orcaos-{rev12}-amd64.iso", f"orcaos-{rev12}-amd64.cache.iso"]))
+
+    def test_arm64_names_carry_arm64_and_profile(self):
+        rev12 = REVISION[:12]
+        self.assertEqual(self.build("disk", "developer", arch="arm64"), f"orcaos-{rev12}-arm64.qcow2")
+        self.assertEqual(self.build("disk", "minimal", arch="arm64"), f"orcaos-{rev12}-arm64-minimal.qcow2")
+        self.assertEqual(self.build("iso", "developer", arch="arm64"), f"orcaos-{rev12}-arm64.iso")
+        self.assertEqual(self.build("cache", "minimal", arch="arm64"), f"orcaos-{rev12}-arm64.cache.iso")
+        info = downloads.describe(Path(f"orcaos-{rev12}-arm64-minimal.qcow2"))
+        self.assertEqual((info["arch"], info["preset"]), ("arm64", "minimal"))
 
 
 if __name__ == "__main__":

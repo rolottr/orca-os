@@ -281,6 +281,23 @@ fix it on `main`, then start again from step 1.
    Copy those ten files, and nothing else, into a private originals
    folder. Keep personal profiles, the private cache, receipts, keys and
    lab state out of it. The originals are never changed after this step.
+
+   **Adding ARM64 files.** To include native ARM64 builds in a release,
+   repeat the disk, ISO and `linux/arm64` Docker packaging steps with
+   `--arch arm64` (using `python3 -B -m vm.release names "$rev" "$preset"
+   linux/arm64 arm64` and `--build-arg ORCAOS_ARCH=arm64` on `docker build`).
+   That adds six files alongside the same installer kit, for 15 originals
+   in all: for each of `orcaos-<rev12>-arm64` (Developer) and
+   `orcaos-<rev12>-arm64-minimal` (Minimal), `.qcow2`, `.iso` and
+   `.docker.tar.gz` (tag `orcaos:<rev12>-arm64[-minimal]`, platform
+   `linux/arm64`, snapshot mark `orcaos-size-developer-16384-arm64` or
+   `orcaos-size-minimal-8192-arm64`). Pass `--arch amd64 --arch arm64`
+   (or `--arch arm64` for an ARM64-only test release) to both
+   `tools/release-files` in step 7 and `tools/verify-release --strict` in
+   steps 9 and 11. On ARM64 Linux, the `arm64` QCOW2 and Docker image use
+   KVM when `/dev/kvm` is usable; on macOS Docker Desktop there is no
+   `/dev/kvm` in the Linux engine VM, so Docker/QEMU uses TCG software
+   emulation there.
 6. **Check the originals.** For each file, check the facts below. The
    QCOW2 and ISO commands run in the tool image the distribution guide
    builds in step 5, with the originals folder from step 5 mounted

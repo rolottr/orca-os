@@ -122,7 +122,7 @@ class Command(unittest.TestCase):
         with mock.patch.multiple(launch, check_container_network=lambda: None,
                                  initialize=lambda *a, **k: (self.guest, self.machine),
                                  read_public=lambda path: KEY, choose_size=lambda *a: size,
-                                 kvm_usable=lambda: kvm, supervise=lambda cmd, timeout: started.append(cmd)), \
+                                 kvm_usable=lambda *a, **k: kvm, supervise=lambda cmd, timeout: started.append(cmd)), \
                 mock.patch.object(sys, "argv", argv), mock.patch.object(launch.os, "chdir"), \
                 mock.patch.object(launch.os, "getuid", return_value=1000), \
                 mock.patch("builtins.print"):
@@ -149,6 +149,20 @@ class Command(unittest.TestCase):
         self.assertEqual((self.value(command, "-accel"), self.value(command, "-cpu")), ("kvm", "host"))
         self.assertEqual(self.value(command, "-smp"), "4")
         self.assertIn(f"if=virtio,format=raw,readonly=on,file={self.root/'cache.iso'}", command)
+
+    def test_arm64_guest_uses_aarch64_virt_and_aavmf(self):
+        emulated = self.start("--arch", "arm64", kvm=False, size=("developer", 16384))
+        self.assertEqual(emulated[0], "qemu-system-aarch64")
+        self.assertEqual((self.value(emulated, "-machine"), self.value(emulated, "-accel"),
+                          self.value(emulated, "-cpu")), ("virt", "tcg", "neoverse-n1"))
+        self.assertIn("if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/AAVMF/AAVMF_CODE.fd", emulated)
+        accelerated = self.start("--arch", "arm64", kvm=True, size=("developer", 16384))
+        self.assertEqual((self.value(accelerated, "-machine"), self.value(accelerated, "-accel"),
+                          self.value(accelerated, "-cpu")), ("virt,gic-version=host", "kvm", "host"))
+        self.assertEqual(launch.size_mark({"preset": "developer", "modules": []}, "arm64"),
+                         "orcaos-size-developer-16384-arm64")
+        self.assertEqual(launch.size_mark({"preset": "developer", "modules": []}, "amd64"),
+                         "orcaos-size-developer-16384")
 
     def test_bad_options_stop_before_qemu(self):
         for args in (["--ssh", "80"], ["--memory", "4096"], ["--stop-timeout", "0"]):

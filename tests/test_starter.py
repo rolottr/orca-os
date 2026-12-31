@@ -20,6 +20,10 @@ NAMES = {
     ("minimal", "linux/arm64"): f"orcaos-{REV12}-amd64-minimal.runner-arm64.docker.tar.gz",
     ("developer", "qcow2"): f"orcaos-{REV12}-amd64.qcow2",
     ("minimal", "qcow2"): f"orcaos-{REV12}-amd64-minimal.qcow2",
+    ("developer", "arm64-docker"): f"orcaos-{REV12}-arm64.docker.tar.gz",
+    ("minimal", "arm64-docker"): f"orcaos-{REV12}-arm64-minimal.docker.tar.gz",
+    ("developer", "arm64-qcow2"): f"orcaos-{REV12}-arm64.qcow2",
+    ("minimal", "arm64-qcow2"): f"orcaos-{REV12}-arm64-minimal.qcow2",
 }
 SIZES = {"developer": ("4", "16384", "--memory=18g"), "minimal": ("2", "8192", "--memory=10g")}
 
@@ -31,12 +35,13 @@ class Downloads(unittest.TestCase):
         root = Path(work.name).resolve()
         name = NAMES[preset, platform]
         info = downloads.describe(Path(name))
-        starter = Starter(root, platform="linux/amd64" if platform == "qcow2" else platform,
-                          archive_tag=info.get("tag", ""))
+        engine_platform = "linux/arm64" if platform in ("linux/arm64", "arm64-docker", "arm64-qcow2") else "linux/amd64"
+        starter = Starter(root, platform=engine_platform, archive_tag=info.get("tag", ""))
         downloads_dir = root/"release"
         downloads_dir.mkdir()
         file = downloads_dir/name
-        file.write_bytes(docker_archive(name, info["tag"])[0] if platform != "qcow2" else b"release bytes "+name.encode())
+        is_qcow2 = platform.endswith("qcow2")
+        file.write_bytes(b"release bytes "+name.encode() if is_qcow2 else docker_archive(name, info["tag"])[0])
         (downloads_dir/"SHA256SUMS").write_text(hashlib.sha256(file.read_bytes()).hexdigest()+"  "+name+"\n")
         return starter, file, info
 
@@ -147,6 +152,30 @@ class Downloads(unittest.TestCase):
         code, out = starter.run("--download", str(file))
         self.assertNotEqual(code, 0)
         self.assertIn("plain amd64", out)
+        self.assertFalse([c for c in starter.docker.data()["calls"] if c[0] == "load"])
+
+    def test_arm64_docker_and_qcow2_downloads_pass_arm64_arch(self):
+        for preset in ("developer", "minimal"):
+            starter, file, _ = self.fixture(preset, "arm64-docker")
+            code, out = starter.run("--download", str(file))
+            self.assertEqual(code, 0, out)
+            run, = starter.docker.data()["runs"]
+            self.assertEqual(run[run.index("--arch")+1], "arm64")
+            self.assertEqual(run[run.index("--platform")+1], "linux/arm64")
+            starter_q, file_q, _ = self.fixture(preset, "arm64-qcow2")
+            code, out = starter_q.run("--download", str(file_q), qcow2=True)
+            self.assertEqual(code, 0, out)
+            args = (starter_q.home/(".orcaos-"+preset)/"qemu/launches").read_text().splitlines()[0].split()
+            self.assertEqual(args[args.index("--arch")+1], "arm64")
+
+    def test_arm64_docker_archive_refused_on_amd64_engine(self):
+        starter, file, _ = self.fixture("developer", "arm64-docker")
+        data = starter.docker.data()
+        data["platform"] = "linux/amd64"
+        starter.docker.state.write_text(json.dumps(data))
+        code, out = starter.run("--download", str(file))
+        self.assertNotEqual(code, 0)
+        self.assertIn("linux/arm64", out)
         self.assertFalse([c for c in starter.docker.data()["calls"] if c[0] == "load"])
 
 

@@ -26,15 +26,22 @@ class Names(unittest.TestCase):
                                                                      "orcaos:0123456789ab-amd64-runner-arm64"),
             "orcaos-0123456789ab-amd64-minimal.runner-arm64.docker.tar.gz": (
                 "docker", "minimal", "linux/arm64", "orcaos:0123456789ab-amd64-minimal-runner-arm64"),
+            "orcaos-0123456789ab-arm64.docker.tar.gz": ("docker", "developer", "linux/arm64",
+                                                        "orcaos:0123456789ab-arm64"),
+            "orcaos-0123456789ab-arm64-minimal.docker.tar.gz": ("docker", "minimal", "linux/arm64",
+                                                                "orcaos:0123456789ab-arm64-minimal"),
         }
         for name, (fmt, preset, platform, tag) in cases.items():
             info = downloads.describe(Path("/x")/name)
             self.assertEqual((info["format"], info["preset"], info["platform"], info["tag"]),
                              (fmt, preset, platform, tag))
         qcow2 = downloads.describe(Path("orcaos-0123456789ab-amd64-minimal.qcow2"))
-        self.assertEqual((qcow2["format"], qcow2["preset"]), ("qcow2", "minimal"))
+        self.assertEqual((qcow2["format"], qcow2["preset"], qcow2["arch"]), ("qcow2", "minimal", "amd64"))
         self.assertNotIn("tag", qcow2)
-        for bad in ("orcaos-0123456789ab-amd64.iso", "renamed.qcow2", "orcaos-XYZ-amd64.qcow2"):
+        arm_qcow2 = downloads.describe(Path("orcaos-0123456789ab-arm64.qcow2"))
+        self.assertEqual((arm_qcow2["format"], arm_qcow2["preset"], arm_qcow2["arch"]), ("qcow2", "developer", "arm64"))
+        for bad in ("orcaos-0123456789ab-amd64.iso", "renamed.qcow2", "orcaos-XYZ-amd64.qcow2",
+                    "orcaos-0123456789ab-arm64.runner-arm64.docker.tar.gz"):
             with self.assertRaisesRegex(ValueError, "original release file name"):
                 downloads.describe(Path(bad))
 
@@ -278,3 +285,36 @@ class Acceleration(unittest.TestCase):
                     self.assertEqual(probe[-4:], ["img", "-I", "-c", starter.KVM_PROBE])
             # The probe's private Docker config folder is gone.
             self.assertEqual(os.listdir(state), [])
+
+    def test_arm64_host_ready_and_kvm_probe(self):
+        starter = load_script("orcaos-start")
+        # Non-Linux refuses arm64 QCOW2 with a clear message pointing at Docker or setup-by-hand.
+        with patch.object(downloads.sys, "platform", "darwin"):
+            with self.assertRaisesRegex(ValueError, "setup-by-hand.md"):
+                downloads.host_ready("arm64")
+        # Linux x86_64 refuses arm64 QCOW2; Linux aarch64 refuses amd64 QCOW2.
+        with patch.object(downloads.sys, "platform", "linux"):
+            with patch.object(downloads.host_platform, "machine", return_value="x86_64"):
+                with self.assertRaisesRegex(ValueError, "needs an ARM64 Linux host"):
+                    downloads.host_ready("arm64")
+            with patch.object(downloads.host_platform, "machine", return_value="aarch64"):
+                with self.assertRaisesRegex(ValueError, "needs an x86-64 Linux host"):
+                    downloads.host_ready("amd64")
+                with patch.object(downloads.shutil, "which", return_value=None):
+                    with self.assertRaisesRegex(ValueError, "qemu-efi-aarch64"):
+                        downloads.host_ready("arm64")
+        # Docker KVM probe runs for arm64 guest on a Linux arm64 host, and is skipped on macOS.
+        real_exists, real_stat = os.path.exists, os.stat
+        device = os.stat_result((0o20666, 0, 0, 1, 0, 108, 0, 0, 0, 0))
+        with tempfile.TemporaryDirectory() as state:
+            with patch.object(starter.sys, "platform", "darwin"), patch.object(starter.sp, "run") as run:
+                self.assertEqual(starter.kvm_options(["docker"], "linux/arm64", "img", Path(state), "arm64"), [])
+                run.assert_not_called()
+            with patch.object(starter.sys, "platform", "linux"), \
+                    patch.object(starter.os.path, "exists", lambda p: p == "/dev/kvm" or real_exists(p)), \
+                    patch.object(starter.os, "stat",
+                                 lambda p, *a, **k: device if p == "/dev/kvm" else real_stat(p, *a, **k)), \
+                    patch.object(starter.sp, "run",
+                                 return_value=starter.sp.CompletedProcess([], 0, "12\n", "")):
+                self.assertEqual(starter.kvm_options(["docker"], "linux/arm64", "img", Path(state), "arm64"),
+                                 ["--device=/dev/kvm", "--group-add=108"])

@@ -376,6 +376,14 @@ class SetupOrder(unittest.TestCase):
             firstboot.main()
         self.assertFalse(self.complete.exists())
 
+    def test_accepts_arm64_guest(self):
+        self.distribution(arch="arm64")
+        with mock.patch.object(firstboot, "ARCH", "arm64"):
+            firstboot.main()
+        self.assertEqual(self.calls, [("enroll",), ("download", "incoming"), ("apply", False),
+                                      ("run", "systemctl", "start", "orcaos-ssh.socket", "after-marker"),
+                                      ("ready", "orca")])
+
 
 class Activation(unittest.TestCase):
     """Preinstalled tools become the first generation exactly once, even across reboots."""

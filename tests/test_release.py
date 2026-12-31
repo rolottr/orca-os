@@ -325,6 +325,26 @@ class Names(unittest.TestCase):
                 self.assertEqual((disk["preset"], disk["format"]), (preset, "qcow2"))
         self.assertEqual(set(release.PRESETS), set(downloads.GUEST_SIZES))
 
+    def test_arm64_names_round_trip_and_refuse_amd64_engine(self):
+        rev = "0123456789abcdef0123456789abcdef01234567"
+        for preset in ("developer", "minimal"):
+            code, out = run_tool("-m", "vm.release", "names", rev, preset, "linux/arm64", "arm64")
+            self.assertEqual(code, 0, out)
+            name, kit, archive, tag = out.split()
+            suffix = "-minimal" if preset == "minimal" else ""
+            self.assertEqual(name, f"orcaos-0123456789ab-arm64{suffix}")
+            self.assertEqual(kit, "orcaos-0123456789ab-amd64.builder.tar.gz")
+            self.assertEqual(archive, f"orcaos-0123456789ab-arm64{suffix}.docker.tar.gz")
+            self.assertEqual(tag, f"orcaos:0123456789ab-arm64{suffix}")
+            info = downloads.describe(Path(archive))
+            self.assertEqual((info["arch"], info["preset"], info["platform"], info["tag"]),
+                             ("arm64", preset, "linux/arm64", tag))
+            disk = downloads.describe(Path(name+".qcow2"))
+            self.assertEqual((disk["arch"], disk["preset"], disk["format"]), ("arm64", preset, "qcow2"))
+        code, out = run_tool("-m", "vm.release", "names", rev, "developer", "linux/amd64", "arm64")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Usage:", out)
+
     def test_bad_arguments_are_refused(self):
         for args in (("names", "xyz", "minimal", "linux/amd64"), ("names", "0"*40, "large", "linux/amd64"),
                      ("names", "0"*40, "minimal", "linux/riscv64"), ("other",)):
@@ -518,3 +538,26 @@ class ReleaseFiles(unittest.TestCase):
         code, out = self.prepare("--partial")
         self.assertNotEqual(code, 0)
         self.assertIn("already has SHA256SUMS", out)
+
+    def test_release_files_and_strict_verify_with_arm64(self):
+        folder = self.root/"multi"
+        folder.mkdir()
+        files = sorted(release.published(self.rev, arches=("amd64", "arm64")))
+        self.assertEqual(len(files), 15)
+        for index, name in enumerate(files):
+            data = (name*(40 if name.endswith(".iso") else 1)).encode()+bytes([index])
+            (folder/name).write_bytes(data)
+        code, out = run_tool(ROOT/"tools/release-files", folder, "--arch", "amd64", "--arch", "arm64",
+                             "--part-size", "100")
+        self.assertEqual(code, 0, out)
+        code, out = run_tool(ROOT/"tools/verify-release", folder, "--allowed", self.empty, "--strict",
+                             "--revision", self.rev, "--arch", "amd64", "--arch", "arm64")
+        self.assertEqual(code, 0, out)
+        self.assertIn("COMPLETE:", out)
+        # Missing an arm64 disk fails strict verification.
+        arm_disk = folder/f"orcaos-{self.rev}-arm64.qcow2"
+        arm_disk.unlink()
+        code, out = run_tool(ROOT/"tools/verify-release", folder, "--allowed", self.empty, "--strict",
+                             "--revision", self.rev, "--arch", "amd64", "--arch", "arm64")
+        self.assertNotEqual(code, 0)
+        self.assertIn(arm_disk.name, out)

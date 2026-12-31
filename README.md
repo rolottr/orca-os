@@ -101,6 +101,7 @@ import, follow the linked build and enrollment instructions in the table.
 | Run a VM directly on Linux | **QCOW2**. Install QEMU for x86-64, `qemu-img` and Ubuntu’s OVMF firmware first. |
 | Import a new build into your own VM | **QCOW2 or ISO**. Earlier bundled QEMU builds were boot-tested. [Proxmox](docs/proxmox.md) and [other hypervisors](docs/hypervisors.md) are documentation-based, with unit tests only. |
 | Install onto a blank virtual disk | **Bootable ISO**. See the [installer guide](docs/distribution.md#boot-the-installer-as-optical-media-or-virtual-usb). |
+| Build a native ARM64 guest from source | Use [ARM64 build instructions](docs/distribution.md) for Docker, QCOW2 or ISO, or the [Apple Virtualization guide](docs/setup-by-hand.md) on Apple silicon. |
 
 For Docker or direct QCOW2, check and unpack the kit in that folder and start the download. Use Python 3.9+, the OpenSSH client and, for the Docker format, a
 local Docker engine. `<rev12>` is the 12-character revision in the file names.
@@ -165,7 +166,9 @@ it contains installed Ubuntu packages, verified tools and cached archives.
 
 Use a regular macOS or Linux account, a private unrecorded terminal, Git,
 Python 3.9+, OpenSSH client tools and local Docker with Buildx and a Unix
-socket. Use native Linux containers on amd64 or ARM64. Both run an amd64 VM.
+socket. Use native Linux containers on amd64 or ARM64. The default guest
+architecture is `amd64`; pass `--arch arm64` to `bin/orcaos-build` and
+`bin/orcaos-start` on a `linux/arm64` engine to build and run an ARM64 guest.
 Allow 30 GiB free on the host plus Docker storage for builds and VM state.
 Keep your home directory outside Git and avoid commas or colons in its path.
 
@@ -369,26 +372,32 @@ went wrong and the next step. Keep the code when you report a problem.
 | `HW-SSE42-REQUIRED` or another `HW-` code | The virtual CPU lacks features the tools need. Use KVM on Linux x86-64 or Apple silicon. |
 | `ARTIFACT-DIGEST` | A download didn't match its locked checksum. Don't bypass the check. Retry later, and report it if it repeats. |
 
-## Choose an amd64 build
+## Choose a build
 
 The [preinstalled build](docs/distribution.md#use-a-preinstalled-image) produces
-`base.qcow2` and `runtime.tar` together. The [manual build guide](docs/distribution.md#build-the-portable-archive)
+`base.qcow2` and `runtime.tar` together (default `amd64`, or `--arch arm64`
+on a `linux/arm64` engine). The [manual build guide](docs/distribution.md#build-the-portable-archive)
 also covers the following **source and installer** formats. In each
-filename, `<rev12>` is the first 12 hexadecimal characters of the Git commit.
-Minimal builds add `-minimal` after `amd64`, for example
-`orcaos-<rev12>-amd64-minimal.qcow2`. The installer builder is the same for
-both profiles.
+filename, `<rev12>` is the first 12 hexadecimal characters of the Git commit
+and `<arch>` is `amd64` (default) or `arm64`.
+Minimal builds add `-minimal` after `<arch>`, for example
+`orcaos-<rev12>-amd64-minimal.qcow2` or `orcaos-<rev12>-arm64-minimal.qcow2`.
+The installer builder is the same for both profiles and both architectures.
 
 | Format | Use it to | Local output (Developer) |
 | --- | --- | --- |
-| [Installer builder](docs/distribution.md#build-the-portable-archive) | Choose the profile and username from a portable source archive. | `orcaos-<rev12>-amd64.builder.tar.gz` |
-| [Bootable ISO](docs/distribution.md#boot-the-installer-as-optical-media-or-virtual-usb) | Install from a virtual DVD or USB drive. | `orcaos-<rev12>-amd64.iso`, published as `.iso.part-*` files and `.iso.sha256` |
-| [QCOW2 disk](docs/distribution.md#start-the-clean-disk-directly) | Start in QEMU with a private overlay for each guest. | `orcaos-<rev12>-amd64.qcow2` |
-| [Docker image](docs/distribution.md#package-and-start-docker) | Run QEMU in a Linux container. | `orcaos-<rev12>-amd64.docker.tar.gz` on x86-64 or `orcaos-<rev12>-amd64.runner-arm64.docker.tar.gz` on ARM64 |
+| [Installer builder](docs/distribution.md#build-the-portable-archive) | Choose the profile, architecture and username from a portable source archive. | `orcaos-<rev12>-amd64.builder.tar.gz` |
+| [Bootable ISO](docs/distribution.md#boot-the-installer-as-optical-media-or-virtual-usb) | Install from a virtual DVD or USB drive. | `orcaos-<rev12>-<arch>.iso`, published as `.iso.part-*` files and `.iso.sha256` |
+| [QCOW2 disk](docs/distribution.md#start-the-clean-disk-directly) | Start in QEMU with a private overlay for each guest. | `orcaos-<rev12>-<arch>.qcow2` |
+| [Docker image](docs/distribution.md#package-and-start-docker) | Run QEMU in a Linux container. | `orcaos-<rev12>-amd64.docker.tar.gz` (x86-64 engine), `orcaos-<rev12>-amd64.runner-arm64.docker.tar.gz` (x86-64 guest on ARM64 engine), or `orcaos-<rev12>-arm64.docker.tar.gz` (ARM64 guest on ARM64 engine) |
 
 The Docker runtime matches the engine’s native architecture, `linux/amd64`
-or `linux/arm64`. Both run an amd64 guest. On Apple silicon, the
-[separate native ARM64 setup](docs/setup-by-hand.md) uses Apple Virtualization.
+or `linux/arm64`. On ARM64 Linux, the `arm64` QCOW2 and Docker image use KVM
+hardware acceleration when `/dev/kvm` is usable. On macOS Docker Desktop, the
+Linux engine VM does not expose `/dev/kvm`, so Docker/QEMU runs under QEMU
+software emulation (TCG) even for an ARM64 guest. For hardware-accelerated
+ARM64 on Apple silicon, use the
+[separate native ARM64 setup](docs/setup-by-hand.md) with Apple Virtualization.
 
 QCOW2 disks and Docker images built from this revision record their
 profile size, so a Minimal download starts with 2 vCPUs and 8 GiB (12 GiB

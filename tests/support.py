@@ -324,7 +324,7 @@ print("ORCAOS SSH orca " + os.environ["FAKE_HOST_KEY"], flush=True)
 # Runs the real starter as __main__ after replacing only the host's QEMU:
 # the Linux, QEMU and firmware check, the memory check and vm/launch.py.
 QCOW2_PRELUDE = """from vm import downloads
-downloads.host_ready = lambda: None
+downloads.host_ready = lambda *a, **k: None
 downloads.check_host = lambda cores, memory: None
 downloads.run_direct.__defaults__ = (downloads.Path(sys.argv.pop(1)),)
 """

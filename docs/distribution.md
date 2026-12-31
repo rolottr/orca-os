@@ -25,18 +25,25 @@ The starter does the following, and stops with an explanation on any mismatch.
 - **Checks the download.** It needs the original release file name, an
   installer kit with the same revision and a matching line in `SHA256SUMS`
   next to the file. Pass `--sums FILE` if the list is elsewhere.
-- **Docker archive.** It picks the archive for your engine (`runner-arm64`
-  on ARM64 engines), checks the engine's RAM and CPUs before reading the
-  archive, imports it with `docker load`, tags the image for this VM,
-  creates an SSH key in the VM folder and a
+- **Docker archive.** It checks the archive against the engine architecture
+  and checks the engine's RAM and CPUs before import. On ARM64 use
+  `amd64.runner-arm64` for the published x86-64 guest or build a native
+  `arm64` guest from source. The starter imports the archive with `docker load`,
+  tags the image for this VM, creates an SSH key in the VM folder and a
   named volume for the disk, and runs the container with the profile’s
   limits: 4 CPUs and 18 GiB for Developer, 2 CPUs and 10 GiB for Minimal. It
-  publishes no ports and reaches SSH through `docker exec` and `nc`.
+  publishes no ports and reaches SSH through `docker exec` and `nc`. On
+  Linux hosts with `/dev/kvm` matching the guest architecture, it passes
+  `/dev/kvm` for hardware acceleration. On macOS Docker Desktop there is no
+  `/dev/kvm` in the engine VM, so Docker/QEMU uses software emulation even
+  for an ARM64 guest.
 - **QCOW2 disk (Linux only).** It copies the verified disk to a read-only
   `base.qcow2` in the VM folder and runs `vm/launch.py` with the profile’s size
   and a free loopback SSH port. The launcher keeps the SSH key, overlay and
-  firmware variables under `qemu/guest/`. Install QEMU for x86-64,
-  `qemu-img` and Ubuntu’s OVMF firmware first.
+  firmware variables under `qemu/guest/`. The disk architecture must match
+  the Linux host: install QEMU for x86-64, `qemu-img` and Ubuntu’s OVMF
+  firmware for `amd64`, or QEMU for ARM64, `qemu-img` and Ubuntu’s AAVMF
+  firmware (`qemu-system-arm qemu-utils qemu-efi-aarch64`) for `arm64`.
 - **Opens the shell.** At `ORCAOS READY` it pins the host key printed on the
   private console and opens a shell as `orca`. After you leave the shell,
   Ctrl+C shuts the VM down cleanly. A second Ctrl+C stops it at once.
@@ -254,8 +261,10 @@ Remove the VM's retained containers, holder, volume, image tag and VM folder.
 
 Follow the [host requirements](../README.md#build-and-start-a-vm). Use a
 clean, reviewed Git checkout and a local Linux Docker engine with Buildx.
-Developer is the default. The native container architecture can be ARM64
-or amd64. The guest is always amd64.
+Developer on `amd64` is the default. The native container architecture can
+be ARM64 or amd64. Pass `--arch arm64` to both `bin/orcaos-build` and
+`bin/orcaos-start` on a `linux/arm64` engine to build and run a native
+ARM64 guest.
 
 ```sh
 bin/orcaos-build
@@ -394,9 +403,14 @@ below use 4 vCPUs, 16 GiB RAM plus host overhead, SSE4.2 and a 64 GiB
 growable disk. Use a current RTC. The guest is x86-64 only. The Docker
 engine must run Linux natively on amd64 or ARM64.
 The launcher uses KVM automatically when `/dev/kvm` is usable, which needs a
-Linux x86-64 host with working virtualization and permission on `/dev/kvm`.
+Linux host matching the guest architecture (`x86-64` for `amd64`, `ARM64` for
+`arm64`) with working virtualization and permission on `/dev/kvm`.
 Otherwise it prints that it is using software emulation, which is several
-times slower. `--accel kvm` refuses to start without KVM and `--accel tcg`
+times slower. On macOS Docker Desktop, the Linux engine VM has no `/dev/kvm`,
+so Docker/QEMU uses software emulation even for an `arm64` guest.
+Pass `--arch arm64` to `vm.distribute`, `vm.release names`, `vm.installer`
+or `vm/launch.py` (when the base disk is not already marked for `arm64`), and
+`--build-arg ORCAOS_ARCH=arm64` when packaging an `arm64` Docker runtime. `--accel kvm` refuses to start without KVM and `--accel tcg`
 always emulates. Under emulation the guest waits longer before it gives up:
 3 minutes instead of 1 for DHCP and for Internet checks on first boot,
 three times longer for each HTTPS probe, 5 minutes per skills install
