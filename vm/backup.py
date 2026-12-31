@@ -130,7 +130,22 @@ def preset(receipt):
 
 
 def holder(name):
-    return name+"-keep"
+    return name+(".keep" if name.startswith("orcaos-vm-") else "-keep")
+
+
+def docker_name(record):
+    """Keep the original Docker name across restarts and restores, including older UUID names."""
+    legacy = "orcaos-"+str(uuid.UUID(record["machine"]))
+    name = record.get("docker_name", legacy)
+    require(name == legacy or re.fullmatch("orcaos-vm-[a-z][a-z0-9-]{0,40}", name), "Invalid Docker VM name.")
+    return name
+
+
+def helper(name, role, keep):
+    flags = [] if keep else ["--rm"]
+    if keep or name.startswith("orcaos-vm-"):
+        flags.extend(["--name", name+"."+role])
+    return flags
 
 
 def keep(docker, name, image):
@@ -478,10 +493,10 @@ def image_platform(docker, image):
     return found.stdout.strip() if found.returncode == 0 else None
 
 
-def backup_docker(docker, state, dest):
+def backup_docker(docker, state, dest, keep_containers=False):
     saved = read(state/"guest.json")
     machine = str(uuid.UUID(saved["machine"]))
-    name, image, platform = "orcaos-"+machine, saved["image"], saved["platform"]
+    name, image, platform = docker_name(saved), saved["image"], saved["platform"]
     label = f"org.orcaos.{slot(state)}.uid"
     require(not running(docker, name), "Shut the VM down first: run sudo poweroff in the guest.")
     present = vm_files(state, DOCKER_HOST, DOCKER_HOST_OPTIONAL)
@@ -499,7 +514,8 @@ def backup_docker(docker, state, dest):
         files = {"host/"+n: copy_file(state/n, folder/"host"/n) for n in present}
         print("Saving the guest disk from the Docker volume.", flush=True)
         with (folder/"volume.tar").open("xb") as out:
-            sp.run([*docker, "run", "--rm", *SECURE, "-v", name+":/state:ro", "--entrypoint", "tar",
+            sp.run([*docker, "run", *helper(name, "backup", keep_containers), *SECURE,
+                    "-v", name+":/state:ro", "--entrypoint", "tar",
                     image, "-C", "/state", "--exclude=guest/qmp.sock", "-cSf", "-", *VOLUME_DIRS], stdin=sp.DEVNULL, stdout=out, check=True)
             out.flush()
             os.fsync(out.fileno())
@@ -514,7 +530,7 @@ def backup_docker(docker, state, dest):
         require(image in image_ids(folder/"image.tar"), "The saved Docker image does not match this VM.")
         files["image.tar"] = digest(folder/"image.tar")
         write_manifest(folder, dict(orcaos_backup=FORMAT, format="docker", slot=slot(state), machine=machine,
-                                    image=image, platform=platform, created=int(time.time())), files)
+                                    docker_name=name, image=image, platform=platform, created=int(time.time())), files)
     except BaseException:
         shutil.rmtree(folder)
         raise
@@ -736,7 +752,7 @@ def docker_names(record):
     """The tag and image ID a Docker backup's VM uses."""
     image = record.get("image")
     require(isinstance(image, str) and re.fullmatch("sha256:[0-9a-f]{64}", image), "Invalid backup manifest.")
-    return "orcaos-"+str(uuid.UUID(record["machine"])), image
+    return docker_name(record), image
 
 
 def tag_target(docker, tag):
@@ -771,7 +787,7 @@ def claim_tag(docker, tag, image):
         sp.run([*docker, "image", "tag", image, tag], stdin=sp.DEVNULL, check=True)
 
 
-def restore_docker(docker, platform, state, source, label, slot_name=None, record=None):
+def restore_docker(docker, platform, state, source, label, slot_name=None, record=None, keep_containers=False):
     record = check_backup(source, record or read_manifest(source))
     require(record["format"] == "docker", "This is a QCOW2 backup. Restore it on a Linux host without Docker.")
     require(record["platform"] == platform,
@@ -788,7 +804,8 @@ def restore_docker(docker, platform, state, source, label, slot_name=None, recor
     try:
         stage(source, record, staging)
         saved = read(staging/"host/guest.json")
-        require(saved["machine"] == machine and saved["image"] == image and saved["platform"] == platform,
+        require(saved["machine"] == machine and saved["image"] == image and saved["platform"] == platform
+                and docker_name(saved) == name,
                 "Invalid backup manifest.")
         check_preset(slot_name or slot(state), saved)
         public = public_key((staging/"host/identity.pub").read_text())
@@ -816,7 +833,8 @@ def restore_docker(docker, platform, state, source, label, slot_name=None, recor
                 f"Another Docker volume named {name} appeared during the restore. Nothing was replaced.")
         print("Restoring the guest disk into a new Docker volume.", flush=True)
         with (staging/"volume.tar").open("rb") as stream:
-            sp.run([*docker, "run", "--rm", "-i", *SECURE, "-v", name+":/state", "--entrypoint", "tar",
+            sp.run([*docker, "run", *helper(name, "restore", keep_containers), "-i", *SECURE,
+                    "-v", name+":/state", "--entrypoint", "tar",
                     image, "-C", "/state", "--no-same-owner", "-xpSf", "-"], stdin=stream, stdout=sp.DEVNULL,
                    check=True)
         commit(staging, state, [n for n in (*DOCKER_HOST, *DOCKER_HOST_OPTIONAL) if (staging/"host"/n).exists()],

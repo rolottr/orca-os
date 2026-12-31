@@ -102,6 +102,18 @@ class Downloads(unittest.TestCase):
     def test_minimal_qcow2(self):
         self.check_qcow2("minimal")
 
+    def test_named_vm_and_helpers_can_be_kept_for_inspection(self):
+        starter, file, _ = self.fixture("minimal", "linux/amd64")
+        code, out = starter.run("--name", "lab", "--download", str(file), "--keep-containers")
+        self.assertEqual(code, 0, out)
+        data = starter.docker.data()
+        self.assertIn("orcaos-vm-lab", data["volumes"])
+        runs = [c for c in data["calls"] if c[0] == "run"]
+        self.assertFalse(any("--rm" in c for c in runs))
+        names = {c[c.index("--name")+1] for c in runs}
+        self.assertEqual(names - {"orcaos-vm-lab.kvm"},
+                         {"orcaos-vm-lab", "orcaos-vm-lab.memory", "orcaos-vm-lab.init"})
+
     def test_extra_tag_stops_import_and_a_racing_tag_is_reported(self):
         starter, file, info = self.fixture("minimal", "linux/amd64")
         for extra in ("other:latest", None):
