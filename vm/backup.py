@@ -578,16 +578,18 @@ def move_aside(path):
     return f"mv -n {shlex.quote(str(path))} {shlex.quote(str(kept))}"
 
 
-def set_aside(state, names, what):
+def set_aside(state, names, what, *, destination=None):
     """Rename names, in this order, from the VM folder into a new private folder there and
     return it. Nothing is deleted, copied, overwritten or moved back. If a rename fails,
     stop at once and say where every entry is now."""
     while True:
-        aside = state/("set-aside-"+uuid.uuid4().hex)
+        aside = destination or state/("set-aside-"+uuid.uuid4().hex)
         try:
             os.mkdir(aside, 0o700)
             break
         except FileExistsError:
+            if destination:
+                raise
             continue
         except OSError as error:
             raise ValueError(f"OrcaOS could not make {aside} to set aside what {what} left: {error.strerror}. "
@@ -611,6 +613,8 @@ def set_aside(state, names, what):
         os.fsync(fd)
     finally:
         os.close(fd)
+    if destination:
+        return aside
     print(f"{what[0].upper()+what[1:]} left files in {state}. They are now in {aside}, unchanged. "
           "Nothing was deleted. Delete that folder yourself once the VM works.", flush=True)
     return aside

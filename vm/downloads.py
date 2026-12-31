@@ -224,9 +224,11 @@ def guest_alias(guest):
     return "orcaos-"+(guest/"uuid").read_text().strip()
 
 
-def direct_shell(state, port):
+def direct_shell(state, port, action=None):
     guest = state/"qemu"/"guest"
     opts = ssh(guest, dict(instance=guest_alias(guest), backend="qemu", ssh=port))
+    if action:
+        return action(opts)
     print("Opening the private guest shell. Use orcaos connect for optional sign-in or mobile pairing. "
           "Use sudo poweroff to shut down.", flush=True)
     return sp.call([*opts, "orca@127.0.0.1"])
@@ -240,7 +242,7 @@ def direct_attach(state):
     return direct_shell(state, port)
 
 
-def prepare_direct(state, path, info, sums=None, journal=None):
+def prepare_direct(state, path, info, sums=None, journal=None, *, expected=None):
     """Copy and verify a QCOW2 download into the private VM directory and save its receipt.
 
     journal, for a new VM, records each file before it is made, so a retry
@@ -256,14 +258,14 @@ def prepare_direct(state, path, info, sums=None, journal=None):
                 "then repeat the same command.")
         if journal is not None:
             journal.plan(file.name, "file")
-    digest = verify(path, sums, dest=part)
+    digest = verify(path, sums, dest=part, expected=expected)
     part.chmod(0o400)
     require(not os.path.lexists(base), f"{base} appeared while the download was checked. Nothing was replaced.")
     os.rename(part, base)
     atomic(receipt, dict(download=dict(info, sha256=digest)), 0o600)
 
 
-def run_direct(state, launcher=ROOT/"vm/launch.py"):
+def run_direct(state, launcher=ROOT/"vm/launch.py", *, action=None):
     """Start a saved QCOW2 VM through vm/launch.py and open its shell after setup."""
     record = read(state/"guest.json")["download"]
     require(record["format"] == "qcow2" and record["preset"] in GUEST_SIZES, "Invalid VM receipt.")
@@ -286,7 +288,7 @@ def run_direct(state, launcher=ROOT/"vm/launch.py"):
     proc = sp.Popen(command, stdin=sp.DEVNULL, stdout=sp.PIPE, start_new_session=True, env=env,
                     preexec_fn=parent_death(signal.SIGTERM))
     try:
-        return supervise_direct(proc, state, port)
+        return supervise_direct(proc, state, port, action)
     finally:
         if proc.poll() is None:
             # Any failure here, such as a changed host key, still powers the guest down cleanly.
@@ -305,7 +307,7 @@ def relay(line):
         print(line.decode(errors="replace").strip(), flush=True)
 
 
-def supervise_direct(proc, state, port):
+def supervise_direct(proc, state, port, action=None):
     opened = False
     previous = {number: signal.signal(number, signal.default_int_handler)
                 for number in (signal.SIGTERM, signal.SIGHUP)}
@@ -316,12 +318,16 @@ def supervise_direct(proc, state, port):
                     guest = state/"qemu"/"guest"
                     pin_host(guest, guest_alias(guest), line.removeprefix(b"ORCAOS SSH orca ").decode().strip())
                     opened = True
+                    if action:
+                        direct_shell(state, port, action)
+                        continue
                     direct_shell(state, port)
                     print("Waiting for shutdown or reboot. To reconnect, repeat the same start command. "
                           "Ctrl+C shuts the VM down cleanly.", flush=True)
                 else:
                     relay(line)
                     if line.startswith(b"ORCAOS SETUP FAILED"):
+                        require(not action, "Guest setup failed. Repeat --upgrade to retry.")
                         print("This window cannot answer the console menu. Press Ctrl+C to shut the VM "
                               "down, then repeat the same command to retry.", flush=True)
         except KeyboardInterrupt:

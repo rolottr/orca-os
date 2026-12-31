@@ -18,7 +18,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from orcaos.common import atomic, read, require
 from orcaos.errors import text
-from vm import backup, downloads
+from vm import backup, downloads, upgrade
 from vm.launch import GUEST_SIZES, QEMU_OVERHEAD_GIB, STOP_TIMEOUT, guest_size
 from vm.keys import create_identity, identity, read_public
 from vm.prebuilt import (HOME, IMAGE_ID, engine, load, location, output, private, receipt, regular,
@@ -87,16 +87,18 @@ def kvm_options(docker, platform, image, state, name="", keep=False):
     return options if probe.returncode == 0 and probe.stdout.strip() == "12" else []
 
 
-def shell(docker, name, state):
+def shell(docker, name, state, action=None):
     cfg = dict(instance=name, backend="docker")
     proxy = [*docker, "exec", "-i", name, "nc", "127.0.0.1", "2222"]
     opts = ssh(state, cfg, proxy_command=proxy)
+    if action:
+        return action(opts)
     print("Opening the private guest shell. Use orcaos connect for optional sign-in or mobile pairing. "
           "Use sudo poweroff to shut down.", flush=True)
     return sp.call([*opts, "orca@127.0.0.1"])
 
 
-def session(docker, name, command, state):
+def session(docker, name, command, state, action=None):
     # The serial stream belongs to this container. Never learn a host key from a network probe.
     proc = sp.Popen(command, stdin=sp.DEVNULL, stdout=sp.PIPE)
     opened = False
@@ -110,12 +112,19 @@ def session(docker, name, command, state):
             if line.startswith(b"ORCAOS SSH orca "):
                 pin_host(state, name, line.removeprefix(b"ORCAOS SSH orca ").decode().strip())
                 opened = True
+                if action:
+                    shell(docker, name, state, action)
+                    continue
                 shell(docker, name, state)
                 print("Waiting for shutdown or reboot. To reconnect, repeat the same start command. "
                       "Ctrl+C shuts the VM down cleanly.", flush=True)
             else:
                 relay(line)
                 if line.startswith(b"ORCAOS SETUP FAILED"):
+                    if action:
+                        proc.terminate()
+                        proc.wait(DOCKER_STOP_TIMEOUT)
+                        raise ValueError("Guest setup failed. Repeat --upgrade to retry.")
                     print("This window cannot answer the console menu. Press Ctrl+C to shut the VM "
                           "down, then repeat the same command to retry.", flush=True)
     except KeyboardInterrupt:
@@ -190,14 +199,14 @@ def set_aside_markers(state):
 
 
 def start(docker, platform, state, slot, profile, path, requested, fresh, lock, download=None, retried=None,
-          keep=False):
+          keep=False, *, action=None, fallbacks=()):
     pending_file = state/"initializing.json"
     receipt_file = state/"guest.json"
     recover = f"Restore {receipt_file} and its original Docker image and volume on the same engine."
     label = f"org.orcaos.{slot}.uid"
     owner = f"{label}={os.getuid()}"
     if fresh:
-        require(not output(*docker, "volume", "ls", "-q", "--filter", "label="+owner),
+        require(set(output(*docker, "volume", "ls", "-q", "--filter", "label="+owner).split()) <= set(fallbacks),
                 "A guest volume already exists. "+recover)
         journal = backup.Journal(state, CREATING)
         journal.save()
@@ -205,7 +214,7 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
             cores, memory = GUEST_SIZES[download["info"]["preset"]]
             total = check_engine(docker, cores, memory + QEMU_OVERHEAD_GIB)
             image, source = downloads.load(docker, download["path"], download["info"], platform, download["sums"],
-                                           staging=state, journal=journal)
+                                           staging=state, journal=journal, receipt=download.get("verified"))
             kind = "download"
         else:
             if requested is None:
@@ -309,6 +318,8 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         container, = json.loads(output(*docker, "container", "inspect", name))
         require(same_image(container, saved) and any(m.get("Name") == disk and m["Destination"] == "/state"
                 for m in container["Mounts"]), recover)
+        if action:
+            return upgrade.attach(docker, name, shell, state, action)
         sys.exit(shell(docker, name, state))
     require(lock is not None, "Another launch is in progress.")
     backup.keep(docker, name, image, disk)
@@ -334,7 +345,7 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
               "The private shell opens automatically after setup.", flush=True)
         session(docker, name, [*run, "--name", name, "--network=bridge", f"--memory={limit}g",
                                f"--stop-timeout={DOCKER_STOP_TIMEOUT}", *kvm,
-                               f"--cpus={cores}", "-e", f"ORCAOS_GUEST=resume:{machine}", image, *options], state)
+                               f"--cpus={cores}", "-e", f"ORCAOS_GUEST=resume:{machine}", image, *options], state, action)
 
 
 def reload_image(docker, platform, name, saved, download, state, cores, limit, image_dir=None):
@@ -435,6 +446,8 @@ def main():
     parser.add_argument("--download", type=Path, metavar="FILE",
                         help="Published Docker archive (.docker.tar.gz) or QCOW2 disk (.qcow2) "
                              "from the same release as this kit")
+    parser.add_argument("--upgrade", type=Path, metavar="FILE",
+                        help="Upgrade a stopped VM using the new kit and matching download")
     parser.add_argument("--sums", type=Path, metavar="FILE",
                         help="SHA256SUMS from that release (default: next to the download)")
     parser.add_argument("--image", type=Path, help="Verified private image directory from bin/orcaos-build")
@@ -450,6 +463,10 @@ def main():
     require(os.getuid() and sys.stdin.isatty() and sys.stdout.isatty(),
             "Use a private interactive terminal as a regular user.")
     require(shutil.which("ssh") and shutil.which("ssh-keygen"), "Install the OpenSSH client first.")
+    if args.upgrade:
+        require(not (args.image or args.download or args.backup or args.restore),
+                "Use --upgrade alone with the new download.")
+        args.download = args.upgrade
     require(not (args.download and args.image), "Use either --download or --image, not both.")
     require(args.download or not args.sums, "--sums applies only to --download.")
     require(not (args.backup or args.restore) or not (args.backup and args.restore or args.download or args.image),
@@ -496,6 +513,9 @@ def main():
     private(state)
     lock = os.open(state, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
+        if args.upgrade:
+            return upgrade.run(state, lock, download, start, direct, resume_creation, set_aside_markers)
+        upgrade.check_pending(state)
         if args.backup:
             require(not fresh, f"No saved VM in {state}.")
             return run_backup(state, args.backup, lock, args.keep_containers)
@@ -537,7 +557,7 @@ def main():
         os.close(lock)
 
 
-def direct(state, download, lock):
+def direct(state, download, lock, action=None):
     """Run a QCOW2 download with vm/launch.py on this Linux host."""
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -550,14 +570,15 @@ def direct(state, download, lock):
         downloads.host_ready()
         journal = backup.Journal(state, CREATING)
         journal.save()
-        downloads.prepare_direct(state, download["path"], download["info"], download["sums"], journal)
+        downloads.prepare_direct(state, download["path"], download["info"], download["sums"], journal,
+                                 expected=download.get("verified", {}).get("sha256"))
         backup.retire(journal.marker)  # guest.json now records this VM
     set_aside_markers(state)
     record = read(regular(receipt_file))["download"]
     require(download is None or download["info"]["file"] == record["file"],
             f"This VM was started from {record['file']}. Repeat its original command, "
             "or use --name for another VM.")
-    downloads.run_direct(state)
+    downloads.run_direct(state, action=action)
 
 
 if __name__ == "__main__":
