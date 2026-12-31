@@ -181,10 +181,15 @@ class Fresh(unittest.TestCase):
                                     FIRST_CONNECT=self.first, run=model.run,
                                     scaled=lambda seconds, factor=3: 2),
                 mock.patch.object(tailscale.sp, "run", model.sp_run),
+                mock.patch.object(tailscale, "Popen", self.login_process),
                 mock.patch.object(tailscale.time, "sleep", lambda s: None)):
             patcher.start()
             self.addCleanup(patcher.stop)
         terminal(self, environ={"SUDO_USER": "orca"})
+
+    def login_process(self, args, **kw):
+        result = tailscale.sp.run(args, check=True, **kw)
+        return types.SimpleNamespace(poll=lambda: result.returncode, returncode=result.returncode)
 
     def order(self):
         return [entry[0] if entry[0] != "cli" else "cli "+entry[1] for entry in self.model.log]
@@ -238,6 +243,37 @@ class Fresh(unittest.TestCase):
                 with self.assertRaises(type(failure)):
                     tailscale.command("up")
                 self.assertOff()
+
+    def test_waiting_login_times_out_or_accepts_a_disconnect_from_another_terminal(self):
+        for action in (None, "down", "logout"):
+            ready = threading.Event()
+            proc = mock.Mock()
+            proc.poll.side_effect = lambda: proc.returncode
+            proc.returncode = None
+            proc.kill.side_effect = lambda: setattr(proc, "returncode", -9)
+
+            def waiting(*args, **kw):
+                ready.set()
+                return proc
+
+            def up():
+                with self.assertRaisesRegex(ValueError, "cancelled" if action else "TAILSCALE-LOGIN-TIMEOUT"):
+                    tailscale.command("up")
+
+            with mock.patch.object(tailscale, "Popen", waiting), \
+                    mock.patch.object(tailscale, "LOGIN_TIMEOUT", 5 if action else 0):
+                if action:
+                    from concurrent.futures import ThreadPoolExecutor
+                    with ThreadPoolExecutor(1) as pool:
+                        login = pool.submit(up)
+                        self.assertTrue(ready.wait(3))
+                        tailscale.command(action)
+                        login.result(timeout=3)
+                    self.assertIn("cli "+action, self.order())
+                else:
+                    up()
+            proc.kill.assert_called_once()
+            self.assertOff()
 
     def test_cleanup_still_stops_and_disables_when_down_times_out(self):
         self.model.fail = {"up": sp.CalledProcessError(1, "up"), "down": sp.TimeoutExpired("down", 30)}
@@ -428,6 +464,7 @@ class RealDaemon(Fresh):
     test_later_boots_are_strict = None
     test_a_fresh_daemon_that_ignores_the_lock_down_never_connects = None
     test_failed_cancelled_or_timed_out_up_leaves_it_off = None
+    test_waiting_login_times_out_or_accepts_a_disconnect_from_another_terminal = None
     test_cleanup_still_stops_and_disables_when_down_times_out = None
     test_down_and_logout_stop_and_disable_when_the_cli_times_out = None
     test_down_and_logout_on_a_running_daemon = None

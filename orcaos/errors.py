@@ -176,6 +176,8 @@ MESSAGES = {
     "T3-PORT-IN-USE": ("Port 3773, which T3 Code needs, is already in use.",
                        "Stop the program using it (ss -lntp sport = :3773), then retry."),
     # Tailscale.
+    "TAILSCALE-LOGIN-TIMEOUT": ("Tailscale login timed out after 10 minutes. Tailscale was turned off.",
+                                "Run orcaos tailscale up again when ready to approve the login."),
     "TAILSCALE-PREFS": ("Tailscale's settings are not the OrcaOS lock-down (shields up, no Tailscale SSH, no "
                         "accepted routes or DNS, no netfilter changes, no advertised routes or exit node). "
                         "OrcaOS took Tailscale down and turned it off.",

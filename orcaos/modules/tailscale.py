@@ -23,7 +23,9 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess as sp
+from subprocess import Popen
 import sys
 import time
 
@@ -48,6 +50,7 @@ UNIT_FILE = Path("/etc/systemd/system")/UNIT
 # Written by up just before it starts a stopped unit, removed when up ends. In
 # /run, so a reboot clears it.
 FIRST_CONNECT = Path("/run/orcaos/tailscale-first-connect")
+LOGIN_TIMEOUT = 600
 CLI_ENV = {"PATH": "/usr/bin:/bin", "HOME": "/root"}
 LAUNCH = "/opt/orcaos/rescue/orcaos/modules/tailscale.py"
 # Keep peer API TCP binds off the guest and login URLs out of systemd status
@@ -247,6 +250,8 @@ def command(action):
             "Run orcaos tailscale as the guest operator without sudo.")
     problem = refusal("orcaos tailscale "+action, ssh=False, multiplexer=action not in STOP_ACTIONS)
     require(not problem, problem)
+    if action in STOP_ACTIONS and cancel_login(action):
+        return
     with writer(STATE):
         state = read(STATE/"state.json")
         pin = vendors()["tailscale"]
@@ -260,6 +265,60 @@ def command(action):
             sp.run([str(cli), SOCKET_ARG, "status"], check=True, env=CLI_ENV, timeout=60)
         else:
             disconnect(cli, pin, action)
+
+
+def cancel_login(action):
+    """Ask the writer waiting for login to disconnect, and wait for confirmation."""
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(120)
+        try:
+            client.connect(str(FIRST_CONNECT.with_name("tailscale-login.sock")))
+        except (FileNotFoundError, ConnectionRefusedError):
+            return False
+        client.sendall(b"L" if action == "logout" else b"D")
+        require(client.recv(1) == b"K", "Disconnect was not confirmed. Check orcaos doctor.")
+        return True
+
+
+def login(cli, pin):
+    """Only the writer touches the daemon. A second operator terminal can cancel this wait."""
+    path = FIRST_CONNECT.with_name("tailscale-login.sock")
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
+    args = [str(cli), SOCKET_ARG, "up", *UP_FLAGS]
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(str(path))
+        try:
+            path.chmod(0o600)
+            listener.listen(1)
+            listener.settimeout(.25)
+            deadline = time.monotonic() + LOGIN_TIMEOUT
+            proc = Popen(args, env=CLI_ENV)
+            try:
+                while proc.poll() is None:
+                    require(time.monotonic() < deadline, "TAILSCALE-LOGIN-TIMEOUT")
+                    try:
+                        client, _ = listener.accept()
+                    except socket.timeout:
+                        continue
+                    with client:
+                        client.settimeout(5)
+                        action = {b"L": "logout", b"D": "down"}.get(client.recv(1))
+                        if action:
+                            proc.kill()
+                            proc.wait()
+                            disconnect(cli, pin, action)
+                            client.sendall(b"K")
+                            return False
+                if proc.returncode:
+                    raise sp.CalledProcessError(proc.returncode, args)
+                return True
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+        finally:
+            path.unlink(missing_ok=True)
 
 
 def up(cli, pin):
@@ -279,7 +338,9 @@ def up(cli, pin):
         sp.run([str(cli), SOCKET_ARG, "set", *UP_FLAGS], check=True, env=CLI_ENV, timeout=60,
                stdout=sp.DEVNULL, stderr=sp.DEVNULL)
         require(not drift(cli), "TAILSCALE-PREFS")
-        sp.run([str(cli), SOCKET_ARG, "up", *UP_FLAGS], check=True, env=CLI_ENV)
+        if not login(cli, pin):
+            done = True
+            raise ValueError("Tailscale login cancelled from another terminal.")
         require(not drift(cli), "TAILSCALE-PREFS")
         # Only a verified, locked-down up comes back after a reboot.
         run("systemctl", "enable", "--quiet", UNIT)
