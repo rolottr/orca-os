@@ -201,6 +201,8 @@ class DirectQcow2(unittest.TestCase):
         real = downloads.sp.Popen
 
         def popen(command, **kwargs):
+            self.assertIn("--local-identity", command)
+            self.assertFalse({"ORCAOS_GUEST", "ORCAOS_PUBLIC_KEY"} & kwargs["env"].keys())
             # Hand the fake launcher the host key file as its last argument.
             return real([*command, str(self.keyfile)], **kwargs)
         with patch.object(downloads, "direct_shell", shell), patch.object(downloads.sp, "Popen", popen):

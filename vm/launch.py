@@ -383,6 +383,7 @@ def main(installer=None):
     parser.add_argument("--kvm", dest="accel", action="store_const", const="kvm", help=argparse.SUPPRESS)
     parser.add_argument("--public-key", type=Path, help="Trusted Ed25519 public key file for a managed VM")
     parser.add_argument("--ssh", type=int, default=2222, help="Loopback SSH port (default 2222)")
+    parser.add_argument("--local-identity", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--stop-timeout", type=int, default=STOP_TIMEOUT, metavar="SECONDS",
                         help="On SIGTERM or SIGINT, wait this long for a clean guest shutdown "
                              f"before stopping QEMU (default {STOP_TIMEOUT})")
@@ -418,7 +419,9 @@ def main(installer=None):
             if args.public_key:
                 parser.error("Specify only one public key")
             public = public_key(os.environ["ORCAOS_PUBLIC_KEY"])
-        if not public:
+        # A direct QCOW2 starter can itself be containerized. It uses the keypair
+        # initialize() creates in guest/, even on the first boot.
+        if not public and (intent is not None or not args.local_identity):
             parser.error("Supply the host public key via ORCAOS_PUBLIC_KEY or --public-key")
     guest, machine = initialize(args.state, None if installer else regular(args.base),
                                 firmware/"OVMF_VARS_4M.fd", install=bool(installer and args.media),

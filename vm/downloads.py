@@ -265,7 +265,7 @@ def run_direct(state, launcher=ROOT/"vm/launch.py"):
     port = free_port()
     # Replaces only a port file a killed run left: under the VM lock nothing else writes it.
     write_own(state/"session.json", json.dumps(dict(port=port), sort_keys=True)+"\n", replace=True)
-    command = [sys.executable, "-I", str(launcher), "--base", str(state/"base.qcow2"),
+    command = [sys.executable, "-I", str(launcher), "--local-identity", "--base", str(state/"base.qcow2"),
                "--state", str(state/"qemu"), "--ssh", str(port), "--size", record["preset"],
                "--memory", str(memory * 1024), "--stop-timeout", str(STOP_TIMEOUT)]
     print(f"Starting {record['preset']} with {cores} vCPUs and {memory} GiB RAM. "
@@ -274,7 +274,8 @@ def run_direct(state, launcher=ROOT/"vm/launch.py"):
     # starter forwards it to the launcher, which powers the guest down cleanly.
     # If the starter itself is killed, the launcher gets SIGTERM and does the
     # same. The launcher in turn takes QEMU down with it if it is killed.
-    proc = sp.Popen(command, stdin=sp.DEVNULL, stdout=sp.PIPE, start_new_session=True,
+    env = {k: v for k, v in os.environ.items() if k not in ("ORCAOS_GUEST", "ORCAOS_PUBLIC_KEY")}
+    proc = sp.Popen(command, stdin=sp.DEVNULL, stdout=sp.PIPE, start_new_session=True, env=env,
                     preexec_fn=parent_death(signal.SIGTERM))
     try:
         return supervise_direct(proc, state, port)
