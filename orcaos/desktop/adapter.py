@@ -11,7 +11,8 @@ import subprocess as sp
 import sys
 import tempfile
 
-from . import BASE, STORE, inventory, desktop_up
+from . import (BASE, REPLACED, STORE, desktop_up, display_command, env, inventory,
+               request as desktop_request, require_desktop)
 from ..common import read, require
 
 
@@ -84,19 +85,25 @@ def tools():
         yield dict(name=name,description="Managed PTY desktop "+name,inputSchema=schema)
 
 
-def invoke(params):
+def invoke(params, notices):
     name=params["name"]
     args=params.get("arguments",{})
     require(name in {t["name"] for t in tools()} and type(args) is dict,"TOOL")
     argv=args.get("argv",[])
     require((name=="exec" and set(args)=={"argv"} and type(argv) is list and argv and
              all(type(a) is str for a in argv)) or (name!="exec" and not args),"ARGUMENTS")
+    require_desktop()
+    lease = desktop_request(name)
+    if lease.get("replaced") and name!="stop":
+        notices.append(dict(type="text",text=REPLACED))
+    if name in ("start","stop"):
+        return dict(type="text",text=env(lease)["DISPLAY"]+"\n" if name=="start" else "ok")
     with tempfile.TemporaryDirectory(dir=BASE.parent) as tmp:
         path=Path(tmp)/"screenshot.png"
         if name=="screenshot":
             argv=[str(path)]
         with tempfile.TemporaryFile(dir=tmp) as result:
-            sp.run(["/usr/local/bin/orcaos","desktop",name,*argv],check=True,
+            sp.run(display_command(lease,name,argv),check=True,
                    stdin=sp.DEVNULL,stdout=result,stderr=sp.DEVNULL,timeout=420)
             result.seek(0)
             if name=="screenshot":
@@ -111,6 +118,7 @@ def mcp():
         if not line or len(line)>65536:
             return
         response={"jsonrpc":"2.0","id":None}
+        notices = []
         try:
             request=json.loads(line)
             if "id" not in request:
@@ -125,10 +133,14 @@ def mcp():
             elif method=="tools/list":
                 result=dict(tools=list(tools()))
             elif method=="tools/call":
-                result=dict(content=[invoke(request["params"])])
+                item = invoke(request["params"],notices)
+                result=dict(content=[*notices,item])
             else:
                 raise ValueError("METHOD")
             response["result"]=result
         except (ValueError,TypeError,KeyError,OSError,sp.SubprocessError):
-            response["error"]={"code":-32602,"message":"Invalid or refused desktop operation"}
+            message = "Invalid or refused desktop operation"
+            if notices:
+                message = REPLACED+" "+message
+            response["error"]={"code":-32602,"message":message}
         print(json.dumps(response),flush=True)

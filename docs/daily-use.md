@@ -137,6 +137,8 @@ Before changing modules, take a [checkpoint](../UPDATING.md), close managed sess
 
 Add desktop with `sudo orcaos add desktop`. From a live managed shell run `orcaos desktop start`, then `orcaos desktop exec xterm`, `orcaos desktop screenshot shot.png` or `orcaos desktop attach`. Attach displays a private ticket and a separate VNC password on a TTY. With the verified local Orca client on PATH, use `--viewer PORT` on a separate private tunnel, entering the ticket only at its hidden prompt. Connect one VNC client on loopback with the password. Reattaching replaces the ticket. Stopping the lease or replacing the display revokes the forward. Keep terminal transcripts private. Same-UID sessions can deliberately bypass these boundaries. A replaced terminal needs a new lease.
 
+The desktop broker restarts after an unexpected stop. If it has to replace a lost display, the next desktop command or MCP result warns you. Restart any apps you need and run `orcaos desktop attach` again for a new viewer ticket and password.
+
 A managed shell can start `orcaos desktop mcp` as a stdio subprocess. The adapter exposes `start`, `exec` with an argv array, `screenshot` and `stop`. The process must retain its controlling Orca PTY. Connect only trusted clients, as desktop commands have the guest administrator's privileges.
 
 `sudo orcaos add browser` enables Chrome for Testing through `orcaos-browser script.cjs`. Use `const open = require(process.env.ORCAOS_BROWSER)` and pass a private profile directory to open. Use the desktop exec command for headed runs. No browser sandbox override is supported.

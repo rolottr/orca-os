@@ -15,6 +15,7 @@ BASE = Path("/run/user")/str(os.getuid())/"orcaos"
 SOCKET = BASE/"desk"
 BOOT = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
 STORE = BASE/"leases.json"
+REPLACED = "The desktop was replaced. Restart any apps you need and reattach your viewer."
 
 
 def inventory():
@@ -226,6 +227,7 @@ def observe(leases, grace):
                     stop(lease,False)
                     start(lease)
                     lease["restarts"]=lease.get("restarts",0)+1
+                    lease["replaced"]=True
             else:
                 lease["missing"] += 1
                 if lease["missing"] >= 2:
@@ -314,6 +316,7 @@ def serve():
                         atomic(BASE/lease["id"]/"ticket",secrets.token_urlsafe(32),0o600)
                     atomic(STORE,leases,0o600)
                     peer.sendall(json.dumps(lease).encode())
+                    lease.pop("replaced",None)
                 except Exception as exc:
                     try:
                         code = str(exc) if type(exc) is ValueError and re.fullmatch(
@@ -323,8 +326,42 @@ def serve():
                         pass
 
 
-def main(args):
+def request(action):
+    run("systemctl","--user","start","orcaos-desktop.service")
+    deadline = time.monotonic()+45
+    while True:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(360)
+            try:
+                client.connect(str(SOCKET))
+            except (ConnectionRefusedError, FileNotFoundError):
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(.25)
+                continue
+            client.sendall(action.encode())
+            lease = json.loads(client.recv(4096))
+            break
+    require("error" not in lease,lease.get("error","BROKER"))
+    return lease
+
+
+def display_command(lease, action, argv):
+    if action=="screenshot":
+        require(len(argv)==1,"OUTPUT-PATH")
+        argv=["import","-window","root",str(Path(argv[0]).absolute())]
+    require(argv,"COMMAND")
+    return ["systemd-run","--user","--quiet","--scope",
+            "--slice="+unit(lease)+".slice","--","/usr/bin/env",
+            *[k+"="+v for k,v in env(lease).items()], *argv]
+
+
+def require_desktop():
     require("desktop" in read(STATE/"state.json")["plan"]["groups"], "ENABLE-DESKTOP")
+
+
+def main(args):
+    require_desktop()
     action, *argv = args
     if action=="mcp":
         from .adapter import mcp
@@ -338,18 +375,9 @@ def main(args):
         return display()
     if action=="attach":
         require(sys.stdout.isatty(),"PRIVATE-TTY")
-    run("systemctl","--user","start","orcaos-desktop.service")
-    with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(360)
-        for _ in range(50):
-            try:
-                client.connect(str(SOCKET))
-                break
-            except (ConnectionRefusedError, FileNotFoundError):
-                time.sleep(.1)
-        client.sendall(action.encode())
-        lease = json.loads(client.recv(4096))
-    require("error" not in lease,lease.get("error","BROKER"))
+    lease = request(action)
+    if lease.get("replaced") and action!="stop":
+        print(REPLACED,file=sys.stderr)
     if action=="attach":
         print("Guest loopback VNC port",5900+lease["number"])
         print("Private forward ticket", (BASE/lease["id"]/"ticket").read_text())
@@ -357,10 +385,4 @@ def main(args):
     elif action=="start":
         print(env(lease)["DISPLAY"])
     elif action in ("exec","screenshot"):
-        if action=="screenshot":
-            require(len(argv)==1,"OUTPUT-PATH")
-            argv=["import","-window","root",str(Path(argv[0]).absolute())]
-        require(argv,"COMMAND")
-        os.execvp("systemd-run",["systemd-run","--user","--quiet","--scope",
-                  "--slice="+unit(lease)+".slice","--","/usr/bin/env",
-                  *[k+"="+v for k,v in env(lease).items()], *argv])
+        os.execvp("systemd-run",display_command(lease,action,argv))

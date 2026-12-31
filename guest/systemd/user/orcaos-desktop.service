@@ -5,7 +5,8 @@ After=orcaos-server.service
 [Service]
 EnvironmentFile=/etc/orcaos/environment
 ExecStart=/usr/local/bin/orcaos desktop broker
-Restart=on-failure
+Restart=always
+RestartSec=5
 UMask=0077
 RuntimeDirectory=orcaos
 RuntimeDirectoryMode=0700
