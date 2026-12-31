@@ -39,8 +39,9 @@ SUMS_LIMIT = 1 << 20
 SIGNATURE_LIMIT = 64 << 10
 PRESETS = ("developer", "minimal")
 PLATFORMS = ("linux/amd64", "linux/arm64")
+ARCHES = ("amd64", "arm64")
 PART_SIZE = 1 << 30
-USAGE = "Usage: python3 -B -m vm.release names REVISION developer|minimal linux/amd64|linux/arm64"
+USAGE = "Usage: python3 -B -m vm.release names REVISION developer|minimal linux/amd64|linux/arm64 [amd64|arm64]"
 UNSIGNED = ("This release is unsigned: this kit has no release key in release/allowed_signers. "
             "Files are checked against SHA256SUMS only, which shows they are intact but not who "
             "published them. Take SHA256SUMS from the official release page.")
@@ -69,21 +70,23 @@ def read_once(path, limit):
         os.close(fd)
 
 
-def release_names(revision, preset, platform="linux/amd64"):
-    """The published names for one profile and Docker engine platform:
+def release_names(revision, preset, platform="linux/amd64", arch="amd64"):
+    """The published names for one guest architecture, profile and Docker engine platform:
     (base name, installer kit, Docker archive, Docker tag).
 
     base name + ".qcow2" and + ".iso" are the disk and installer ISO. The
-    kit is the same for both profiles. describe() reads these names back.
+    installer kit is shared across profiles and guest architectures.
+    An arm64 guest runs on a linux/arm64 Docker engine. describe() reads these names back.
     """
     require(re.fullmatch("[0-9a-f]{12,40}", revision) and preset in PRESETS and
-            platform in PLATFORMS, USAGE)
+            platform in PLATFORMS and arch in ARCHES, USAGE)
+    require(arch == "amd64" or platform == "linux/arm64", USAGE)
     rev12 = revision[:12]
     minimal = "-minimal" if preset == "minimal" else ""
-    arm = platform == "linux/arm64"
-    base = f"orcaos-{rev12}-amd64{minimal}"
-    archive = base + (".runner-arm64" if arm else "") + ".docker.tar.gz"
-    tag = f"orcaos:{rev12}-amd64{minimal}" + ("-runner-arm64" if arm else "")
+    cross = arch == "amd64" and platform == "linux/arm64"
+    base = f"orcaos-{rev12}-{arch}{minimal}"
+    archive = base + (".runner-arm64" if cross else "") + ".docker.tar.gz"
+    tag = f"orcaos:{rev12}-{arch}{minimal}" + ("-runner-arm64" if cross else "")
     return base, f"orcaos-{rev12}-amd64.builder.tar.gz", archive, tag
 
 
@@ -264,13 +267,22 @@ def sign(folder, key, allowed=None, write_sums=False):
     return report
 
 
-def published(revision):
+def normalize_arches(arches):
+    selected = tuple(dict.fromkeys(arches))
+    require(selected and all(arch in ARCHES for arch in selected),
+            "Unknown guest architecture. Choose amd64, arm64 or both.")
+    return selected
+
+
+def published(revision, arches=("amd64",)):
     """Every file a complete release of this revision uploads, before splitting ISOs."""
     names = {TOOLS_MANIFEST}
-    for preset in PRESETS:
-        for platform in PLATFORMS:
-            base, kit, archive, _ = release_names(revision, preset, platform)
-            names |= {kit, archive, base+".qcow2", base+".iso"}
+    for arch in normalize_arches(arches):
+        platforms = PLATFORMS if arch == "amd64" else ("linux/arm64",)
+        for preset in PRESETS:
+            for platform in platforms:
+                base, kit, archive, _ = release_names(revision, preset, platform, arch)
+                names |= {kit, archive, base+".qcow2", base+".iso"}
     return names
 
 
@@ -308,13 +320,14 @@ def split_iso(iso, part_size=PART_SIZE):
     return [manifest.name]+[part.name for part in parts]
 
 
-def prepare(folder, part_size=PART_SIZE, complete=True):
+def prepare(folder, part_size=PART_SIZE, complete=True, arches=("amd64",)):
     """Turn a folder of built files into a release folder: split each ISO next to a
     whole-ISO digest file, then write SHA256SUMS for everything and check it.
 
-    complete: the folder must hold exactly the files of one release, for both
-    profiles and both Docker platforms, and nothing else.
+    complete: the folder must hold exactly the files of one release for arches,
+    for both profiles and the matching Docker platforms, and nothing else.
     """
+    arches = normalize_arches(arches)
     sums = folder/SUMS
     require(not os.path.lexists(sums) and not os.path.lexists(signature_of(sums)),
             f"{folder} already has {SUMS}. Start from a folder with only the built files.")
@@ -326,7 +339,7 @@ def prepare(folder, part_size=PART_SIZE, complete=True):
     kits = [re.fullmatch(r"orcaos-([0-9a-f]{12})-amd64\.builder\.tar\.gz", name) for name in names]
     kits = [match for match in kits if match]
     require(len(kits) == 1, "Put exactly one installer kit (orcaos-<rev12>-amd64.builder.tar.gz) in the folder.")
-    expected = published(kits[0][1])
+    expected = published(kits[0][1], arches=arches)
     unexpected = sorted(set(names) - expected)
     require(not unexpected, "Not release files of this revision: "+", ".join(unexpected)
             + ". Never upload a private cache or files from another build.")
@@ -338,17 +351,17 @@ def prepare(folder, part_size=PART_SIZE, complete=True):
     sums.write_text(listing(folder))
     check_files(folder)
     if complete:
-        check_release(folder, read_once(sums, SUMS_LIMIT), kits[0][1], signed=False)
+        check_release(folder, read_once(sums, SUMS_LIMIT), kits[0][1], signed=False, arches=arches)
     return sorted(p.name for p in folder.iterdir())
 
 
-def release_uploads(revision, listed_names):
+def release_uploads(revision, listed_names, arches=("amd64",)):
     """The exact upload set of a complete release of revision, as tools/release-files
-    leaves it: every file of published(revision) with each ISO replaced by
+    leaves it: every file of published(revision, arches) with each ISO replaced by
     NAME.iso.sha256 and its parts NAME.iso.part-aa, -ab... in order. The number
     of parts comes from listed_names. Return (uploads, {iso: [listed parts]})."""
     uploads, isos = set(), {}
-    for name in sorted(published(revision)):
+    for name in sorted(published(revision, arches=arches)):
         if not name.endswith(".iso"):
             uploads.add(name)
             continue
@@ -359,11 +372,11 @@ def release_uploads(revision, listed_names):
     return uploads, isos
 
 
-def check_release(folder, data, revision, signed):
+def check_release(folder, data, revision, signed, arches=("amd64",)):
     """Maintainer check of a release folder before upload. Stricter than a download check:
 
-    - SHA256SUMS lists exactly the upload set of revision: every expected file,
-      nothing of another revision and nothing else;
+    - SHA256SUMS lists exactly the upload set of revision for arches: every expected
+      file, nothing of another revision and nothing else;
     - the folder holds exactly those files, SHA256SUMS and, only for a signed
       release, SHA256SUMS.sig: no hidden file, no joined ISO, nothing unlisted;
     - every file is a regular file that matches, so nothing is skipped;
@@ -371,9 +384,10 @@ def check_release(folder, data, revision, signed):
 
     data is SHA256SUMS as already read and checked. Return the checked names.
     """
+    arches = normalize_arches(arches)
     require(re.fullmatch("[0-9a-f]{12,40}", revision or ""), "Give the release commit as --revision: 12 to 40 lowercase hexadecimal digits.")
     listed_names = entries(data, SUMS)
-    uploads, isos = release_uploads(revision, listed_names)
+    uploads, isos = release_uploads(revision, listed_names, arches=arches)
     rev12 = revision[:12]
     foreign = sorted(set(listed_names) - uploads)
     require(not foreign, f"{SUMS} lists files that are not part of release {rev12}: "+", ".join(foreign)
@@ -428,10 +442,10 @@ def check_joined(folder, name, expected):
 
 if __name__ == "__main__":
     import sys
-    # python3 -B -m vm.release names REVISION PRESET PLATFORM prints the base
+    # python3 -B -m vm.release names REVISION PRESET PLATFORM [ARCH] prints the base
     # name, installer kit, Docker archive and Docker tag, separated by spaces.
     try:
-        require(sys.argv[1:2] == ["names"] and len(sys.argv) == 5, USAGE)
+        require(sys.argv[1:2] == ["names"] and len(sys.argv) in (5, 6), USAGE)
         print(*release_names(*sys.argv[2:]))
     except ValueError as error:
         sys.exit(str(error))

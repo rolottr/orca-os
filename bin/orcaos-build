@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a versioned private amd64 disk and a native Docker runtime."""
+"""Build a versioned private disk and a native Docker runtime."""
 import argparse
 import contextlib
 import fcntl
@@ -18,27 +18,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from orcaos.common import ROOT, atomic, read, require, sha
 from orcaos.errors import text
 from orcaos.packages import hashes
-from vm.prebuilt import (FILES, HOME, archive_digests, built_image, checksums, engine, labels,
+from vm.prebuilt import (ARCHES, FILES, HOME, archive_digests, built_image, checksums, engine, labels,
                          location, output, private, receipt, selection, verify_image, version)
 
-CLOUD = "ubuntu-26.04-minimal-cloudimg-amd64.img"
+
+def cloud_image(arch):
+    return f"ubuntu-26.04-minimal-cloudimg-{arch}.img"
 
 
 def inputs(source, build):
     # Reuse only the selected inputs. The factory checks signatures and every digest again.
+    arch = build["arch"]
+    cloud_name = cloud_image(arch)
     paths = {}
     if source:
         private(source)
-    archives = hashes("amd64")
+    archives = hashes(arch)
     pins = archives.copy()
     if "tailscale" in build["profile"]["modules"]:
-        pin = read(ROOT/"locks/tailscale.json")["amd64"]
+        pin = read(ROOT/"locks/tailscale.json")[arch]
         pins[pin["sha256"]] = pin["size"]
     for digest, size in pins.items():
-        name = "cache/amd64/"+digest if digest in archives else "tailscale"
+        name = f"cache/{arch}/{digest}" if digest in archives else "tailscale"
         options = [HOME/"blobs"/digest]
         if source:
-            options.insert(0, source/"cache/amd64"/digest)
+            options.insert(0, source/"cache"/arch/digest)
         for option in options:
             if os.path.lexists(option):
                 require(stat.S_ISREG(option.lstat().st_mode) and option.stat().st_size == size and
@@ -49,18 +53,18 @@ def inputs(source, build):
     if source:
         clouds.insert(0, source/"cloud")
     for cloud in clouds:
-        names = [CLOUD, "SHA256SUMS", "SHA256SUMS.gpg"]
-        if all((cloud/n).is_file() and not (cloud/n).is_symlink() for n in names) and sha(cloud/CLOUD) == build["cloud"]:
+        names = [cloud_name, "SHA256SUMS", "SHA256SUMS.gpg"]
+        if all((cloud/n).is_file() and not (cloud/n).is_symlink() for n in names) and sha(cloud/cloud_name) == build["cloud"]:
             paths.update({"cloud/"+n: cloud/n for n in names})
             break
     return paths
 
 
-def seed(box, tool, archive, selected, paths):
+def seed(box, tool, archive, selected, paths, arch="amd64"):
     with sp.Popen([*box, "-i", "--network=none", tool, "tar", "-xf", "-", "-C", "/work"],
                   stdin=sp.PIPE) as proc:
         with proc.stdin, tarfile.open(fileobj=proc.stdin, mode="w|") as stream:
-            for directory in ("src", "inputs", "inputs/cache", "inputs/cache/amd64", "inputs/cloud", "out"):
+            for directory in ("src", "inputs", "inputs/cache", f"inputs/cache/{arch}", "inputs/cloud", "out"):
                 info = tarfile.TarInfo(directory)
                 info.type = tarfile.DIRTYPE
                 info.mode = 0o700
@@ -80,10 +84,11 @@ def seed(box, tool, archive, selected, paths):
 
 def remember(box, tool, build, supplied):
     # Cache only downloads from this run. An explicitly supplied tree stays untouched.
-    missing = {"cache/amd64/"+digest: HOME/"blobs"/digest for digest in hashes("amd64")}
+    arch = build["arch"]
+    missing = {f"cache/{arch}/{digest}": HOME/"blobs"/digest for digest in hashes(arch)}
     if "tailscale" in build["profile"]["modules"]:
-        missing["tailscale"] = HOME/"blobs"/read(ROOT/"locks/tailscale.json")["amd64"]["sha256"]
-    for name in (CLOUD, "SHA256SUMS", "SHA256SUMS.gpg"):
+        missing["tailscale"] = HOME/"blobs"/read(ROOT/"locks/tailscale.json")[arch]["sha256"]
+    for name in (cloud_image(arch), "SHA256SUMS", "SHA256SUMS.gpg"):
         missing["cloud/"+name] = HOME/build["cloud"]/name
     for name in supplied:
         del missing[name]
@@ -138,10 +143,11 @@ def assemble(docker, build, lab, ready, source):
     with tarfile.open(archive) as src:
         require(src.extractfile("REVISION").read().decode().strip() == build["revision"], "Revision changed.")
     platform = build["platform"]
+    arch = build["arch"]
     with factory(docker, platform, lab) as (box, tool, name):
         print(f"Reusing {len(supplied)} inputs. Fetching missing pins.", flush=True)
-        seed(box, tool, archive, selected, supplied)
-        command = ["-w", "/work/src", tool, "python3", "-m", "vm.factory"]
+        seed(box, tool, archive, selected, supplied, arch=arch)
+        command = ["-w", "/work/src", tool, "python3", "-m", "vm.factory", "--arch", arch]
         sp.run([*box, "--network=bridge", *command, "collect"], check=True)
         remember(box, tool, build, supplied)
         offline = [*box, "--network=none"]
@@ -164,13 +170,14 @@ def assemble(docker, build, lab, ready, source):
         os.link(disk, context/disk.name)
         for script in ("launch.py", "keys.py", "diskcheck.py"):
             shutil.copyfile(ROOT/"vm"/script, context/script)
-        require(version(build["profile"], platform) == build, "Source changed during build.")
+        require(version(build["profile"], platform, arch) == build, "Source changed during build.")
         base = built_image(docker, name, platform, lab/"tool.id")
         require(base["Id"] == tool, "Factory image changed during build.")
         recipe = "FROM "+name+"\n"+(ROOT/"vm/runtime.Dockerfile").read_text()
         label_args = [arg for key, value in labels(build, digest).items() for arg in ("--label", key+"="+value)]
         runtime = "orcaos-runtime-"+uuid.uuid4().hex
         sp.run([*docker, "build", "--platform", platform, "--provenance=false", "--network=none",
+                "--build-arg", "ORCAOS_ARCH="+arch,
                 "--iidfile", lab/"runtime.id", "-t", runtime, *label_args, "-f", "-", context],
                input=recipe.encode(), check=True)
         packaged = built_image(docker, runtime, platform, lab/"runtime.id")
@@ -192,14 +199,17 @@ def assemble(docker, build, lab, ready, source):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--arch", choices=ARCHES, default="amd64", help="guest architecture (default: amd64)")
     parser.add_argument("--profile", default="developer", help="developer, minimal, or a profile JSON path")
-    parser.add_argument("--inputs", type=Path, help="Reuse matching signed cloud/ and cache/amd64/ inputs read-only")
+    parser.add_argument("--inputs", type=Path, help="Reuse matching signed cloud/ and cache/<arch>/ inputs read-only")
     parser.add_argument("--output", type=Path, help="New private image directory (default: ~/.orcaos-images/...)")
     args = parser.parse_args()
     require(os.getuid(), "Use a regular account.")
     os.umask(0o077)
     docker, platform = engine()
-    build = version(selection(args.profile), platform)
+    require(args.arch == "amd64" or platform == "linux/arm64",
+            f"Building an {args.arch} Docker runtime requires a linux/arm64 Docker engine (this engine is {platform}).")
+    build = version(selection(args.profile), platform, args.arch)
     HOME.mkdir(exist_ok=True)
     private(HOME)
     dest = (args.output or location(build)).absolute()
@@ -208,7 +218,7 @@ def main():
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if os.path.lexists(dest):
-            receipt(dest, platform, build["profile"], full=True)
+            receipt(dest, platform, build["profile"], full=True, arch=args.arch)
             print("Verified existing private build.")
         else:
             with tempfile.TemporaryDirectory(dir=dest.parent) as folder:

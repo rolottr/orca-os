@@ -19,14 +19,17 @@ from vm import release  # noqa: E402
 
 parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 parser.add_argument("folder", type=Path, help="folder with the built release files")
+parser.add_argument("--arch", action="append", choices=release.ARCHES,
+                    help="guest architecture included in this release (repeatable; default: amd64)")
 parser.add_argument("--partial", action="store_true",
                     help="allow a subset of the release files, for a private test build")
 parser.add_argument("--part-size", type=int, default=release.PART_SIZE, help=argparse.SUPPRESS)
 args = parser.parse_args()
+arches = tuple(dict.fromkeys(args.arch)) if args.arch else ("amd64",)
 # Like tools/export: the parts, digest files and SHA256SUMS are private, like the copies next to them.
 os.umask(0o077)
 try:
-    files = release.prepare(args.folder.absolute(), args.part_size, complete=not args.partial)
+    files = release.prepare(args.folder.absolute(), args.part_size, complete=not args.partial, arches=arches)
 except (ValueError, OSError) as error:
     sys.exit(f"Not prepared. {error}")
 for name in files:

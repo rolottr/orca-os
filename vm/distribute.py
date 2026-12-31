@@ -22,7 +22,23 @@ from .launch import size_mark
 from .payload import iso, payload
 
 ARCH = "amd64"
-SERVICE = """[Unit]
+ARCHES = ("amd64", "arm64")
+
+
+def console_for(arch):
+    return "ttyS0" if arch == "amd64" else "ttyAMA0"
+
+
+def cloud_image(arch):
+    return f"ubuntu-26.04-minimal-cloudimg-{arch}.img"
+
+
+def live_iso(arch):
+    return f"ubuntu-26.04.1-live-server-{arch}.iso"
+
+
+def service_unit(console):
+    return f"""[Unit]
 Wants=network-online.target chrony.service systemd-resolved.service dbus.service systemd-logind.service systemd-user-sessions.service
 After=network-online.target chrony.service systemd-resolved.service local-fs.target dbus.service systemd-logind.service systemd-user-sessions.service
 OnFailure=poweroff.target
@@ -38,12 +54,16 @@ ExecStart=/usr/bin/python3 -I /opt/orcaos/firstboot.py
 """
 
 
-def download(inputs, cloud_only=False):
+SERVICE = service_unit("ttyS0")
+
+
+def download(inputs, cloud_only=False, arch=ARCH):
+    require(arch in ARCHES, "ARCH")
     images = read(ROOT/"locks/images.json")
-    live, digest = read(ROOT/"locks/media.json")[ARCH]
+    live, digest = read(ROOT/"locks/media.json")[arch]
     for folder, base, name, pin, size in [
-        ("cloud", images["base"], "ubuntu-26.04-minimal-cloudimg-amd64.img", images[ARCH], 1 << 30),
-        (ARCH, live, "ubuntu-26.04.1-live-server-amd64.iso", digest, 8 << 30),
+        ("cloud", images["base"], cloud_image(arch), images[arch], 1 << 30),
+        (arch, live, live_iso(arch), digest, 8 << 30),
     ]:
         if cloud_only and folder != "cloud":
             continue
@@ -59,8 +79,9 @@ def download(inputs, cloud_only=False):
         fetch(dest/name, base+name, pin, size)
 
 
-def cache_image(cache, output):
-    expected = hashes(ARCH)
+def cache_image(cache, output, arch=ARCH):
+    require(arch in ARCHES, "ARCH")
+    expected = hashes(arch)
     require(set(p.name for p in cache.iterdir()) == set(expected), "CACHE-CONTENTS")
     for digest, size in expected.items():
         verify(cache/digest, digest, size)
@@ -68,10 +89,12 @@ def cache_image(cache, output):
     iso(cache, output, "ORCAOS")
 
 
-def inject(work, profile, user, revision, *, preinstalled=False):
+def inject(work, profile, user, revision, *, preinstalled=False, arch=ARCH):
     def inspect(command):
         return run("debugfs", "-R", command, "root", cwd=work)
 
+    require(arch in ARCHES, "ARCH")
+    console = console_for(arch)
     tree = work/"tree"
     rescue = tree/"opt/orcaos/rescue"
     manifest = payload(rescue)
@@ -79,21 +102,21 @@ def inject(work, profile, user, revision, *, preinstalled=False):
         (rescue/name).chmod(0o755)
     shutil.copyfile(ROOT/"vm/firstboot.py", rescue.parent/"firstboot.py")
     (tree/"etc/orcaos").mkdir(parents=True)
-    info = dict(arch=ARCH, user=user, profile=profile, commit=revision, manifest=manifest, console="ttyS0")
+    info = dict(arch=arch, user=user, profile=profile, commit=revision, manifest=manifest, console=console)
     if preinstalled:
-        info["preinstalled"] = resolve(profile, ARCH)["lock"]
+        info["preinstalled"] = resolve(profile, arch)["lock"]
     atomic(tree/"etc/orcaos/distribution.json", info)
     system = "/etc/systemd/system"
     unit = system+"/orcaos-firstboot.service"
     (tree/"etc/systemd/system").mkdir(parents=True)
-    (tree/unit[1:]).write_text(SERVICE)
+    (tree/unit[1:]).write_text(service_unit(console))
     # Under software emulation udev can take longer than the 90 s device timeout.
     config = tree/"etc/systemd/system.conf.d"
     config.mkdir()
     (config/"orcaos.conf").write_text("[Manager]\nDefaultDeviceTimeoutSec=10min\n")
     (tree/"etc/cloud").mkdir()
     (tree/"etc/cloud/cloud-init.disabled").touch()
-    stage_network(tree, ARCH)
+    stage_network(tree, arch)
     (tree/"etc/hostname").write_text("orcaos\n")
     existing = inspect("ls -p /etc/systemd")
     commands = [f"mkdir /etc/systemd/{name}" for name in ("system.conf.d", "system-generators")
@@ -102,7 +125,7 @@ def inject(work, profile, user, revision, *, preinstalled=False):
     commands += [f"mkdir /etc/systemd/system/{unit}.d" for unit in GATED if f"/{unit}.d/" not in services]
     commands += [
         f"symlink {system}/{name} /dev/null" for name in
-        ("ssh.service", "ssh.socket", "serial-getty@ttyS0.service", "serial-getty@hvc0.service")
+        ("ssh.service", "ssh.socket", f"serial-getty@{console}.service", "serial-getty@hvc0.service")
     ] + [
         "rm /etc/hostname",
         f"rm /{APT_SOURCES}",
@@ -135,13 +158,15 @@ def inject(work, profile, user, revision, *, preinstalled=False):
             "UNCLEAN-DISK")
 
 
-def build_disk(cloud, output, profile, user, revision, *, factory=None):
+def build_disk(cloud, output, profile, user, revision, *, factory=None, arch=ARCH):
+    require(arch in ARCHES, "ARCH")
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         work = Path(tmp)
-        for name in ("SHA256SUMS", "SHA256SUMS.gpg", "ubuntu-26.04-minimal-cloudimg-amd64.img"):
+        for name in ("SHA256SUMS", "SHA256SUMS.gpg", cloud_image(arch)):
             shutil.copyfile(cloud/name, work/name)
-        prepare(ARCH, work)
-        raw = work/"amd64.raw"
+        prepare(arch, work)
+        raw_name = arch+".raw"
+        raw = work/raw_name
         raw.chmod(0o600)
         # Edit only a regular-file copy of partition 1 in the signed cloud image.
         with raw.open("rb") as f:
@@ -151,52 +176,55 @@ def build_disk(cloud, output, profile, user, revision, *, factory=None):
         require(entry[56:].decode("utf-16le").rstrip("\0") == "cloudimg-rootfs" and
                 0 < first < last < raw.stat().st_size//512, "CLOUD-LAYOUT")
         offset, size = first*512, (last-first+1)*512
-        run("dd", "if=amd64.raw", "of=root", "bs=4M", f"skip={offset}B", f"count={size}B",
+        run("dd", f"if={raw_name}", "of=root", "bs=4M", f"skip={offset}B", f"count={size}B",
             "conv=sparse", cwd=work, timeout=1800)
-        inject(work, profile, user, revision, preinstalled=factory is not None)
+        inject(work, profile, user, revision, preinstalled=factory is not None, arch=arch)
         run("e2fsck", "-fn", "root", cwd=work, timeout=1800)
-        run("dd", "if=root", "of=amd64.raw", "bs=4M", f"seek={offset}B", "conv=notrunc",
+        run("dd", "if=root", f"of={raw_name}", "bs=4M", f"seek={offset}B", "conv=notrunc",
             cwd=work, timeout=1800)
         if factory is None:
             run("qemu-img", "convert", "-c", "-f", "raw", "-O", "qcow2", raw, output, timeout=1800)
             run("qemu-img", "resize", "-f", "qcow2", output, "64G")
         else:
-            factory(work, offset, output, resolve(profile, ARCH))
-        # Launchers read the profile size from this name instead of defaulting to Developer.
-        run("qemu-img", "snapshot", "-c", size_mark(profile), output)
+            factory(work, offset, output, resolve(profile, arch))
+        # Launchers read the profile size (and arm64 arch) from this name instead of defaulting to Developer amd64.
+        run("qemu-img", "snapshot", "-c", size_mark(profile, arch), output)
         run("qemu-img", "check", "-f", "qcow2", output)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("download", "cloud", "acquire", "cache", "iso", "disk"))
+    parser.add_argument("--arch", choices=ARCHES, default=ARCH)
     parser.add_argument("--user", default="orca", type=username)
     parser.add_argument("--profile", default=ROOT/"profiles/developer.json", type=Path)
     args = parser.parse_args()
+    arch = args.arch
     require(os.geteuid() and Path("/.dockerenv").exists(), "NONROOT-CONTAINER")
     os.umask(0o077)
     inputs, out = Path("/inputs"), Path("/out")
-    cache = inputs/"cache"/ARCH
+    cache = inputs/"cache"/arch
     if args.action in ("download", "cloud"):
-        return download(inputs, cloud_only=args.action == "cloud")
+        return download(inputs, cloud_only=args.action == "cloud", arch=arch)
     if args.action == "acquire":
-        return acquire(ROOT/"locks"/ARCH, cache)
+        return acquire(ROOT/"locks"/arch, cache)
     revision = (ROOT/"REVISION").read_text().strip()
     require(re.fullmatch("[0-9a-f]{40}", revision) and not out.stat().st_mode & 0o077, "BUILD-INPUT")
     profile = read(args.profile)
-    resolve(profile, ARCH)
+    resolve(profile, arch)
     # The disk and ISO carry the profile in their name, as the starter and
     # release notes expect. The cache holds every locked file for both profiles.
-    base = release_names(revision, "developer" if args.action == "cache" else profile["preset"])[0]
+    base = release_names(revision, "developer" if args.action == "cache" else profile["preset"],
+                         "linux/"+arch, arch)[0]
     name = base+"."+{"disk": "qcow2", "cache": "cache.iso", "iso": "iso"}[args.action]
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         target = Path(tmp)/name
         if args.action == "disk":
-            build_disk(inputs/"cloud", target, profile, args.user, revision)
+            build_disk(inputs/"cloud", target, profile, args.user, revision, arch=arch)
         elif args.action == "cache":
-            cache_image(cache, target)
+            cache_image(cache, target, arch=arch)
         else:
-            run(ROOT/"stick/build.sh", ARCH, inputs/ARCH, target, "--profile", args.profile,
+            run(ROOT/"stick/build.sh", arch, inputs/arch, target, "--profile", args.profile,
                 "--user", args.user, timeout=4000)
         os.link(target, out/name)
     print(sha(out/name), name, sep="  ")

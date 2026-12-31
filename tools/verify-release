@@ -32,9 +32,14 @@ parser.add_argument("--strict", action="store_true",
                          "nothing else in the folder")
 parser.add_argument("--revision",
                     help="with --strict, the full release commit (default: this checkout's revision)")
+parser.add_argument("--arch", action="append", choices=release.ARCHES,
+                    help="with --strict, guest architecture expected in the release (repeatable; default: amd64)")
 args = parser.parse_args()
 if args.revision and not args.strict:
     parser.error("--revision needs --strict")
+if args.arch and not args.strict:
+    parser.error("--arch needs --strict")
+arches = tuple(dict.fromkeys(args.arch)) if args.arch else ("amd64",)
 folder = args.folder.absolute()
 try:
     revision = (args.revision or downloads.kit_revision()) if args.strict else None
@@ -42,7 +47,7 @@ try:
     if report:
         print(report)
     if args.strict:
-        checked, missing = release.check_release(folder, data, revision, signed=bool(report)), []
+        checked, missing = release.check_release(folder, data, revision, signed=bool(report), arches=arches), []
     else:
         checked, missing = release.check_files(folder, strict=False, data=data)
 except (ValueError, OSError, sp.CalledProcessError) as error:

@@ -14,6 +14,7 @@ from orcaos.profile import resolve
 HOME = Path.home().resolve()/".orcaos-images"
 IMAGE_ID = re.compile("sha256:[0-9a-f]{64}")
 FILES = ("base.qcow2", "runtime.tar", "packages.tsv")
+ARCHES = ("amd64", "arm64")
 
 
 def output(*args, **kwargs):
@@ -45,11 +46,12 @@ def selection(name):
     return read(Path(name))
 
 
-def version(profile, platform):
-    plan = resolve(profile, "amd64", overrides={})
+def version(profile, platform, arch="amd64"):
+    require(arch in ARCHES, "Unsupported guest architecture.")
+    plan = resolve(profile, arch, overrides={})
     require("blood" not in plan["groups"], "Add Blood in the enrolled guest with sudo orcaos add blood.")
-    return dict(schema=1, revision=revision(), platform=platform, arch="amd64", profile=profile,
-                lock=plan["lock"], cloud=read(ROOT/"locks/images.json")["amd64"])
+    return dict(schema=1, revision=revision(), platform=platform, arch=arch, profile=profile,
+                lock=plan["lock"], cloud=read(ROOT/"locks/images.json")[arch])
 
 
 def identifier(build):
@@ -152,11 +154,12 @@ def same_source(record, profile=None):
     Needed only to create a VM or build. A saved VM trusts its saved receipt instead.
     """
     build = record["build"]
-    require(version(profile if profile is not None else build["profile"], build["platform"]) == build,
+    require(version(profile if profile is not None else build["profile"], build["platform"],
+                    build.get("arch", "amd64")) == build,
             "This image belongs to another source revision, profile or lock. Use its matching clean checkout.")
 
 
-def receipt(path, platform, profile=None, *, full=False, source=True):
+def receipt(path, platform, profile=None, *, full=False, source=True, arch=None):
     """Check a private image directory. With source=False, skip the live Git comparison."""
     private(path)
     record = read(regular(path/"build.json"))
@@ -166,6 +169,7 @@ def receipt(path, platform, profile=None, *, full=False, source=True):
     if source:
         same_source(record, profile)
     require(build["platform"] == platform and (profile is None or profile == build["profile"]) and
+            (arch is None or build.get("arch", "amd64") == arch) and
             IMAGE_ID.fullmatch(record["tool"]) and set(digests) == set(FILES)
             and all(re.fullmatch("[0-9a-f]{64}", digest) for digest in digests.values()) and
             regular(path/"SHA256SUMS").read_text() == checksums(path, digests),

@@ -43,7 +43,7 @@ def install(plan):
     state = TARGET/"var/lib/orcaos"
     cache = state/"cache"
     factory_phase("CACHE")
-    copy_cache(MEDIA/"cache", cache, "amd64")
+    copy_cache(MEDIA/"cache", cache, plan["arch"])
     if "tailscale" in plan["groups"]:
         pin = plan["vendor"]["tailscale"]
         path = cache/pin["sha256"]
