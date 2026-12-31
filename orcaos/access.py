@@ -32,8 +32,21 @@ PermitUserEnvironment no
 PrintMotd no
 SetEnv PATH={PATH}{extra} ORCA_USER_DATA_PATH={pw.pw_dir}/.local/share/orcaos/orca ORCA_INSTANCE_ID={info["instance"]}
 """)
+    quiet_pam_motd()
     Path("/run/sshd").mkdir(exist_ok=True)
     run("/usr/sbin/sshd", "-t", "-f", ETC/"sshd")
+
+
+def quiet_pam_motd():
+    """Turn off Ubuntu's login message for SSH. /etc/profile.d/orcaos.sh prints the OrcaOS lines instead.
+    The stock update-motd scripts stay in place."""
+    pam = Path("/etc/pam.d/sshd")
+    if not pam.is_file():
+        return
+    text = pam.read_text()
+    quiet = re.sub(r"(?m)^(?=session\s+optional\s+pam_motd\.so)", "# Turned off by OrcaOS: ", text)
+    if quiet != text:
+        atomic(pam, quiet)
 
 
 def management_nic():

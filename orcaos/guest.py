@@ -38,11 +38,17 @@ esac
 """
 
 
-# The operator's environment, and a notice while the skills install is incomplete.
+# The operator's environment, the SSH login lines in place of Ubuntu's message, and a
+# notice while the skills install is incomplete.
 PROFILE = """if [ "$(id -u)" = {uid} ]; then
 set -a
 . /etc/orcaos/environment
 set +a
+if [ -n "${{SSH_TTY-}}" ]; then
+    echo "OrcaOS $(sed -n 's/.*"version": *"\\([^"]*\\)".*/\\1/p' /etc/orcaos/build.json)"
+    echo "Sign in or pair Orca Mobile: orcaos connect"
+    echo "Check this VM: orcaos doctor    Shut it down: sudo poweroff"
+fi
 if [ -e /etc/orcaos/skills-incomplete ]; then
     echo "OrcaOS: the Orca skills install did not finish. Run: $(cat /etc/orcaos/skills-incomplete)"
     echo "Then run orcaos doctor to clear this notice."
