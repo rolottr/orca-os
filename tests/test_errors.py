@@ -10,7 +10,7 @@ from orcaos import console, errors
 ROOT = Path(__file__).resolve().parents[1]
 # Modules whose codes reach people through orcaos, first boot, Tailscale,
 # snapshots and bin/orcaos-vm. Each of their codes needs its own entry.
-USER_FACING = ("orcaos/cli.py", "orcaos/recovery.py", "orcaos/transaction.py", "orcaos/packages.py",
+USER_FACING = ("orcaos/cli.py", "orcaos/channel.py", "orcaos/recovery.py", "orcaos/transaction.py", "orcaos/packages.py",
                "orcaos/checkpoint.py", "orcaos/profile.py", "orcaos/common.py", "orcaos/access.py",
                "orcaos/modules/__init__.py", "orcaos/modules/tailscale.py", "vm/firstboot.py",
                "vm/acquire.py", "vm/run.py")

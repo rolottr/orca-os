@@ -10,7 +10,7 @@ import sys
 from . import release as release_pins
 from .common import ARCH, ETC, OPT, PATH, ROOT, STATE, atomic, guard, read, require, run, sha, writer
 from .doctor import doctor, hwcheck
-from . import errors
+from . import channel, errors
 from .profile import AGENTS, CORE, MODULES, LANGUAGES, resolve, vendors
 from .recovery import rollback, update
 from .terminal import refusal
@@ -67,11 +67,12 @@ def private_operator(action, ssh=True, multiplexer=True):
 def connect_guest():
     info, user = private_operator("connect")
     state = read(STATE/"state.json")
-    pin = vendors(ARCH, {})["orca-ide"]
+    pin = vendors(ARCH, state.get("overrides", {}))["orca-ide"]
     cli = (OPT/"current/bin/orca-ide").resolve(strict=True)
     data = Path(user.pw_dir)/".local/share/orcaos/orca"
     if (info["arch"] != ARCH or info["machine"] != Path("/etc/machine-id").read_text().strip() or
             state["plan"]["profile"] != read(ETC/"profile.json") or
+            state["plan"]["vendor"]["orca-ide"] != pin or
             cli != OPT/state["generation"]/"orca-ide"/pin["entry"] or
             cli.stat().st_uid != 0 or sha(cli) != pin["executable"] or
             not data.is_dir() or data.resolve() != data or
@@ -215,6 +216,10 @@ def main():
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--sha256")
     parser.add_argument("--confirm")
+    parser.add_argument("--channel")
+    parser.add_argument("--url")
+    parser.add_argument("--reset", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     guest = ROOT == OPT/"rescue"
@@ -232,7 +237,12 @@ def main():
                                       str(ROOT/"orcaos/modules/tailscale.py"), args.target])
         if args.json:
             result_only()
-        if action in ("apply", "update", "rollback", "add", "remove", "doctor", "security-update"):
+        readonly_update = action == "update" and (
+            args.target == "check" or (args.target == "channel" and not args.url and not args.reset)
+        )
+        if readonly_update:
+            require(guest, "GUEST-ONLY")
+        elif action in ("apply", "update", "rollback", "add", "remove", "doctor", "security-update"):
             guard()
         current = read(ETC/"profile.json") if guest and (ETC/"profile.json").exists() else None
         if action in ("export", "import"):
@@ -297,6 +307,26 @@ def main():
             result = release_pins.update(args.sha256)
         elif action == "update":
             result = update(args)
+            if not args.json and args.target in ("check", "tools", "channel"):
+                if args.target == "check":
+                    print(channel.format_check(result), end="", flush=True)
+                elif args.target == "channel":
+                    print(f"Channel: {result['url']} ({result['source']})", flush=True)
+                elif result.get("applied"):
+                    noun = "tool" if len(result["updates"]) == 1 else "tools"
+                    print(f"Updated {len(result['updates'])} {noun} (generation {result['generation']}).", flush=True)
+                    if result.get("note"):
+                        print(result["note"], flush=True)
+                    print(f"Previous generation kept for rollback: sudo orcaos rollback {result['previous_generation']}",
+                          flush=True)
+                elif result.get("dry_run"):
+                    print("Dry run only; no changes made.", flush=True)
+                elif result.get("resumed"):
+                    print(f"Resumed interrupted tool update (generation {result['generation']}). "
+                          "All installed tools are up to date.", flush=True)
+                else:
+                    print("All installed tools are up to date.", flush=True)
+                return
         elif action == "snapshot":
             from .checkpoint import checkpoint
             result = checkpoint(args.target,args.confirm)

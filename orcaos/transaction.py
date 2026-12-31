@@ -43,8 +43,13 @@ def fetch_vendor(item):
     from vm.acquire import failure, fetch
     require(wait_dhcp(), "ORCAOS INTERNET UNAVAILABLE dhcp")
     path = CACHE/item["sha256"]
+    staging = STATE/"staging"
+    staging.mkdir(mode=0o700, exist_ok=True)
+    for stale in staging.glob(f".orcaos-{item['sha256']}-*.part"):
+        if not stale.is_symlink() and stale.is_file():
+            stale.unlink(missing_ok=True)
     try:
-        fetch(path, item["url"], item["sha256"], item["size"])
+        fetch(path, item["url"], item["sha256"], item["size"], staging)
     except sp.CalledProcessError as error:
         raise ValueError(failure(error)) from error
     verify(path, item["sha256"], item["size"])
@@ -162,20 +167,21 @@ def missing_skills(user):
     return sorted(missing)
 
 
-def switch(user, generation, before, after, *, restore_t3=False):
+def switch(user, generation, before, after, *, restore_t3=False, refresh_skills=False, restart_server=True):
     activate(OPT/generation)
-    if not before:  # Every existing generation includes core, including during rollback.
+    if not before or refresh_skills:  # Re-sync bundled skills on first boot or Orca Server changes.
         install_skills(user)
     if restore_t3 and "t3" in after and "t3" not in before:
         # A removal can be interrupted before its service stop. Stop only
         # the managed unit, then require a free port as for a fresh start.
         manager(user, "stop", "orcaos-t3.service")
     reconcile(user, before, after)
-    manager(user, "restart", "orcaos-server.service")
+    if restart_server:
+        manager(user, "restart", "orcaos-server.service")
     health(user)
 
 
-def apply(p, resume=False, overrides=None, expected=None, release=None):
+def apply(p, resume=False, overrides=None, expected=None, release=None, fetch_updates=False):
     user = guard()
     with writer(STATE), release_pins.selected(release, resume) as release:
         old = read(CURRENT) if CURRENT.exists() else None
@@ -198,10 +204,13 @@ def apply(p, resume=False, overrides=None, expected=None, release=None):
         deferred = []
         for name,item in plan["vendor"].items():
             path = CACHE/item["sha256"]
-            # Only newly selected catalog pins may be missing: a thin guest fetches
-            # optional tools when they are added. Updates must be pre-staged.
-            if ((name not in active or release) and name not in overrides
-                    and (old or name == "tailscale") and not path.exists() and not path.is_symlink()):
+            # Newly selected catalog pins, or channel updates when fetch_updates is set,
+            # may be missing from cache; manual manifest updates must be pre-staged.
+            can_fetch = (
+                ((name not in active or release) and name not in overrides and (old or name == "tailscale"))
+                or (fetch_updates and name in overrides)
+            )
+            if can_fetch and not path.exists() and not path.is_symlink():
                 deferred.append(item)
             else:
                 verify(path, item["sha256"], item["size"])
@@ -209,19 +218,24 @@ def apply(p, resume=False, overrides=None, expected=None, release=None):
             require((OPT/"current").resolve()==OPT/old["generation"],"CURRENT-DRIFT")
             health(user)
             return old
+        previous = old["plan"]["packages"] if old else {}
+        orca_changed = old is not None and old["plan"]["vendor"]["orca-ide"] != plan["vendor"]["orca-ide"]
+        # Updating coding clients or Developer tools alone stages a new generation
+        # for the next start without restarting Orca Server or stopping open sessions.
+        restart_server = (not old or plan["groups"] != before
+                          or plan["packages"] != previous or orca_changed)
         require(shutil.disk_usage(OPT).free > (4 << 30)+plan["staging_bytes"]*3, "SPACE")
-        if old:
+        if old and restart_server:
             idle(user)
         generation = uuid.uuid4().hex
         txn = dict(generation=generation, lock=plan["lock"])
         baseline = interrupted["baseline"] if interrupted else inventory()
-        previous = old["plan"]["packages"] if old else {}
         owned = set(old.get("owned", [])) if old else set()
         candidates = (set(previous)-set(plan["packages"])) & owned
         shared = shared_packages(candidates)
         removed = candidates-shared
         prepared = None
-        if plan["packages"] != previous or interrupted:
+        if plan["packages"] != previous or (interrupted and interrupted["baseline"] != inventory()):
             record("preflight", txn)
             # One resolution for the download and the final dry run.
             resolved = resolve_packages(plan, sorted(removed))
@@ -253,6 +267,11 @@ def apply(p, resume=False, overrides=None, expected=None, release=None):
             configure(user)
         record("staging", txn)
         switching=False
+        switch_kw = {}
+        if orca_changed:
+            switch_kw["refresh_skills"] = True
+        if not restart_server:
+            switch_kw["restart_server"] = False
         try:
             # A caller's private umask must not hide root-owned executables from the guest.
             previous_mask=os.umask(0o022)
@@ -262,16 +281,18 @@ def apply(p, resume=False, overrides=None, expected=None, release=None):
                 os.umask(previous_mask)
             record("activating", txn)
             switching=True
-            switch(user,generation,before,plan["groups"])
+            switch(user,generation,before,plan["groups"],**switch_kw)
             for name in sorted(overrides.keys() & plan["vendor"].keys()):
                 version=re.escape(plan["vendor"][name]["version"])
-                value=as_user(user,name,"--version",timeout=scaled(60))
+                cmd = (str(OPT/"current"/name/plan["vendor"][name]["entry"])
+                       if name == "node" and "developer" not in plan["groups"] else name)
+                value=as_user(user,cmd,"--version",timeout=scaled(60))
                 require(re.search(r"(?<![0-9.])"+version+r"(?![0-9.-])",value), "UPDATE-VERSION")
         except Exception as error:
             record("failed", txn)
             if old:
                 if switching:
-                    switch(user,old["generation"],plan["groups"],before,restore_t3=True)
+                    switch(user,old["generation"],plan["groups"],before,restore_t3=True,**switch_kw)
                 if (inventory()!=baseline or run("dpkg","--audit") or
                         (OPT/"current").resolve()!=OPT/old["generation"]):
                     raise ValueError("CHECKPOINT-REQUIRED") from error

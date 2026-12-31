@@ -10,7 +10,7 @@ import subprocess as sp
 from .common import ARCH, CACHE, ETC, OPT, ROOT, STATE, as_user, guard, read, require, run, scaled, sha
 from .guest import health, manager, check_sudo_rules
 from .profile import CORE, VENDOR, hardware, resolve
-from . import network, updates
+from . import channel, network, updates
 from .transaction import SKILLS_FIX, SKILLS_MARK, missing_skills
 
 
@@ -178,6 +178,11 @@ def doctor():
         report["security_updates"] = updates.report()
     except (ValueError, OSError, sp.SubprocessError) as error:
         report["security_updates"] = {"unavailable": type(error).__name__}
+    # Information only: available tool updates or an unreachable channel never make the guest unhealthy.
+    if connectivity.get("https") == "ok":
+        report["tool_updates"] = channel.doctor_line(state, arch=plan["arch"], timeout=scaled(10))
+    else:
+        report["tool_updates"] = "unavailable (https)"
     def skills():
         report["skills_missing"] = missing_skills(user)
         if report["skills_missing"]:

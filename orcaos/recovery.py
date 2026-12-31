@@ -3,6 +3,8 @@ import json
 import os
 import re
 import stat
+import sys
+from . import channel
 from .common import OPT, STATE, guard, read, require, run, sha, unique, writer
 from .doctor import installed_versions
 from .profile import resolve, validate
@@ -58,13 +60,90 @@ def plan_update(state, new):
     return changes, overrides
 
 
+def update_tools(args):
+    guard()
+    require((STATE/"state.json").is_file(), "SETUP-INCOMPLETE")
+    resumed = False
+    if PENDING.exists():
+        pending = read(PENDING)
+        current = read(STATE/"state.json")
+        # Only auto-resume an interrupted tool-only update; unrelated profile or
+        # package changes must be resumed or rolled back explicitly.
+        require(pending["plan"]["profile"] == current["plan"]["profile"]
+                and pending["plan"]["packages"] == current["plan"]["packages"]
+                and pending["plan"]["groups"] == current["plan"]["groups"],
+                "RESUME-OR-ROLLBACK")
+        require(not run("dpkg", "--audit"), "CHECKPOINT-REQUIRED")
+        print("Resuming interrupted tool update...", file=sys.stderr, flush=True)
+        apply(current["plan"]["profile"], resume=True)
+        resumed = True
+    state = read(STATE/"state.json")
+    result, changes, overrides = channel.check(
+        state,
+        url=getattr(args, "channel", None),
+        arch=state["plan"]["arch"],
+        expected_sha256=getattr(args, "sha256", None),
+    )
+    if not changes:
+        result["applied"] = False
+        result["resumed"] = resumed
+        result["generation"] = state["generation"]
+        return result
+    trust = "signed" if result["signed"] else "unsigned, checked against SHA256SUMS only"
+    print(f"Channel: {result['channel']} (release {result['release']}, {trust})",
+          file=sys.stderr, flush=True)
+    for name, item in sorted(result["updates"].items()):
+        print(f"  {name}: {item['from']} -> {item['to']}", file=sys.stderr, flush=True)
+    if getattr(args, "dry_run", False):
+        result["applied"] = False
+        result["dry_run"] = True
+        result["resumed"] = resumed
+        return result
+    new_state = apply(state["plan"]["profile"], overrides=overrides,
+                      expected=state["generation"], fetch_updates=True)
+    result["applied"] = True
+    result["resumed"] = resumed
+    result["generation"] = new_state["generation"]
+    result["previous_generation"] = state["generation"]
+    if "orca-ide" in changes:
+        result["note"] = ("Orca Server was restarted. Open client sessions keep running on the "
+                          "previous version; start a new session to use the updated tools.")
+    else:
+        result["note"] = ("Open client sessions were not stopped and keep running on the previous "
+                          "version; start a new session to use the updated tools.")
+    return result
+
+
 def update(args):
+    if args.target == "check":
+        require((STATE/"state.json").is_file(), "SETUP-INCOMPLETE")
+        state = read(STATE/"state.json")
+        result, _, _ = channel.check(
+            state,
+            url=getattr(args, "channel", None),
+            arch=state["plan"]["arch"],
+            expected_sha256=getattr(args, "sha256", None),
+        )
+        return result
+    if args.target == "channel":
+        url = getattr(args, "url", None)
+        reset = getattr(args, "reset", False)
+        if url or reset:
+            guard()
+            require(not (url and reset), "CHANNEL-URL")
+            with writer(STATE):
+                return channel.set_channel(url) if url else channel.reset_channel()
+        current_url, source = channel.channel_url()
+        return dict(url=current_url, source=source, file=str(channel.CHANNEL_FILE))
+    if args.target == "tools":
+        return update_tools(args)
     guard()
     if args.target == "resume":
         p = read(PENDING)["plan"]
         require(not run("dpkg","--audit"), "CHECKPOINT-REQUIRED")
         return apply(p["profile"], resume=True)
-    require(args.target in ("plan","apply") and args.manifest and args.sha256, "INDEPENDENT-DIGEST-REQUIRED")
+    require(args.target in ("plan", "apply"), "UPDATE-ACTION")
+    require(args.manifest and args.sha256, "INDEPENDENT-DIGEST-REQUIRED")
     new = read_manifest(args.manifest, args.sha256)
     state = read(STATE/"state.json")
     changes, overrides = plan_update(state, new)
@@ -82,8 +161,7 @@ def rollback(generation):
         current = read(STATE/"state.json")
         old = read(STATE/(generation+".json"))
         plan = old["plan"]
-        require(plan["packages"] == current["plan"]["packages"] and
-                plan["vendor"]["orca-ide"] == current["plan"]["vendor"]["orca-ide"]
+        require(plan["packages"] == current["plan"]["packages"]
                 and not run("dpkg","--audit"), "CHECKPOINT-REQUIRED")
         # Rollback switches OrcaOS generations and never changes APT packages.
         # Security updates may have moved catalog packages past their pins.
@@ -102,12 +180,17 @@ def rollback(generation):
         require(plan==resolve(plan["profile"],overrides=old.get("overrides",{})), "GENERATION-DRIFT")
         idle(user)
         record("rollback", {"generation": generation})
+        orca_changed = plan["vendor"]["orca-ide"] != current["plan"]["vendor"]["orca-ide"]
+        kw = {"restore_t3": "t3" in current["plan"]["groups"]}
+        if orca_changed:
+            kw["refresh_skills"] = True
         try:
-            switch(user,generation,source["groups"],plan["groups"],
-                   restore_t3="t3" in current["plan"]["groups"])
+            switch(user,generation,source["groups"],plan["groups"],**kw)
         except Exception:
-            switch(user,current["generation"],plan["groups"],current["plan"]["groups"],
-                   restore_t3=True)
+            rollback_kw = {"restore_t3": True}
+            if orca_changed:
+                rollback_kw["refresh_skills"] = True
+            switch(user,current["generation"],plan["groups"],current["plan"]["groups"],**rollback_kw)
             raise
         save(old,current["generation"])
         finish(old)
