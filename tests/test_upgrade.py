@@ -50,7 +50,14 @@ class Upgrade(unittest.TestCase):
         root = Path(work.name).resolve()
         kind = "qcow2" if qcow2 else "docker.tar.gz"
         file = root/f"orcaos-{downloads.kit_revision()[:12]}-amd64-minimal.{kind}"
-        file.write_bytes(b"disk" if qcow2 else docker_archive("minimal")[0])
+        tag = downloads.describe(file).get("tag", "")
+        starter = Starter(root, archive_tag=tag)
+        if qcow2:
+            file.write_bytes(b"disk")
+        else:
+            archive_bytes, _, blob = docker_archive("minimal", tag)
+            starter.docker.register(blob)
+            file.write_bytes(archive_bytes)
         kit = root/downloads.release_names(downloads.kit_revision(), "minimal")[1]
         with tarfile.open(kit, "w:gz") as archive:
             for path in ["REVISION", "release/VERSION", "release/upgrade.json", "orcaos/migration.py",
@@ -73,7 +80,6 @@ class Upgrade(unittest.TestCase):
         self.prelude = ("from vm import upgrade\nupgrade.status = lambda version: "
                         f"dict(tag_name=version, draft=False, published_at='today', assets={assets!r})\n")
 
-        starter = Starter(root, archive_tag=downloads.describe(file).get("tag", ""))
         code, out = starter.run("--download", str(file), "--name", "lab", qcow2=qcow2)
         self.assertEqual(code, 0, out)
         with (starter.bin/"ssh").open("a") as f:
