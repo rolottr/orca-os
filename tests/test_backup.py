@@ -77,7 +77,7 @@ class VMs(unittest.TestCase):
         info = downloads.describe(Path(DOCKER))
         self.starter = Starter(self.root, archive_tag=info["tag"])
         self.docker = self.starter.docker
-        archive, self.image, blob = docker_archive("minimal")
+        archive, self.image, blob = docker_archive("minimal", info["tag"])
         self.docker.register(blob)
         release = self.root/"release"
         release.mkdir()

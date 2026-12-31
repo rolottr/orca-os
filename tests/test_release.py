@@ -208,7 +208,7 @@ class StarterDownloads(Fixture):
 
     def setUp(self):
         super().setUp()
-        archive, self.image, _ = docker_archive("signed")
+        archive, self.image, _ = docker_archive("signed", downloads.describe(Path(DOCKER))["tag"])
         (self.folder/DOCKER).write_bytes(archive)
         self.starter = Starter(self.root, archive_tag=downloads.describe(Path(DOCKER))["tag"])
 
@@ -292,7 +292,8 @@ class StarterDownloads(Fixture):
             """
         code, out = self.run_starter("--download", str(self.folder/DOCKER), allowed=self.empty, prelude=lie)
         self.assertNotEqual(code, 0, out)
-        self.assertIn("is not the one in the verified file", out)
+        self.assertIn("now points to sha256:"+"f"*64, out)
+        self.assertIn("verified archive identifies "+self.image, out)
 
 
 if __name__ == "__main__":

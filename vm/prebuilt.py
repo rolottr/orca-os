@@ -193,6 +193,8 @@ def load(docker, path, record):
     archive = path/"runtime.tar"
     print("Verifying and importing the private Docker archive.", flush=True)
     require(sha(archive) == record["sha256"]["runtime.tar"], "Docker archive digest mismatch.")
+    from .backup import archive_tags
+    require(not archive_tags(archive), "The private Docker archive names a tag. Nothing was loaded.")
     sp.run([*docker, "load", "-i", archive], check=True)
     image = installed()
     require(image, "The imported Docker image does not match the build receipt.")

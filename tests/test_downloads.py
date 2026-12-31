@@ -102,7 +102,7 @@ class DockerDownload(unittest.TestCase):
         os.chmod(self.root, 0o700)
         self.starter = load_script("orcaos-start")
         self.archive = self.root/"orcaos-0123456789ab-amd64-minimal.docker.tar.gz"
-        data, self.image, _ = docker_archive("minimal")
+        data, self.image, _ = docker_archive("minimal", downloads.describe(self.archive)["tag"])
         self.archive.write_bytes(data)
         (self.root/"SHA256SUMS").write_text(hashlib.sha256(data).hexdigest()+"  "+self.archive.name+"\n")
         without_release_key(self, self.root)

@@ -156,15 +156,22 @@ def load(docker, path, info, platform, sums=None, staging=None, receipt=None, jo
     try:
         copy = work/path.name
         digest = verify(path, sums, dest=copy, expected=receipt and receipt["sha256"])
-        proven = image_ids(copy)
+        proven = image_ids(copy, expected_tag=info["tag"])
+        require(proven, f"Cannot verify the image ID in {path.name}. Nothing was loaded.")
         # The verified archive is the release's, saved under its release tag. docker load would move that tag,
         # so it loads only while the tag is free; a tag on the same image is reused.
         if check_tag(docker, info["tag"], None, proven):
             print(f"Docker already has the image in {path.name} as {info['tag']}. Using it.", flush=True)
         else:
             print(f"Importing {path.name} into Docker. This can take a few minutes.", flush=True)
-            result = sp.run([*docker, "load", "-i", str(copy)], stdin=sp.DEVNULL, stdout=sp.PIPE, text=True,
-                            check=True)
+            result = sp.run([*docker, "load", "-i", str(copy)], stdin=sp.DEVNULL, stdout=sp.PIPE,
+                            stderr=sp.STDOUT, text=True)
+            for old in re.findall(r"renaming the old one with ID (sha256:[0-9a-f]{64})", result.stdout):
+                if old not in proven:
+                    print(f"Docker moved {info['tag']} from image {old} during import. "
+                          f"Recover its tag with docker image tag {old} NEW-NAME.", file=sys.stderr, flush=True)
+            if result.returncode:
+                raise ValueError(f"Docker could not load {path.name}. {result.stdout[-500:]}")
             loaded = re.findall(r"^Loaded image: (\S+)\s*$", result.stdout, re.M)
             require(loaded == [info["tag"]], f"{path.name} did not contain the image {info['tag']}.")
     finally:
@@ -173,7 +180,8 @@ def load(docker, path, info, platform, sums=None, staging=None, receipt=None, jo
     meta, = json.loads(sp.check_output([*docker, "image", "inspect", info["tag"]], text=True))
     require(re.fullmatch("sha256:[0-9a-f]{64}", meta["Id"]) and
             meta["Os"]+"/"+meta["Architecture"] == platform, "The imported image has the wrong platform.")
-    require(meta["Id"] in proven, f"The image Docker loaded from {path.name} is not the one in the verified file.")
+    require(meta["Id"] in proven, f"The Docker tag {info['tag']} now points to {meta['Id']}. "
+            f"The verified archive identifies {', '.join(sorted(proven))}. Check for another import.")
     return meta["Id"], dict(info, sha256=digest)
 
 

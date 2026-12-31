@@ -322,13 +322,15 @@ def check_volume(path, machine, public):
     require(same, "The guest volume belongs to another VM.")
 
 
-def image_ids(path):
+def image_ids(path, expected_tag=None):
     """The image IDs a docker save archive proves by content: the OCI index entry
     (containerd image store) and the config (classic image store)."""
     ids = set()
     try:
         with tarfile.open(path, "r:*") as archive:
             names = {member.name: member for member in archive.getmembers()}
+            if expected_tag:
+                require(len(names) == len(archive.getmembers()), "Duplicate Docker archive entries.")
 
             def blob(name):
                 member = names.get(name)
@@ -346,11 +348,29 @@ def image_ids(path):
                     return None
                 with archive.extractfile(member) as stream:
                     return json.loads(bounded(stream))
-            for entry in (document("index.json") or {}).get("manifests", []):
+            index = (document("index.json") or {}).get("manifests", [])
+            manifest = document("manifest.json") or []
+            if expected_tag:
+                # docker save writes a qualified OCI name and just the tag
+                # component in ref.name, alongside classic RepoTags.
+                allowed = {expected_tag, "docker.io/library/"+expected_tag}
+                tags = [tag for item in manifest for tag in item.get("RepoTags") or []]
+                for item in index:
+                    annotations = item.get("annotations") or {}
+                    name = annotations.get("io.containerd.image.name")
+                    ref = annotations.get("org.opencontainers.image.ref.name")
+                    if name:
+                        tags.append(name)
+                    if ref and not (name in allowed and ref == expected_tag.partition(":")[2]):
+                        tags.append(ref)
+                for repo, versions in (document("repositories") or {}).items():
+                    tags.extend(repo+":"+version for version in versions)
+                require(len(index) <= 1 and len(manifest) <= 1 and tags and set(tags) <= allowed,
+                        f"Expected only the Docker tag {expected_tag}. Nothing was loaded.")
+            for entry in index:
                 match = re.fullmatch("sha256:([0-9a-f]{64})", str(entry.get("digest")))
                 if match and blob("blobs/sha256/"+match[1]) == match[1]:
                     ids.add(match[0])
-            manifest = document("manifest.json")
             for entry in manifest if isinstance(manifest, list) else []:
                 config = str(entry.get("Config"))
                 match = re.fullmatch(r"(?:blobs/sha256/)?([0-9a-f]{64})(?:\.json)?", config)

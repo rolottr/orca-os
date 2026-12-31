@@ -36,7 +36,7 @@ class Downloads(unittest.TestCase):
         downloads_dir = root/"release"
         downloads_dir.mkdir()
         file = downloads_dir/name
-        file.write_bytes(docker_archive(name)[0] if platform != "qcow2" else b"release bytes "+name.encode())
+        file.write_bytes(docker_archive(name, info["tag"])[0] if platform != "qcow2" else b"release bytes "+name.encode())
         (downloads_dir/"SHA256SUMS").write_text(hashlib.sha256(file.read_bytes()).hexdigest()+"  "+name+"\n")
         return starter, file, info
 
@@ -101,6 +101,22 @@ class Downloads(unittest.TestCase):
 
     def test_minimal_qcow2(self):
         self.check_qcow2("minimal")
+
+    def test_extra_tag_stops_import_and_a_racing_tag_is_reported(self):
+        starter, file, info = self.fixture("minimal", "linux/amd64")
+        for extra in ("other:latest", None):
+            file.write_bytes(docker_archive(file.name, info["tag"], extra)[0])
+            (file.parent/"SHA256SUMS").write_text(hashlib.sha256(file.read_bytes()).hexdigest()+"  "+file.name+"\n")
+            old = "sha256:"+"f"*64
+            starter.docker.edit(lambda data: data.update(displaced=old))
+            code, out = starter.run("--download", str(file))
+            if extra:
+                self.assertNotEqual(code, 0)
+                self.assertIn("Expected only the Docker tag", out)
+                self.assertFalse(any(c[0] == "load" for c in starter.docker.data()["calls"]))
+            else:
+                self.assertEqual(code, 0, out)
+                self.assertIn("docker image tag "+old, out)
 
     def test_small_engine_is_refused_before_reading_the_archive(self):
         starter, file, _ = self.fixture("minimal", "linux/amd64")

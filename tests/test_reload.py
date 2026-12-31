@@ -32,7 +32,7 @@ class DownloadReload(unittest.TestCase):
         folder = self.root/"release"
         folder.mkdir()
         self.file = folder/name
-        self.file.write_bytes(docker_archive(name)[0])
+        self.file.write_bytes(docker_archive(name, downloads.describe(self.file)["tag"])[0])
         (folder/"SHA256SUMS").write_text(hashlib.sha256(self.file.read_bytes()).hexdigest()+"  "+name+"\n")
         code, out = self.starter.run("--download", str(self.file))
         self.assertEqual(code, 0, out)

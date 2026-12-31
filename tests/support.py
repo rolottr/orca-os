@@ -25,7 +25,7 @@ def load_script(name, folder="bin"):
     return module
 
 
-def docker_archive(label):
+def docker_archive(label, tag=None, extra=None):
     """A gzipped docker save archive (OCI layout) whose index blob proves its image ID.
 
     Return (archive bytes, image ID, index blob). Register the blob with
@@ -35,10 +35,16 @@ def docker_archive(label):
     import tarfile
     blob = json.dumps({"orcaos test image": label}).encode()
     image = "sha256:"+hashlib.sha256(blob).hexdigest()
+    entry = {"digest": image}
+    if tag:
+        entry["annotations"] = {"io.containerd.image.name": "docker.io/library/"+tag,
+                                "org.opencontainers.image.ref.name": tag.partition(":")[2]}
+    files = [("index.json", json.dumps({"manifests": [entry]}).encode()), ("blobs/sha256/"+image[7:], blob)]
+    if extra:
+        files.append(("manifest.json", json.dumps([{"RepoTags": [tag, extra]}]).encode()))
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w") as archive:
-        for name, data in (("index.json", json.dumps({"manifests": [{"digest": image}]}).encode()),
-                           ("blobs/sha256/"+image[7:], blob)):
+        for name, data in files:
             info = tarfile.TarInfo(name)
             info.size = len(data)
             archive.addfile(info, io.BytesIO(data))
@@ -137,6 +143,8 @@ if args[0] == "load":
     except (tarfile.TarError, KeyError, ValueError):
         done(code=1, error="Error response from daemon: unexpected EOF")
     tag = state["archive_tag"]
+    if "displaced" in state:
+        print("The image "+tag+" already exists, renaming the old one with ID "+state["displaced"]+" to empty string")
     state["images"][tag] = image
     done("Loaded image: "+tag)
 if args[:2] == ["image", "inspect"]:
