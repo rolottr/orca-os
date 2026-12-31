@@ -6,6 +6,8 @@ When an `orcaos` command fails, it prints a short code such as `STALE-PLAN`, a s
 
 If Orca Server stops or `orcaos doctor` reports `unit` or `rpc_loopback`, read `~/.local/state/orcaos/server.log` as the guest operator. It holds the server's recent output with secrets and network addresses removed ([details](security.md)).
 
+`orcaos doctor --json` shows `kernel_stalls` for the latest 100 blocked-task warnings in the last 30 days, including I/O waits. The count is for warnings, so one task can appear several times. `longest_threshold_seconds` is the largest wait threshold the kernel reported. If delays recur, check storage activity and the guest kernel journal. These warnings do not change the health result.
+
 Run `orcaos agents list` to see the five commands included in both profiles — `agy`, `claude`, `codex`, `grok` and `opencode2`. No provider login is included. Each hosted service may require an account, subscription or API access. Use credentials only in the intended private guest.
 
 ## Connect your Orca account or phone (optional)

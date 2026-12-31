@@ -19,7 +19,9 @@ The ISO launcher prepares its cache on the operator’s machine. Installer media
 
 Each guest installs Ubuntu security updates automatically after first setup. Ubuntu's `unattended-upgrades` fetches them over HTTPS from archive.ubuntu.com, or ports.ubuntu.com on arm64, and checks them against Ubuntu's signed indexes. Only the `resolute-security` pocket is allowed. Other pockets and added sources are not updated automatically. The guest never reboots itself. Login and `orcaos doctor` say when an update needs a restart. To review every change before it is installed, turn this off as described in [security updates](daily-use.md#security-updates) and apply reviewed updates with APT yourself.
 
-First boot and doctor send credential-free HTTPS probes to the npm registry and, if needed, PyPI. DNS, time synchronization and software you run also generate traffic. Hosted agents may require a separate account and paid access. Authenticate only in the intended private VM. Never put tokens in profiles, images, seed files or diagnostic output.
+First boot and `orcaos doctor` check connectivity and the clock with a credential-free HTTPS HEAD request to `https://registry.npmjs.org/-/ping` and, if needed, `https://pypi.org/`. The checks use the status and Date headers and send no report. DNS, time synchronization and software you run also generate traffic. Hosted agents may require a separate account and paid access. Authenticate only in the intended private VM. Never put tokens in profiles, images, seed files or diagnostic output.
+
+Review doctor output before sharing it. It can identify your build, hardware, installed tools, missing skills and update status. The kernel stall summary contains only counts and timing, with no task names or journal text.
 
 ## Private SSH
 

@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import platform
 import pwd
+import re
 import shutil
 import secrets
 import time
@@ -100,6 +101,22 @@ def managed_sudo(user):
         rpc("terminal","close","--terminal",handle)
 
 
+def kernel_stalls():
+    """Summarize recent blocked-task warnings without returning process names."""
+    pattern = r"INFO: task .+?:[0-9]+ blocked(?: in I/O wait)? for more than ([0-9]+) seconds"
+    try:
+        result = sp.run(["journalctl", "--quiet", "--no-pager", "--output=cat", "--since=-30d",
+                         "--lines=100", "_TRANSPORT=kernel", "--grep", pattern],
+                        stdin=sp.DEVNULL, capture_output=True, text=True, timeout=20)
+        # With --grep, no matching entries gives exit status 1 and no diagnostic.
+        if result.stderr or result.returncode not in (0, 1) or (result.returncode and result.stdout):
+            return "unavailable"
+        seconds = [int(value) for value in re.findall(pattern, result.stdout)]
+        return dict(warnings=len(seconds), longest_threshold_seconds=max(seconds, default=0))
+    except (ValueError, OSError, sp.SubprocessError):
+        return "unavailable"
+
+
 def doctor():
     user = guard()
     state = read(STATE/"state.json") if (STATE/"state.json").exists() else None
@@ -124,6 +141,7 @@ def doctor():
                                   for chain in ("input","forward")))
     probe("hardware", lambda: report.update(hardware=hwcheck(plan)) is None)
     probe("system_units", lambda: not run("systemctl","--failed","--no-legend","--plain"))
+    report["kernel_stalls"] = kernel_stalls()
     probe("inherited_rules", lambda: check_sudo_rules() is None)
 
     def listening():
