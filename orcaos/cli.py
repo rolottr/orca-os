@@ -306,6 +306,9 @@ def main():
                 require(name in values,"NOT-SELECTED")
                 values.remove(name)
             result = apply(current,expected=state["generation"])
+            from .guest import MEMORY_HINT, memory_low
+            if action=="add" and name in ("desktop","docker") and memory_low(current["modules"]):
+                print("OrcaOS: "+MEMORY_HINT, file=sys.stderr, flush=True)
         elif action == "update" and args.target == "release":
             result = release_pins.update(args.sha256)
         elif action == "update":

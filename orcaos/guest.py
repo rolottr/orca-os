@@ -51,6 +51,26 @@ fi
 """
 
 
+# A 12 GiB guest reports about 11.6 GiB, so only a guest below about 10.5 GiB is told.
+LOW_MEMORY_KIB = 11010048
+MEMORY_HINT = ("Minimal needs 12 GiB of memory with the desktop or Docker. Shut the VM down with sudo poweroff, "
+               "raise Docker's memory to 15 GiB if the VM runs in Docker, then start it once on the host with "
+               "kit/bin/orcaos-start --profile minimal --memory 12 (or --name NAME --memory 12).")
+MEMORY_LOGIN = f"""if grep -Eq '"(desktop|docker)"' /etc/orcaos/profile.json 2>/dev/null &&
+   [ "$(awk '/^MemTotal:/ {{print $2}}' /proc/meminfo)" -lt {LOW_MEMORY_KIB} ]; then
+    echo "OrcaOS: {MEMORY_HINT}"
+fi
+"""
+
+
+def memory_low(modules):
+    """The desktop or Docker is selected and the guest has less memory than they need."""
+    if not set(modules) & {"desktop", "docker"}:
+        return False
+    total = Path("/proc/meminfo").read_text().split("MemTotal:")[1].split()[0]
+    return int(total) < LOW_MEMORY_KIB
+
+
 def configure(user):
     from .modules import delegate
     check_sudo_rules()
@@ -68,7 +88,7 @@ def configure(user):
                ORCA_USER_DATA_PATH=pw.pw_dir+"/.local/share/orcaos/orca",
                ORCA_INSTANCE_ID=info["instance"])
     atomic(ETC/"environment", "".join(f"{k}={v}\n" for k,v in env.items()))
-    atomic(Path("/etc/profile.d/orcaos.sh"), PROFILE.format(uid=pw.pw_uid)+SSH_TERM)
+    atomic(Path("/etc/profile.d/orcaos.sh"), PROFILE.format(uid=pw.pw_uid)+MEMORY_LOGIN+SSH_TERM)
     Path("/etc/environment.d").mkdir(exist_ok=True)
     Path("/etc/systemd/user").mkdir(exist_ok=True)
     atomic(Path("/etc/environment.d/90-orcaos.conf"), "PATH="+PATH+"\n")

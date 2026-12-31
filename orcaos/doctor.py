@@ -9,7 +9,7 @@ import secrets
 import time
 import subprocess as sp
 from .common import ARCH, CACHE, ETC, OPT, ROOT, STATE, as_user, guard, read, require, run, scaled, sha
-from .guest import health, manager, check_sudo_rules
+from .guest import MEMORY_HINT, health, manager, memory_low, check_sudo_rules
 from .profile import CORE, VENDOR, hardware, resolve
 from . import channel, network, updates
 from .transaction import SKILLS_FIX, SKILLS_MARK, missing_skills
@@ -257,4 +257,6 @@ def doctor():
         report["repair"]="Inspect pending transaction, verify offline cache and resume or restore a stopped checkpoint"
     elif report["security_updates"].get("restart_required"):
         report["notice"]="Installed security updates need a restart. Save your work, then run sudo reboot"
+    elif memory_low(plan["profile"]["modules"]):
+        report["notice"]=MEMORY_HINT
     return report
