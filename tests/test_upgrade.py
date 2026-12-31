@@ -44,12 +44,12 @@ with (root/"events").open("a") as log:
 
 
 class Upgrade(unittest.TestCase):
-    def fixture(self, qcow2=False, pin_only=False):
+    def fixture(self, qcow2=False, pin_only=False, arch="amd64"):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         root = Path(work.name).resolve()
         kind = "qcow2" if qcow2 else "docker.tar.gz"
-        file = root/f"orcaos-{downloads.kit_revision()[:12]}-amd64-minimal.{kind}"
+        file = root/f"orcaos-{downloads.kit_revision()[:12]}-{arch}-minimal.{kind}"
         tag = downloads.describe(file).get("tag", "")
         starter = Starter(root, archive_tag=tag)
         if qcow2:
@@ -61,7 +61,7 @@ class Upgrade(unittest.TestCase):
         kit = root/downloads.release_names(downloads.kit_revision(), "minimal")[1]
         with tarfile.open(kit, "w:gz") as archive:
             for path in ["REVISION", "release/VERSION", "release/upgrade.json", "orcaos/migration.py",
-                         *release.FIXED, *("locks/amd64/"+name for name in release.FILES)]:
+                         *release.FIXED, *(f"locks/{arch}/"+name for name in release.FILES)]:
                 if path == "REVISION":
                     data = downloads.kit_revision().encode()
                 elif path == "release/upgrade.json" and pin_only:
@@ -83,7 +83,7 @@ class Upgrade(unittest.TestCase):
         code, out = starter.run("--download", str(file), "--name", "lab", qcow2=qcow2)
         self.assertEqual(code, 0, out)
         with (starter.bin/"ssh").open("a") as f:
-            f.write(GUEST)
+            f.write(GUEST.replace('arch="amd64"', f'arch="{arch}"'))
         self.starter = starter
         self.home = starter.home
         self.state = self.home/".orcaos-vm-lab"
@@ -185,6 +185,16 @@ class Upgrade(unittest.TestCase):
         self.assertEqual((kept/"qemu/guest/disk.qcow2").read_bytes(), before)
         self.assertNotEqual((kept/"qemu/guest/identity").read_bytes(), (self.state/"qemu/guest/identity").read_bytes())
         self.assertEqual(self.events.read_text().split(), ["probe", "export", "stop", "import", "stop"])
+
+    def test_arm64_upgrade_uses_the_matching_kit_pins_and_launcher(self):
+        self.fixture(qcow2=True, arch="arm64")
+        code, out = self.invoke(*self.args, qcow2=True, prelude="""
+            def check_arch(arch):
+                assert arch == "arm64"
+            downloads.host_ready = check_arch
+        """)
+        self.assertEqual(code, 0, out)
+        self.assertIn("--arch arm64", (self.state/"qemu/launches").read_text())
 
     def test_pin_only_upgrade_keeps_the_vm(self):
         self.fixture(pin_only=True)

@@ -299,10 +299,7 @@ def run_direct(state, launcher=ROOT/"vm/launch.py", *, action=None):
     record = read(state/"guest.json")["download"]
     require(record["format"] == "qcow2" and record["preset"] in GUEST_SIZES, "Invalid VM receipt.")
     arch = record.get("arch", "amd64")
-    if arch == "amd64":
-        host_ready()
-    else:
-        host_ready(arch)
+    host_ready(arch)
     cores, memory = GUEST_SIZES[record["preset"]]
     check_host(cores, memory)
     port = free_port()
@@ -318,7 +315,7 @@ def run_direct(state, launcher=ROOT/"vm/launch.py", *, action=None):
     # starter forwards it to the launcher, which powers the guest down cleanly.
     # If the starter itself is killed, the launcher gets SIGTERM and does the
     # same. The launcher in turn takes QEMU down with it if it is killed.
-    env = {k: v for k, v in os.environ.items() if k not in ("ORCAOS_GUEST", "ORCAOS_PUBLIC_KEY")}
+    env = {k: v for k, v in os.environ.items() if k not in ("ORCAOS_GUEST", "ORCAOS_PUBLIC_KEY", "ORCAOS_ARCH")}
     proc = sp.Popen(command, stdin=sp.DEVNULL, stdout=sp.PIPE, start_new_session=True, env=env,
                     preexec_fn=parent_death(signal.SIGTERM))
     try:

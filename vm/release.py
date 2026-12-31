@@ -274,7 +274,7 @@ def normalize_arches(arches):
     return selected
 
 
-def published(revision, arches=("amd64",)):
+def published(revision, arches=ARCHES):
     """Every file a complete release of this revision uploads, before splitting ISOs."""
     names = {TOOLS_MANIFEST}
     for arch in normalize_arches(arches):
@@ -320,7 +320,7 @@ def split_iso(iso, part_size=PART_SIZE):
     return [manifest.name]+[part.name for part in parts]
 
 
-def prepare(folder, part_size=PART_SIZE, complete=True, arches=("amd64",)):
+def prepare(folder, part_size=PART_SIZE, complete=True, arches=ARCHES):
     """Turn a folder of built files into a release folder: split each ISO next to a
     whole-ISO digest file, then write SHA256SUMS for everything and check it.
 
@@ -355,7 +355,7 @@ def prepare(folder, part_size=PART_SIZE, complete=True, arches=("amd64",)):
     return sorted(p.name for p in folder.iterdir())
 
 
-def release_uploads(revision, listed_names, arches=("amd64",)):
+def release_uploads(revision, listed_names, arches=ARCHES):
     """The exact upload set of a complete release of revision, as tools/release-files
     leaves it: every file of published(revision, arches) with each ISO replaced by
     NAME.iso.sha256 and its parts NAME.iso.part-aa, -ab... in order. The number
@@ -372,7 +372,7 @@ def release_uploads(revision, listed_names, arches=("amd64",)):
     return uploads, isos
 
 
-def check_release(folder, data, revision, signed, arches=("amd64",)):
+def check_release(folder, data, revision, signed, arches=ARCHES):
     """Maintainer check of a release folder before upload. Stricter than a download check:
 
     - SHA256SUMS lists exactly the upload set of revision for arches: every expected

@@ -422,10 +422,7 @@ def run_restore(state, source, slot, lock, record, keep=False):
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     if record["format"] == "qcow2":
         arch = record.get("arch", "amd64")
-        if arch == "amd64":
-            downloads.host_ready()
-        else:
-            downloads.host_ready(arch)
+        downloads.host_ready(arch)
         backup.resume_restore(state)
         backup.restore_qcow2(state, source.absolute(), slot, record)
     else:
@@ -587,10 +584,7 @@ def direct(state, download, lock, action=None):
     if not os.path.lexists(receipt_file):
         require(download is not None, f"Missing {receipt_file}. Repeat the original --download command.")
         arch = download["info"].get("arch", "amd64")
-        if arch == "amd64":
-            downloads.host_ready()
-        else:
-            downloads.host_ready(arch)
+        downloads.host_ready(arch)
         journal = backup.Journal(state, CREATING)
         journal.save()
         downloads.prepare_direct(state, download["path"], download["info"], download["sums"], journal,

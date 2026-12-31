@@ -2,7 +2,7 @@
 """Prepare a release folder (maintainer only): split each ISO and write SHA256SUMS.
 
 Put the built files of one revision in an empty folder: the installer kit,
-orcaos-tools.json, both QCOW2 disks, the four Docker archives and both ISOs.
+orcaos-tools.json, four QCOW2 disks, six Docker archives and four ISOs.
 For each ISO this writes NAME.iso.sha256 with the whole-ISO digest, splits
 the ISO into 1 GiB NAME.iso.part-aa, -ab... files, checks that the parts join
 to the same digest and removes the whole ISO. It then writes SHA256SUMS for
@@ -20,12 +20,12 @@ from vm import release  # noqa: E402
 parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 parser.add_argument("folder", type=Path, help="folder with the built release files")
 parser.add_argument("--arch", action="append", choices=release.ARCHES,
-                    help="guest architecture included in this release (repeatable; default: amd64)")
+                    help="guest architecture included in this release (repeatable; default: both)")
 parser.add_argument("--partial", action="store_true",
                     help="allow a subset of the release files, for a private test build")
 parser.add_argument("--part-size", type=int, default=release.PART_SIZE, help=argparse.SUPPRESS)
 args = parser.parse_args()
-arches = tuple(dict.fromkeys(args.arch)) if args.arch else ("amd64",)
+arches = tuple(dict.fromkeys(args.arch)) if args.arch else release.ARCHES
 # Like tools/export: the parts, digest files and SHA256SUMS are private, like the copies next to them.
 os.umask(0o077)
 try:

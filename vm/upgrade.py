@@ -48,8 +48,8 @@ def published(record, version, files):
 def target(download, kit, digest):
     """Read policy and pins from one verified snapshot of the new kit, never the saved VM."""
     info = download["info"]
-    arch = info.get("arch", "amd64")
-    name = downloads.release_names(kit[:12], info["preset"])[1]
+    arch = info["arch"]
+    name = downloads.release_names(kit[:12], info["preset"], "linux/"+arch, arch)[1]
     archive = download["path"].with_name(name)
     downloads.check_file(archive)
     expected = downloads.expected_digest(archive, download["sums"])
@@ -237,7 +237,7 @@ def run(state, lock, download, start, direct, resume_creation, set_aside_markers
     if info["format"] == "docker":
         require(engine()[1] == info["platform"], "Use the download matching this Docker engine.")
     else:
-        downloads.host_ready()
+        downloads.host_ready(info["arch"])
     if not os.path.lexists(work):
         require((state/"guest.json").exists(), f"No saved VM to upgrade in {state}.")
         backup.new_folder(work)
@@ -256,6 +256,8 @@ def run(state, lock, download, start, direct, resume_creation, set_aside_markers
                     "Incomplete VM or unrecognized upgrade folder. Keep the original files together.")
             saved = read(regular(state/"guest.json"))
             require(backup.preset(saved) == info["preset"], "Use the same profile as the saved VM.")
+            source = saved.get("download") or saved.get("prebuilt", {}).get("build", {})
+            require(source.get("arch", "amd64") == info["arch"], "Use the same architecture as the saved VM.")
             digest = downloads.verify(download["path"], download["sums"])
             plan = dict(kit=kit, file=info["file"], digest=digest, original=saved)
         pins, exporter = target(download, kit, plan["digest"])

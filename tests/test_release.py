@@ -378,7 +378,7 @@ class ReleaseFiles(unittest.TestCase):
         return run_tool(ROOT/"tools/verify-release", folder, "--allowed", self.empty)
 
     def test_a_complete_release_folder(self):
-        self.assertEqual(len(self.files), 10)
+        self.assertEqual(len(self.files), 16)
         code, out = self.prepare()
         self.assertEqual(code, 0, out)
         names = {p.name for p in self.folder.iterdir()}
@@ -543,7 +543,12 @@ class ReleaseFiles(unittest.TestCase):
         folder = self.root/"multi"
         folder.mkdir()
         files = sorted(release.published(self.rev, arches=("amd64", "arm64")))
-        self.assertEqual(len(files), 15)
+        self.assertEqual(len(files), 16)
+        self.assertEqual(set(files), set(self.files))
+        amd = release.published(self.rev, ("amd64",))
+        arm = release.published(self.rev, ("arm64",))
+        self.assertEqual((len(amd), len(arm)), (10, 8))
+        self.assertEqual(amd & arm, {"orcaos-tools.json", f"orcaos-{self.rev}-amd64.builder.tar.gz"})
         for index, name in enumerate(files):
             data = (name*(40 if name.endswith(".iso") else 1)).encode()+bytes([index])
             (folder/name).write_bytes(data)

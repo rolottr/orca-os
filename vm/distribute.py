@@ -37,8 +37,7 @@ def live_iso(arch):
     return f"ubuntu-26.04.1-live-server-{arch}.iso"
 
 
-def service_unit(console):
-    return f"""[Unit]
+SERVICE = """[Unit]
 Wants=network-online.target chrony.service systemd-resolved.service dbus.service systemd-logind.service systemd-user-sessions.service
 After=network-online.target chrony.service systemd-resolved.service local-fs.target dbus.service systemd-logind.service systemd-user-sessions.service
 OnFailure=poweroff.target
@@ -52,9 +51,6 @@ StandardOutput=tty
 StandardError=tty
 ExecStart=/usr/bin/python3 -I /opt/orcaos/firstboot.py
 """
-
-
-SERVICE = service_unit("ttyS0")
 
 
 def download(inputs, cloud_only=False, arch=ARCH):
@@ -109,7 +105,7 @@ def inject(work, profile, user, revision, *, preinstalled=False, arch=ARCH):
     system = "/etc/systemd/system"
     unit = system+"/orcaos-firstboot.service"
     (tree/"etc/systemd/system").mkdir(parents=True)
-    (tree/unit[1:]).write_text(service_unit(console))
+    (tree/unit[1:]).write_text(SERVICE)
     # Under software emulation udev can take longer than the 90 s device timeout.
     config = tree/"etc/systemd/system.conf.d"
     config.mkdir()
