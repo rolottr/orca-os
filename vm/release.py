@@ -42,6 +42,7 @@ WITHDRAWN = re.compile(r"[#*!\s]*withdrawn\b", re.IGNORECASE)
 PRESETS = ("developer", "minimal")
 PLATFORMS = ("linux/amd64", "linux/arm64")
 ARCHES = ("amd64", "arm64")
+VPS_ARCHES = ("amd64",)
 PART_SIZE = 1 << 30
 USAGE = ("Usage: python3 -B -m vm.release names REVISION developer|minimal linux/amd64|linux/arm64 [amd64|arm64]\n"
          "       python3 -B -m vm.release quickstart REVISION SHA256SUMS VERSION OWNER/REPOSITORY")
@@ -112,6 +113,17 @@ def release_names(revision, preset, platform="linux/amd64", arch="amd64"):
     archive = base + (".runner-arm64" if cross else "") + ".docker.tar.gz"
     tag = f"orcaos:{rev12}-{arch}{minimal}" + ("-runner-arm64" if cross else "")
     return base, f"orcaos-{rev12}-amd64.builder.tar.gz", archive, tag
+
+
+def vps_name(revision, arch="amd64"):
+    """The small VPS writer ISO. It stays one file so a provider's panel can fetch it from one URL."""
+    require(re.fullmatch("[0-9a-f]{12,40}", revision) and arch in VPS_ARCHES, USAGE)
+    return f"orcaos-{revision[:12]}-{arch}-vps.iso"
+
+
+def split(name):
+    """True for an ISO that is published as NAME.sha256 and 1 GiB parts."""
+    return name.endswith(".iso") and not name.endswith("-vps.iso")
 
 
 def signers(allowed=None):
@@ -227,7 +239,7 @@ def check_files(folder, strict=True, data=None):
         require(not links, "Not regular files (links are refused): "+", ".join(links))
         unlisted = sorted(p.name for p in folder.iterdir() if RELEASE_NAME.fullmatch(p.name) and
                           p.name not in expected)
-        joined = [name for name in unlisted if name.endswith(".iso") and name+".sha256" in expected
+        joined = [name for name in unlisted if split(name) and name+".sha256" in expected
                   and os.path.lexists(folder/(name+".sha256"))]
         unlisted = [name for name in unlisted if name not in joined]
         require(not unlisted, "Release files not in "+SUMS+": "+", ".join(unlisted)
@@ -307,6 +319,8 @@ def published(revision, arches=ARCHES):
             for platform in platforms:
                 base, kit, archive, _ = release_names(revision, preset, platform, arch)
                 names |= {kit, archive, base+".qcow2", base+".iso"}
+        if arch in VPS_ARCHES:
+            names.add(vps_name(revision, arch))
     return names
 
 
@@ -370,7 +384,7 @@ def prepare(folder, part_size=PART_SIZE, complete=True, arches=ARCHES):
     missing = sorted(expected - set(names))
     require(not (complete and missing), "Missing for a complete release: "+", ".join(missing))
     for name in names:
-        if name.endswith(".iso"):
+        if split(name):
             split_iso(folder/name, part_size)
     sums.write_text(listing(folder))
     check_files(folder)
@@ -386,7 +400,7 @@ def release_uploads(revision, listed_names, arches=ARCHES):
     of parts comes from listed_names. Return (uploads, {iso: [listed parts]})."""
     uploads, isos = set(), {}
     for name in sorted(published(revision, arches=arches)):
-        if not name.endswith(".iso"):
+        if not split(name):
             uploads.add(name)
             continue
         parts = sorted(n for n in listed_names if re.fullmatch(re.escape(name)+r"\.part-[a-z]{2}", n))

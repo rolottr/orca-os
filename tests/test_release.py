@@ -378,7 +378,7 @@ class ReleaseFiles(unittest.TestCase):
         return run_tool(ROOT/"tools/verify-release", folder, "--allowed", self.empty)
 
     def test_a_complete_release_folder(self):
-        self.assertEqual(len(self.files), 16)
+        self.assertEqual(len(self.files), 17)
         code, out = self.prepare()
         self.assertEqual(code, 0, out)
         names = {p.name for p in self.folder.iterdir()}
@@ -388,7 +388,9 @@ class ReleaseFiles(unittest.TestCase):
         written = [p for p in self.folder.iterdir() if p.name not in self.files]
         self.assertGreater(len(written), 3)
         self.assertEqual({p.name: oct(p.stat().st_mode & 0o777) for p in written if p.stat().st_mode & 0o077}, {})
-        for iso in (n for n in self.files if n.endswith(".iso")):
+        # The VPS ISO stays one file, so a provider's panel can fetch it from one URL.
+        self.assertIn(release.vps_name(self.rev), names)
+        for iso in (n for n in self.files if release.split(n)):
             self.assertNotIn(iso, names)
             parts = sorted(n for n in names if n.startswith(iso+".part-"))
             self.assertGreater(len(parts), 1)
@@ -543,11 +545,11 @@ class ReleaseFiles(unittest.TestCase):
         folder = self.root/"multi"
         folder.mkdir()
         files = sorted(release.published(self.rev, arches=("amd64", "arm64")))
-        self.assertEqual(len(files), 16)
+        self.assertEqual(len(files), 17)
         self.assertEqual(set(files), set(self.files))
         amd = release.published(self.rev, ("amd64",))
         arm = release.published(self.rev, ("arm64",))
-        self.assertEqual((len(amd), len(arm)), (10, 8))
+        self.assertEqual((len(amd), len(arm)), (11, 8))
         self.assertEqual(amd & arm, {"orcaos-tools.json", f"orcaos-{self.rev}-amd64.builder.tar.gz"})
         for index, name in enumerate(files):
             data = (name*(40 if name.endswith(".iso") else 1)).encode()+bytes([index])
