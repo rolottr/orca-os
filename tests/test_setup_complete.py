@@ -69,10 +69,15 @@ class Units(unittest.TestCase):
                 self.assertIn(f"ConditionPathExists={common.COMPLETE}\n", content)
 
     def test_management_writes_ssh_units_that_stay_closed_until_setup_completes(self):
+        self.check_management({"console": "hvc0"}, "vsock::22")
+        self.check_management({"console": "ttyS0"}, access.MANAGEMENT_ADDRESS+":22")
+        self.check_management({"console": "ttyS0", "generic": True}, "0.0.0.0:22")
+
+    def check_management(self, mode, endpoint):
         guest = Root(self)
         etc = guest.path("/etc/orcaos")
         etc.mkdir(parents=True)
-        (etc/"instance.json").write_text(json.dumps(dict(public=KEY, console="hvc0", instance="orcaos-1")))
+        (etc/"instance.json").write_text(json.dumps(dict(public=KEY, instance="orcaos-1", **mode)))
         guest.path("/dev").mkdir()
         guest.path("/dev/null").touch()
         generator = guest.path("/etc/systemd/system-generators/systemd-ssh-generator")
@@ -87,15 +92,26 @@ class Units(unittest.TestCase):
             commands.append(args)
             return "orca L 2026-01-01" if args[0] == "passwd" else ""
         with mock.patch.multiple(access, Path=guest.path, ETC=etc, run=run, guard=lambda: "orca",
+                                 wait_dhcp=lambda: True, dhcp_route=lambda: {"dev": "ens18"},
+                                 management_nic=lambda: "eth1",
                                  pwd=types.SimpleNamespace(getpwnam=lambda name: types.SimpleNamespace(
                                      pw_uid=1000, pw_dir="/home/orca"))):
             access.management()
         units = guest.path("/etc/systemd/system")
+        self.assertIn(f"ListenStream={endpoint}\n", (units/"orcaos-ssh.socket").read_text())
+        if mode.get("generic"):
+            rules = guest.path("/etc/nftables.conf").read_text()
+            self.assertIn('iifname "ens18" meta nfproto ipv4 tcp dport 22 accept', rules)
+            self.assertNotIn(access.MANAGEMENT_GATEWAY, rules)
+            self.assertIn("PasswordAuthentication no", (etc/"sshd").read_text())
+        elif mode["console"] == "ttyS0":
+            self.assertIn("ip saddr "+access.MANAGEMENT_GATEWAY, guest.path("/etc/nftables.conf").read_text())
         for unit in ("orcaos-ssh.socket", "orcaos-ready.service"):
             self.assertIn(f"\nConditionPathExists={common.COMPLETE}\n", (units/unit).read_text())
         systemctl = [args[1:] for args in commands if args[0] == "systemctl"]
         self.assertIn(("enable", "orcaos-ssh.socket"), systemctl)
-        self.assertFalse([args for args in systemctl if "--now" in args or args[0] in ("start", "restart")])
+        self.assertFalse([args for args in systemctl if "--now" in args or
+                          (args[0] in ("start", "restart") and args[1] != "nftables")])
         self.assertFalse(guest.complete.exists())
 
 

@@ -10,7 +10,7 @@ import time
 import uuid
 
 sys.path.insert(0, "/opt/orcaos/rescue")
-from orcaos.common import ARCH, CACHE, ETC, ROOT, STATE, atomic, guard, read, require, run, scaled, username
+from orcaos.common import ARCH, CACHE, ETC, GUEST_VMS, ROOT, STATE, atomic, guard, read, require, run, scaled, username
 from orcaos.console import retry_or_raise
 from orcaos.packages import copy_cache, required
 from orcaos.preinstall import activate_preinstalled
@@ -18,7 +18,7 @@ from orcaos.network import checks, finish, wait_dhcp
 from orcaos.profile import hardware, resolve
 from orcaos.transaction import apply
 from vm.acquire import acquire, failure
-from vm.keys import firmware_key
+from vm.cloudinit import operator_key
 
 STEP = "checking the virtual hardware"
 
@@ -89,17 +89,28 @@ def create_operator(user, owner):
     require(pwd.getpwnam(user).pw_uid == 1000 and user in grp.getgrnam("sudo").gr_mem, "EXISTING-USER")
 
 
-def enroll(info):
-    user = username(info["user"])
-    public = firmware_key()
-    require(run("findmnt", "-n", "-o", "SOURCE", "/") == "/dev/vda1", "ROOT-DISK")
-    small = int(Path("/sys/class/block/vda1/size").read_text()) * 512 < 32 << 30
+def prepare_root(info):
+    root = Path("/dev/disk/by-partlabel/cloudimg-rootfs").resolve()
+    require(str(root) == run("findmnt", "-n", "-o", "SOURCE", "/"), "ROOT-DISK")
+    block = Path("/sys/class/block")/root.name
+    require((block/"partition").read_text().strip() == "1", "ROOT-DISK")
+    small = int((block/"size").read_text()) * 512 < 32 << 30
     if "preinstalled" in info:
         require(not small, "PREINSTALLED-DISK-SIZE")
     else:
         if small:
-            run("growpart", "/dev/vda", "1")
-        run("resize2fs", "/dev/vda1")
+            disk = run("lsblk", "-dnro", "PKNAME", root)
+            require(disk and "/" not in disk and len(disk.split()) == 1, "ROOT-DISK")
+            run("growpart", "/dev/"+disk, "1")
+        run("resize2fs", root)
+
+
+def enroll(info):
+    user = username(info["user"])
+    public = operator_key(info)
+    if info.get("generic"):
+        info["console"] = "console"
+    prepare_root(info)
     machine = Path("/etc/machine-id").read_text().strip()
     create_operator(user, dict(user=user, machine=machine, public=public))
     instance = "orcaos-" + uuid.uuid4().hex
@@ -133,8 +144,8 @@ def download(user, incoming, plan):
 
 
 def main():
-    require(os.getuid() == 0 and sys.stdin.isatty() and ARCH == "amd64" and
-            Path("/sys/firmware/efi").is_dir() and run("systemd-detect-virt", "--vm") in ("kvm", "qemu")
+    require(os.getuid() == 0 and sys.stdin.isatty() and
+            Path("/sys/firmware/efi").is_dir() and run("systemd-detect-virt", "--vm") in GUEST_VMS
             and not Path("/etc/t3os").exists(), "GUEST-ONLY")
     info = read(ETC/"distribution.json")
     plan = resolve(info["profile"])
@@ -143,12 +154,15 @@ def main():
     if not (ETC/"instance.json").exists():
         step("creating the operator account")
         enroll(info)
+    else:
+        info["generic"] = read(ETC/"instance.json").get("generic", False)
     # A reboot right after enrollment can leave its marker behind.
     (ETC/"enrolling.json").unlink(missing_ok=True)
     user = guard()
+    cache_drive = not info.get("generic") and Path("/sys/class/block/vdb").exists()
     if "preinstalled" in info:
         step("activating preinstalled tools")
-        require(not Path("/sys/class/block/vdb").exists(), "DETACH-CACHE")
+        require(not cache_drive, "DETACH-CACHE")
         print("OrcaOS activating preinstalled tools", flush=True)
         activate_preinstalled(info)
         step("checking network and SSH")
@@ -156,7 +170,7 @@ def main():
     require(not (ETC/"preinstalled.json").exists(), "UNEXPECTED-PREINSTALL")
     if not CACHE.exists():
         incoming = STATE/"incoming"
-        if Path("/sys/class/block/vdb").exists():
+        if cache_drive:
             step("verifying the private cache")
             require(Path("/sys/class/block/vdb/ro").read_text().strip() == "1", "READONLY-CACHE")
             run("mount", "-t", "iso9660", "-o", "ro,nosuid,nodev,noexec", "/dev/vdb", "/media")

@@ -26,12 +26,12 @@ class Guest:
     def __init__(self, test):
         work = tempfile.TemporaryDirectory()
         test.addCleanup(work.cleanup)
-        self.root = Path(work.name)
+        self.root = Path(work.name).resolve()
         self.etc = self.root/"etc/orcaos"
         self.etc.mkdir(parents=True)
         (self.root/"etc/machine-id").write_text("abc123\n")
-        (self.root/"sys/class/block/vda1").mkdir(parents=True)
-        (self.root/"sys/class/block/vda1/size").write_text(LARGE)
+        (self.root/"dev/disk/by-partlabel").mkdir(parents=True)
+        self.disk("vda", "vda1", LARGE)
         (self.root/"sys/firmware/efi").mkdir(parents=True)
         self.users = {}
         self.groups = set()
@@ -39,13 +39,27 @@ class Guest:
         self.homes = {}
         self.commands = []
 
+    def disk(self, parent, part, size):
+        self.parent = parent
+        self.source = self.root/"dev"/part
+        self.source.touch()
+        label = self.root/"dev/disk/by-partlabel/cloudimg-rootfs"
+        label.unlink(missing_ok=True)
+        label.symlink_to(self.source)
+        block = self.root/"sys/class/block"/part
+        block.mkdir(parents=True)
+        (block/"partition").write_text("1")
+        (block/"size").write_text(size)
+
     def path(self, value):
         return self.root/str(value).lstrip("/")
 
     def run(self, *args, **_):
         self.commands.append(list(args))
         if args[0] == "findmnt":
-            return "/dev/vda1"
+            return str(self.source)
+        if args[0] == "lsblk":
+            return self.parent
         if args[0] == "systemd-detect-virt":
             return "kvm"
         if args[0] == "useradd":
@@ -95,7 +109,7 @@ class Guest:
 
     def patches(self):
         return [mock.patch.multiple(firstboot, Path=self.path, ETC=self.etc, run=self.run,
-                                    firmware_key=lambda: KEY,
+                                    operator_key=lambda info: KEY,
                                     pwd=types.SimpleNamespace(getpwnam=self.getpwnam, getpwuid=self.getpwuid),
                                     grp=types.SimpleNamespace(getgrnam=self.getgrnam),
                                     sp=types.SimpleNamespace(run=self.userdel, DEVNULL=None,
@@ -126,9 +140,21 @@ class Enroll(unittest.TestCase):
         guest = Guest(self)
         (guest.root/"sys/class/block/vda1/size").write_text(SMALL)
         with mock.patch.multiple(firstboot, Path=guest.path, ETC=guest.etc, run=guest.run,
-                                 firmware_key=lambda: KEY):
+                                 operator_key=lambda info: KEY):
             with self.assertRaisesRegex(ValueError, "PREINSTALLED-DISK-SIZE"):
                 firstboot.enroll({"user": "orca", "preinstalled": "lock"})
+
+    def test_scsi_and_nvme_grow_only_the_mounted_labeled_root(self):
+        for disk, part in (("sda", "sda1"), ("nvme0n1", "nvme0n1p1")):
+            self.guest.disk(disk, part, SMALL)
+            firstboot.prepare_root({})
+            self.assertIn(["growpart", "/dev/"+disk, "1"], self.guest.commands)
+            self.assertIn(["resize2fs", self.guest.source], self.guest.commands)
+        self.guest.source = self.guest.root/"dev/sda1"
+        self.guest.commands.clear()
+        with self.assertRaisesRegex(ValueError, "ROOT-DISK"):
+            firstboot.prepare_root({})
+        self.assertEqual([cmd[0] for cmd in self.guest.commands], ["findmnt"])
 
     def marker(self, public=KEY):
         (self.guest.etc/"enrolling.json").write_text(json.dumps(dict(user="orca", machine="abc123", public=public)))
@@ -293,6 +319,13 @@ class SetupOrder(unittest.TestCase):
         self.assertTrue(self.cache.is_dir())
         self.assertEqual(self.cache.stat().st_mode & 0o777, 0o755)
 
+    def test_seed_on_second_virtio_drive_is_never_used_as_a_cache_after_reboot(self):
+        self.distribution()
+        (self.guest.etc/"instance.json").write_text('{"generic":true}')
+        self.guest.path("/sys/class/block/vdb").mkdir()
+        firstboot.main()
+        self.assertIn(("download", "incoming"), self.calls)
+
     def test_reboot_after_an_interrupted_install_resumes_it(self):
         self.distribution()
         (self.guest.etc/"instance.json").write_text("{}")
@@ -331,6 +364,17 @@ class SetupOrder(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "GUEST-ONLY"):
             firstboot.main()
         self.assertEqual(self.calls, [])
+
+    def test_detected_hypervisors_still_require_a_vm(self):
+        self.distribution(preinstalled="lock")
+        for virt in ("kvm", "qemu", "vmware", "microsoft", "oracle", "apple", "amazon", "google"):
+            with self.subTest(virt=virt), mock.patch.object(firstboot, "run", return_value=virt):
+                firstboot.main()
+                self.assertTrue(self.complete.exists())
+                self.complete.unlink()
+        with mock.patch.object(firstboot, "run", return_value="none"), self.assertRaisesRegex(ValueError, "GUEST-ONLY"):
+            firstboot.main()
+        self.assertFalse(self.complete.exists())
 
 
 class Activation(unittest.TestCase):

@@ -24,6 +24,7 @@ COMPLETE = ETC/"setup-complete"
 APT_DAILY = ("apt-daily.service", "apt-daily-upgrade.service")
 PATH = "/opt/orcaos/current/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 ARCH = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64"}.get(platform.machine())
+GUEST_VMS = {"apple", "qemu", "kvm", "amazon", "google", "vmware", "microsoft", "oracle"}
 
 
 def require(test, error):
@@ -134,7 +135,7 @@ def guard():
     require(ROOT == OPT/"rescue" and os.geteuid() == 0 and
             'VERSION_ID="26.04"' in Path("/etc/os-release").read_text() and
             Path("/sys/firmware/efi").is_dir() and
-            run("systemd-detect-virt", "--vm") in ("apple", "qemu", "kvm"), "GUEST-ONLY")
+            run("systemd-detect-virt", "--vm") in GUEST_VMS, "GUEST-ONLY")
     info = read(ETC/"instance.json")
     require(info["arch"] == ARCH and info["machine"] == Path("/etc/machine-id").read_text().strip()
             and info["instance"] == Path("/var/lib/cloud/data/instance-id").read_text().strip()

@@ -66,7 +66,10 @@ def qemu_network(port, mac=UPLINK_MAC, public=None):
 
 
 def firmware_key():
-    serial = Path("/sys/class/dmi/id/product_serial").read_text().strip()
+    try:
+        serial = Path("/sys/class/dmi/id/product_serial").read_text().strip()
+    except FileNotFoundError:
+        return None
     if not serial.startswith("orcaos:"):
-        raise ValueError("Missing operator public key")
+        return None
     return public_key("ssh-ed25519 "+serial.removeprefix("orcaos:"))

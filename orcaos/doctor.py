@@ -128,7 +128,10 @@ def doctor():
     def listening():
         addresses=[line.split()[3] for line in run("ss","-Hlnt").splitlines()]
         expected={"127.0.0.1:6768"}
-        if read(ETC/"instance.json").get("public") and read(ETC/"instance.json")["console"]!="hvc0":
+        info=read(ETC/"instance.json")
+        if info.get("generic"):
+            expected.add("0.0.0.0:22")
+        elif info.get("public") and info["console"]!="hvc0":
             from .access import MANAGEMENT_ADDRESS
             expected.add(MANAGEMENT_ADDRESS+":22")
         report["tcp_count"]=len(addresses)

@@ -32,7 +32,7 @@ guest/systemd/user/orcaos-server.service guest/systemd/user/orcaos-t3.service
 orcaos/__init__.py orcaos/access.py orcaos/artifact.py orcaos/checkpoint.py orcaos/cli.py
 orcaos/common.py orcaos/console.py orcaos/errors.py orcaos/desktop/__init__.py orcaos/desktop/adapter.py orcaos/doctor.py orcaos/guest.py
 orcaos/modules/__init__.py orcaos/modules/tailscale.py orcaos/network.py orcaos/packages.py orcaos/preinstall.py orcaos/profile.py orcaos/recovery.py orcaos/terminal.py orcaos/updates.py
-orcaos/transaction.py orcaos/wizard.py vm/__init__.py vm/acquire.py vm/keys.py
+orcaos/transaction.py orcaos/wizard.py vm/__init__.py vm/acquire.py vm/keys.py vm/cloudinit.py
 """.split()
 
 
@@ -69,6 +69,13 @@ def observer(out, update=None):
             archive.add(source("e2e/scenarios/"+name), arcname="scenarios/"+name)
 
 
+def nocloud(path, output, config, instance):
+    (path/"meta-data").write_text("instance-id: "+instance+"\nlocal-hostname: orcaos\n")
+    (path/"user-data").write_text("#cloud-config\n"+json.dumps(config)+"\n")
+    if output is not None:
+        iso(path, output, "cidata")
+
+
 def seed(vm, arch, profile, user="orca", backend="vz", test=False, update=None, *, mac):
     resolve(profile, arch)
     username(user)
@@ -88,7 +95,6 @@ def seed(vm, arch, profile, user="orca", backend="vz", test=False, update=None, 
     shutil.rmtree(path/"payload")
     info["public"] = read_public(vm/"identity.pub")
     (path/"instance.json").write_text(json.dumps(info))
-    (path/"meta-data").write_text("instance-id: "+instance+"\nlocal-hostname: orcaos\n")
     private_nic = backend == "qemu"
     (path/"network-config").write_text(json.dumps(netplan(mac, private_nic))+"\n")
     (path/"profile.json").write_text(json.dumps(profile))
@@ -111,6 +117,5 @@ def seed(vm, arch, profile, user="orca", backend="vz", test=False, update=None, 
                   write_files=[dict(path="/etc/ssh/sshd_not_to_be_run", content="OrcaOS\n"),
                                *(dict(path="/"+name, content=content) for name, content in guest_files(arch))],
                   runcmd=[["sh", "-c", bootstrap]])
-    (path/"user-data").write_text("#cloud-config\n"+json.dumps(config)+"\n")
-    iso(path, vm/"seed.iso", "cidata")
+    nocloud(path, vm/"seed.iso", config, instance)
     return info

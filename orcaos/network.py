@@ -5,7 +5,7 @@ import subprocess as sp
 import time
 from pathlib import Path
 
-from .common import ARCH, COMPLETE, as_user, atomic, emulated, require, run, scaled
+from .common import ARCH, COMPLETE, ETC, as_user, atomic, emulated, read, require, run, scaled
 from . import updates
 from vm.keys import read_public, MANAGEMENT_ADDRESS, MANAGEMENT_GATEWAY, MANAGEMENT_MAC, UPLINK_MAC
 
@@ -55,7 +55,12 @@ def netplan(mac, management):
 
 
 def stage_network(root, arch=ARCH):
-    for name, content in (("etc/netplan/90-orcaos.yaml", json.dumps({"network": netplan(UPLINK_MAC, management=True)})+"\n"),
+    plan = netplan(UPLINK_MAC, management=True)
+    # networkd uses the first matching .network file in lexical order.
+    # The launcher's management and uplink definitions both precede this fallback.
+    links = plan["ethernets"]
+    links["zz-dhcp"] = dict(links["uplink"], match={"name": "e*"})
+    for name, content in (("etc/netplan/90-orcaos.yaml", json.dumps({"network": plan})+"\n"),
                           (WAIT_ONLINE, UPLINK_WAIT), *guest_files(arch)):
         path = root/name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -63,10 +68,17 @@ def stage_network(root, arch=ARCH):
         path.chmod(0o600 if name.endswith(".yaml") else 0o644)
 
 
+def dhcp_route():
+    routes = json.loads(run("ip", "-j", "-4", "route", "show", "default", timeout=5))
+    require(len(routes) == 1 and routes[0].get("protocol") == "dhcp" and routes[0].get("gateway"),
+            "ORCAOS INTERNET UNAVAILABLE dhcp")
+    return routes[0]
+
+
 def dhcp_ready():
     try:
-        routes = json.loads(run("ip", "-j", "-4", "route", "show", "default", timeout=5))
-        return len(routes) == 1 and routes[0].get("protocol") == "dhcp" and bool(routes[0].get("gateway"))
+        dhcp_route()
+        return True
     except (OSError, ValueError, sp.SubprocessError):
         return False
 
@@ -173,4 +185,12 @@ def announce(user):
     public = read_public(Path("/etc/ssh/ssh_host_ed25519_key.pub"))
     print("\nORCAOS SSH", user, public, flush=True)
     print(run("ssh-keygen", "-lf", "/etc/ssh/ssh_host_ed25519_key.pub"), flush=True)
-    print("Use private SSH. Optional account or phone setup: orcaos connect", flush=True)
+    if not read(ETC/"instance.json").get("generic"):
+        print("Use private SSH. Optional account or phone setup: orcaos connect", flush=True)
+        return
+    try:
+        address = dhcp_route().get("prefsrc")
+    except (OSError, ValueError, sp.SubprocessError):
+        return
+    if address:
+        print("SSH on the guest network: ssh", user+"@"+address, flush=True)

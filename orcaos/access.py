@@ -5,7 +5,7 @@ import pwd
 import time
 from vm.keys import public_key
 from .common import COMPLETE, ETC, PATH, ROOT, atomic, guard, read, require, run
-from .network import MANAGEMENT_ADDRESS, MANAGEMENT_GATEWAY, MANAGEMENT_MAC
+from .network import MANAGEMENT_ADDRESS, MANAGEMENT_GATEWAY, MANAGEMENT_MAC, dhcp_route, wait_dhcp
 
 
 def ssh_config(user, docker):
@@ -72,17 +72,24 @@ def management():
     endpoint = "vsock::22"
     freebind = ""
     service = Path("/etc/systemd/system")
-    if info["console"] != "hvc0":
-        require(info["console"] in ("ttyS0", "ttyAMA0"), "MANAGEMENT-CONSOLE")
-        nic = management_nic()
-        addr = MANAGEMENT_ADDRESS
+    if info.get("generic") or info["console"] != "hvc0":
+        if info.get("generic"):
+            require(wait_dhcp(), "ORCAOS INTERNET UNAVAILABLE dhcp")
+            nic = dhcp_route()["dev"]
+            require(re.fullmatch("en[a-z0-9]+|eth[0-9]+", nic), "MANAGEMENT-NIC")
+            endpoint = "0.0.0.0:22"
+            match = f'iifname "{nic}" meta nfproto ipv4'
+        else:
+            require(info["console"] in ("ttyS0", "ttyAMA0"), "MANAGEMENT-CONSOLE")
+            nic = management_nic()
+            match = f'iifname "{nic}" ip saddr {MANAGEMENT_GATEWAY} ip daddr {MANAGEMENT_ADDRESS}'
+            endpoint = MANAGEMENT_ADDRESS+":22"
+            freebind = "FreeBind=yes"
         path = Path("/etc/nftables.conf")
         rules = (ROOT/"guest/firewall.nft").read_text().replace("  counter drop",
-              f'  iifname "{nic}" ip saddr {MANAGEMENT_GATEWAY} ip daddr {addr} tcp dport 22 accept\n  counter drop',1)
+              f'  {match} tcp dport 22 accept\n  counter drop',1)
         atomic(path, rules)
         run("systemctl", "restart", "nftables")
-        endpoint = addr+":22"
-        freebind = "FreeBind=yes"
     # SSH stays closed until setup has durably finished. network.finish()
     # writes the marker, then starts the socket. Later boots start it here.
     atomic(service/"orcaos-ssh.socket", f"""[Unit]

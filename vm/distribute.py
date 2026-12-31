@@ -30,7 +30,7 @@ ConditionPathExists=!/etc/orcaos/setup-complete
 [Service]
 Type=oneshot
 TimeoutStartSec=0
-TTYPath=/dev/ttyS0
+TTYPath=/dev/console
 StandardInput=tty-force
 StandardOutput=tty
 StandardError=tty
@@ -102,7 +102,7 @@ def inject(work, profile, user, revision, *, preinstalled=False):
     commands += [f"mkdir /etc/systemd/system/{unit}.d" for unit in GATED if f"/{unit}.d/" not in services]
     commands += [
         f"symlink {system}/{name} /dev/null" for name in
-        ("ssh.service", "ssh.socket", "serial-getty@ttyS0.service")
+        ("ssh.service", "ssh.socket", "serial-getty@ttyS0.service", "serial-getty@hvc0.service")
     ] + [
         "rm /etc/hostname",
         f"rm /{APT_SOURCES}",
