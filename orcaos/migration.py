@@ -28,9 +28,14 @@ from orcaos.transaction import apply, idle
 LEGACY = {"fc5f28bf3f63792b316cfdaef8198f0550ad6d53": "0.0.1a",
           "709737fb30f7baa284693965473d7d40489df193": "0.0.1b"}
 TAIL = Path("/var/lib/orcaos-tailscale")
+# Rootless Docker's own storage is left out: its image layers hold set-user-ID
+# files the import refuses, and images can be pulled again.
+DOCKER_STORAGE = "home/.local/share/docker"
 SKIP = {"home/.cache", "home/.npm/_cacache", "home/.bun/install/cache",
         "home/.cargo/registry/cache", "home/.blood", "home/.local/state/orcaos/server.log",
-        "home/.local/state/orcaos/server.log.1"}
+        "home/.local/state/orcaos/server.log.1", DOCKER_STORAGE}
+DOCKER_NOTICE = ("Docker images, containers and volumes are not carried over. Pull images again "
+                 "afterwards, or keep what you need with docker save before exporting.")
 NOTICE = "This private archive (0600) contains credentials and pairing keys in clear text. Keep it secret."
 
 
@@ -113,6 +118,8 @@ def pack(out, roots, info, exclude=None):
             for child in path.iterdir():
                 add(child, name+"/"+child.name)
 
+    if "home" in roots and (roots["home"]/".local/share/docker").exists():
+        print(DOCKER_NOTICE, file=sys.stderr, flush=True)
     with tarfile.open(fileobj=out, mode="w|") as archive:
         for key, path in roots.items():
             require(path.is_dir() and path.resolve() == path, "Unsafe guest state folder.")

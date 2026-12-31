@@ -217,6 +217,10 @@ shuts down the guest. For export and import, after
 shutdown the starter sets the old folder aside, creates a new VM in its
 place, imports over the new SSH connection and shuts down again.
 
+An export does not carry over the Docker add-on's images, containers and
+volumes (`~/.local/share/docker`). Pull images again in the new VM, or
+keep what you need first with `docker save` into a file in your home.
+
 Start it with the original name or profile, without `--download`. Check
 `orcaos --version`, `orcaos doctor`, projects, client logins and
 `orca-ide pair devices`. An account provider can require a fresh sign-in.
