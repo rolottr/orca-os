@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import time
 
+from . import release as release_pins
 from .common import ARCH, ROOT, OPT, STATE, read, require, run
 
 AGENTS = ("agy", "claude", "codex", "grok", "opencode2")
@@ -27,7 +28,7 @@ def validate(p):
 
 
 def vendors(arch=ARCH, overrides=None):
-    catalog = read(ROOT/"locks"/arch/"vendor.json")
+    catalog = read(release_pins.locks(ROOT, arch)/"vendor.json")
     if overrides is None and arch == ARCH and ROOT == OPT/"rescue" and (STATE/"state.json").exists():
         overrides = read(STATE/"state.json").get("overrides")
     catalog.update(overrides or {})
@@ -39,7 +40,7 @@ def vendors(arch=ARCH, overrides=None):
 def resolve(p, arch=ARCH, overrides=None):
     validate(p)
     require(arch in ("amd64", "arm64"), "ARCH")
-    locks = ROOT/"locks"/arch
+    locks = release_pins.locks(ROOT, arch)
     groups = ["core"] + (["developer"] if p["preset"] == "developer" else [])
     groups += sorted(p["languages"] + p["modules"])
     packages = read(ROOT/"catalog/packages.json")

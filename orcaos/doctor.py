@@ -116,7 +116,8 @@ def doctor():
         except (ValueError, KeyError, OSError, sp.SubprocessError):
             checks[name] = "unavailable"
 
-    report["commit"]=read(ETC/"instance.json")["commit"]
+    build = read(ETC/"build.json")
+    report.update(commit=build["commit"], version=build.get("version", "unknown"))
     report["image"]=(read(ROOT/"locks/media.json")[ARCH][1] if (ETC/"intent.json").exists()
                      else read(ROOT/"locks/images.json")[ARCH])
     probe("firewall", lambda: all("policy drop" in run("nft","list","chain","inet","orcaos",chain)

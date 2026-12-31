@@ -8,6 +8,7 @@ import time
 import uuid
 
 from .artifact import stage
+from . import release as release_pins
 from .common import ARCH, CACHE, ETC, OPT, ROOT, STATE, as_user, atomic, guard, read, require, run, scaled, writer
 from .modules import delegate, reconcile
 from .guest import configure, health, manager
@@ -64,7 +65,7 @@ def fetch_archives(resolved):
     print(f"ORCAOS downloading {len(missing)} locked packages", flush=True)
     staging = STATE/"staging"
     staging.mkdir(mode=0o700, exist_ok=True)
-    locks = ROOT/"locks"/ARCH
+    locks = release_pins.locks(ROOT, ARCH)
     try:
         for version, filename, digest, size in missing.values():
             fetch(CACHE/digest, sources(locks, filename), digest, size, staging)
@@ -79,7 +80,9 @@ def save(state, previous):
     atomic(STATE/(state["generation"]+".json"), state)
     atomic(ETC/"profile.json", plan["profile"])
     atomic(ETC/"build.json", dict(upstream=UPSTREAM,
-                                  commit=info["commit"], profile=plan["profile"], lock=plan["lock"]))
+                                  profile=plan["profile"], lock=plan["lock"],
+                                  **state.get("release", dict(commit=info["commit"],
+                                      version=(ROOT/"release/VERSION").read_text().strip()))))
     if previous and previous != state["generation"]:
         atomic(STATE/"previous", previous+"\n", 0o600)
     atomic(CURRENT, state)
@@ -172,9 +175,9 @@ def switch(user, generation, before, after, *, restore_t3=False):
     health(user)
 
 
-def apply(p, resume=False, overrides=None, expected=None):
+def apply(p, resume=False, overrides=None, expected=None, release=None):
     user = guard()
-    with writer(STATE):
+    with writer(STATE), release_pins.selected(release, resume) as release:
         old = read(CURRENT) if CURRENT.exists() else None
         if expected is not None:
             require(old and old["generation"]==expected, "STALE-PLAN")
@@ -197,12 +200,12 @@ def apply(p, resume=False, overrides=None, expected=None):
             path = CACHE/item["sha256"]
             # Only newly selected catalog pins may be missing: a thin guest fetches
             # optional tools when they are added. Updates must be pre-staged.
-            if (name not in active and name not in overrides
+            if ((name not in active or release) and name not in overrides
                     and (old or name == "tailscale") and not path.exists() and not path.is_symlink()):
                 deferred.append(item)
             else:
                 verify(path, item["sha256"], item["size"])
-        if old and plan==old["plan"] and not interrupted:
+        if old and plan==old["plan"] and not interrupted and not release:
             require((OPT/"current").resolve()==OPT/old["generation"],"CURRENT-DRIFT")
             health(user)
             return old
@@ -232,7 +235,8 @@ def apply(p, resume=False, overrides=None, expected=None):
         # Refusals above leave an active generation alone. A retry retains
         # the original intent and baseline until recovery actually succeeds.
         if not interrupted:
-            atomic(PENDING,dict(plan=plan,overrides=overrides,baseline=baseline,generation=generation),0o600)
+            atomic(PENDING,dict(plan=plan,overrides=overrides,baseline=baseline,generation=generation,
+                                release=release),0o600)
         record("packages", txn)
         if old and "docker" in plan["groups"] and "docker" not in old["plan"]["groups"]:
             delegate(user)
@@ -280,6 +284,8 @@ def apply(p, resume=False, overrides=None, expected=None):
         state = dict(generation=generation, plan=plan, packages=changes, owned=sorted(owned),
                      retained_shared=sorted(shared),
                      overrides=overrides, retained="shared dependencies remain installed")
+        if release or (old and old.get("release")):
+            state["release"] = release or old["release"]
         save(state,old["generation"] if old else None)
         record("healthy", txn)
         finish(state)

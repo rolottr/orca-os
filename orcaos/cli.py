@@ -7,6 +7,7 @@ import signal
 import subprocess as sp
 import sys
 
+from . import release as release_pins
 from .common import ARCH, ETC, OPT, PATH, ROOT, STATE, atomic, guard, read, require, run, sha, writer
 from .doctor import doctor, hwcheck
 from . import errors
@@ -166,6 +167,8 @@ def version():
     if (ETC/"build.json").is_file():
         build = read(ETC/"build.json")
         result = dict(commit=build["commit"], lock=build["lock"], profile=build["profile"].get("preset"))
+        if "version" in build:
+            result["version"] = build["version"]
         try:
             result["generation"] = read(STATE/"state.json")["generation"]
         except OSError:
@@ -185,7 +188,7 @@ def main():
         info = version()
         if sys.argv[2:] == ["--json"]:
             return output(info, True)
-        extra = ", ".join(f"{key} {info[key]}" for key in ("profile", "lock", "generation") if info.get(key))
+        extra = ", ".join(f"{key} {info[key]}" for key in ("version", "profile", "lock", "generation") if info.get(key))
         print(f"OrcaOS {info['commit'][:12]}" + (f" ({extra})" if extra else ""))
         return
     if sys.argv[1:2] == ["desktop"]:
@@ -204,7 +207,7 @@ def main():
     parser = argparse.ArgumentParser(prog="orcaos",
         epilog="After setup, use orcaos connect to sign in or pair Orca Mobile. "
                "orcaos --version shows the OrcaOS commit.")
-    parser.add_argument("action", choices="install plan apply list add remove update rollback profile doctor hwcheck agents snapshot tailscale security-update".split())
+    parser.add_argument("action", choices="export import install plan apply list add remove update rollback profile doctor hwcheck agents snapshot tailscale security-update".split())
     parser.add_argument("target", nargs="?")
     parser.add_argument("--arch", default=ARCH, choices=("amd64","arm64"))
     parser.add_argument("--profile", type=Path)
@@ -216,7 +219,7 @@ def main():
     args = parser.parse_args()
     guest = ROOT == OPT/"rescue"
     action = args.action
-    if guest and action == "doctor" and os.getuid():
+    if guest and action in ("doctor", "export", "import") and os.getuid():
         os.execv("/usr/bin/sudo", ["sudo", "-n", "/usr/local/bin/orcaos", *sys.argv[1:]])
     try:
         if action == "tailscale":
@@ -232,6 +235,11 @@ def main():
         if action in ("apply", "update", "rollback", "add", "remove", "doctor", "security-update"):
             guard()
         current = read(ETC/"profile.json") if guest and (ETC/"profile.json").exists() else None
+        if action in ("export", "import"):
+            from .migration import command
+            guard()
+            command(action, args.target)
+            return output(dict(action=action, success=True), args.json)
         if action == "install":
             p = wizard(args.arch, current)
             if p is None:
@@ -271,7 +279,7 @@ def main():
             atomic(args.output/"resolved.json", state["plan"])
             atomic(args.output/"build.json", read(ETC/"build.json"))
             atomic(args.output/"vendor.json",vendors(ARCH,state.get("overrides",{})))
-            atomic(args.output/"apt.json",read(ROOT/"locks"/ARCH/"apt.json"))
+            atomic(args.output/"apt.json",read(release_pins.locks(ROOT, ARCH)/"apt.json"))
             return
         elif action in ("add","remove"):
             name = args.target
@@ -285,6 +293,8 @@ def main():
                 require(name in values,"NOT-SELECTED")
                 values.remove(name)
             result = apply(current,expected=state["generation"])
+        elif action == "update" and args.target == "release":
+            result = release_pins.update(args.sha256)
         elif action == "update":
             result = update(args)
         elif action == "snapshot":

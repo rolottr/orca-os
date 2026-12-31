@@ -5,6 +5,7 @@ import subprocess as sp
 import tempfile
 import time
 
+from . import release as release_pins
 from .common import ARCH, CACHE, ROOT, STATE, atomic, read, require, run, scaled, sha
 
 
@@ -14,7 +15,7 @@ def verify(path, digest, size):
 
 
 def hashes(arch):
-    locks = ROOT/"locks"/arch
+    locks = release_pins.locks(ROOT, arch)
     result = {v[2]: int(v[3]) for v in read(locks/"apt.json").values()}
     result.update({v["sha256"]: v["size"] for v in read(locks/"vendor.json").values()})
     return result
@@ -42,7 +43,7 @@ def index(apt=None):
     refuses a plan that would need a missing archive. apt is the lock to use,
     by default this release's, or one with security-aligned entries.
     """
-    apt = apt or read(ROOT/"locks"/ARCH/"apt.json")
+    apt = apt or read(release_pins.locks(ROOT, ARCH)/"apt.json")
     repo = STATE/"repo"
     repo.mkdir(exist_ok=True)
     records = []
@@ -123,8 +124,8 @@ def planning_index(arch=ARCH, names=None, aligned=None):
     """Packages text with each locked package's control fields, without the archives.
 
     aligned replaces the entry and fields of some packages, see aligned()."""
-    apt = read(ROOT/"locks"/arch/"apt.json")
-    fields = read(ROOT/"locks"/arch/"apt-index.json")
+    apt = read(release_pins.locks(ROOT, arch)/"apt.json")
+    fields = read(release_pins.locks(ROOT, arch)/"apt-index.json")
     require(fields.keys() == apt.keys(), "APT-INDEX")
     aligned = aligned or {}
     records = []
@@ -169,7 +170,7 @@ def resolve(plan, remove=(), arch=ARCH):
             refresh(repo)
             return run(*apt_command(repo), "-s", "install", *requested(plan, aligned), *[n+"-" for n in remove])
 
-    apt, entries = read(ROOT/"locks"/arch/"apt.json"), {}
+    apt, entries = read(release_pins.locks(ROOT, arch)/"apt.json"), {}
     try:
         sim = simulate(entries)
     except sp.CalledProcessError as error:
@@ -208,7 +209,7 @@ STANZA_FIELD = re.compile(r"([A-Za-z0-9-]+): ?(.*)")
 def patched_sources(arch=ARCH):
     """{(source package, source version)} of installed locked packages that a
     security update has moved past their pin."""
-    apt = read(ROOT/"locks"/arch/"apt.json")
+    apt = read(release_pins.locks(ROOT, arch)/"apt.json")
     rows = run("dpkg-query", "-W", "-f=${db:Status-Abbrev}\\t${Package}\\t${Version}\\t${source:Package}"
                "\\t${source:Version}\\n")
     found = set()
@@ -272,7 +273,7 @@ def aligned(arch=ARCH, index_records=None):
     sources = patched_sources(arch)
     if not sources:
         return {}
-    apt = read(ROOT/"locks"/arch/"apt.json")
+    apt = read(release_pins.locks(ROOT, arch)/"apt.json")
     found = {}
     for record in (index_records if index_records is not None else security_index(arch)):
         name, version = record.get("Package"), record.get("Version", "")
@@ -303,7 +304,7 @@ def with_security(error, arch=ARCH):
     entries = aligned(arch)
     if not entries:
         raise ValueError("APT-PATCHED-DEPENDENCY") from error
-    apt = read(ROOT/"locks"/arch/"apt.json")
+    apt = read(release_pins.locks(ROOT, arch)/"apt.json")
     apt.update({name: entry for name, (entry, _) in entries.items()})
     return apt, entries
 
