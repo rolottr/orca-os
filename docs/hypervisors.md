@@ -103,8 +103,9 @@ and make the matching private cache on Linux with Python 3, curl and
 for downloads plus space for the cache ISO. Keep it private.
 
 ```sh
+arch=amd64    # or arm64, the architecture of the installer ISO
 mkdir -m 700 installer-inputs
-python3 -c 'from pathlib import Path; from vm.installer import prepare_cache; print(prepare_cache(Path("installer-inputs")))'
+python3 -c 'import sys; from pathlib import Path; from vm.installer import prepare_cache; print(prepare_cache(Path("installer-inputs"), sys.argv[1]))' "$arch"
 ```
 
 Attach the installer as the first CD and `installer-inputs/cache.iso` as

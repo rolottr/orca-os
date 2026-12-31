@@ -603,10 +603,10 @@ Keep the cache with this revision and rebuild it when either lock changes.
 Never publish it.
 
 ```bash
-fetch acquire
+fetch acquire --arch "$arch"
 offline python3 -m vm.distribute cache --arch "$arch" > "$lab/cache.sha256"
 (cd "$lab/out" && shasum -a 256 -c "$lab/cache.sha256")
-cache="${kit%.builder.tar.gz}.cache.iso"
+cache="orcaos-${rev:0:12}-$arch.cache.iso"
 ```
 
 Append `--cache "$lab/out/$cache"` to the initial optical, USB or
