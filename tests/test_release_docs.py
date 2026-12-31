@@ -63,35 +63,17 @@ class Version(unittest.TestCase):
         self.assertIn("tools/verify-release --strict STAGING", body(check))
         self.assertIn("join each ISO from the staged parts", " ".join(body(check).split()))
         self.assertIn("tools/verify-release --strict STAGING", body(recheck))
-        # The gates boot what step 9 joined, and name no later step.
         gate_text = " ".join(body(gates).split())
-        self.assertIn("the ISO joined in step 9, installed onto a new blank virtual disk", gate_text)
-        self.assertNotRegex(gate_text, r"step 1[0-9]")
-        # Two lists: required for this release, and broader checks that are only claimed when run.
         required = gate_text.index("Required before tagging.")
         additional = gate_text.index("Additional qualification, when time allows.")
         self.assertLess(required, additional)
         must, may = gate_text[required:additional], gate_text[additional:]
-        # Required: the six amd64 downloads, each booted once on KVM with one planned reboot.
-        self.assertIn("The six amd64 downloads.** Boot each of these once on a `linux/amd64` host with KVM, "
-                      "for Developer and for Minimal", must)
-        downloads = re.findall(r"- the (QCOW2 disk|amd64 Docker archive|ISO joined in step 9)", must)
-        self.assertEqual(downloads, ["QCOW2 disk", "amd64 Docker archive", "ISO joined in step 9"])
-        self.assertIn("booted from that disk alone", must)
-        self.assertIn("run `sudo reboot` once from inside the guest", must)
-        # Only the starter's downloads repeat the start command; the installed ISO keeps its console.
-        self.assertIn("For the QCOW2 disk and the Docker archive, reconnect with the same start command", must)
-        self.assertIn("For the installed ISO, leave the `vm.installer` console running", must)
-        self.assertIn("(distribution.md#private-ssh-access) command for that state folder", must)
-        self.assertNotIn("reconnect with the same start command, and", must)
-        for check in ("ready unattended", "Minimal 2 vCPUs and 8 GiB, Developer 4 vCPUs and 16 GiB",
-                      "SSH stays closed", "accepts only the operator key", "`sudo -n id -u` prints 0",
-                      "including automatic security updates", "DNS, HTTPS and time", "On Developer `npm ping`",
-                      "all five CLIs and the bundled skills", "across the reboot", "stops cleanly",
-                      "Docker publishes no port"):
+        self.assertEqual(re.findall(r"\*\*(\w+ amd64 QCOW2)\*\*", must),
+                         ["Minimal amd64 QCOW2", "Developer amd64 QCOW2"])
+        for check in ("workflow", "under KVM", "Linux KVM host", "ORCAOS READY",
+                      "bin/orcaos-start --download", "private shell"):
             self.assertIn(check, must)
-        # Everything broader is additional only: never required for this alpha.
-        for broader in ("runner-arm64", "restore", "Q1 to Q8", "private-cache", "preinstalled", "NoCloud",
+        for broader in ("runner-arm64", "sudo reboot", "ISOs joined in step 9", "restore", "Q1 to Q8", "private-cache", "preinstalled", "NoCloud",
                         "linux-run", "Tailscale", "security-update", "orcaos add", "docker stop"):
             self.assertNotIn(broader, must, broader)
             self.assertIn(broader, may, broader)

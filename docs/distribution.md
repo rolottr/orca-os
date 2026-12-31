@@ -1,6 +1,6 @@
 # Build and run the amd64 and arm64 downloads
 
-For the [0.0.1b Alpha downloads](https://github.com/rolottr/orca-os/releases/tag/0.0.1b),
+For the [0.0.2 Alpha downloads](https://github.com/rolottr/orca-os/releases/tag/0.0.2),
 choose the installer kit and the disk, ISO or Docker archive for your profile and architecture,
 then [start the download](#start-a-download). To build locally with tools already installed, use the **private preinstalled image** below.
 For a custom installer

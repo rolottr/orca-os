@@ -7,10 +7,11 @@ The version being prepared is in [release/VERSION](../release/VERSION). The
 README and the distribution guide link to that release, and a test fails
 if any link, `--branch` or download label names another version.
 
-## Release 0.0.1b is unsigned
+## Release 0.0.2 is unsigned
 
-0.0.1b is published with checksums only, like 0.0.1a: `SHA256SUMS` and no
-`SHA256SUMS.sig`. [release/allowed_signers](../release/allowed_signers) has
+Like 0.0.1a and 0.0.1b, OrcaOS 0.0.2 has no release signing key and no
+`SHA256SUMS.sig`. The workflow publishes checksums and GitHub build
+attestations. [release/allowed_signers](../release/allowed_signers) has
 no key, so the starter and `tools/verify-release` check files against
 `SHA256SUMS` and say that the release is unsigned. The release notes must
 say so too and include the contents of `SHA256SUMS`, so users can compare
@@ -63,7 +64,7 @@ refuses a key that is not in `release/allowed_signers`, writes
 
 ## Check a release
 
-An unsigned release such as 0.0.1b has no `SHA256SUMS.sig`. Check its files
+An unsigned release such as 0.0.2 has no `SHA256SUMS.sig`. Check its files
 with `tools/verify-release FOLDER` from the kit, or with `shasum -a 256 -c`,
 against `SHA256SUMS` from the release page, and compare that file with the
 checksums in the release notes.
@@ -161,9 +162,9 @@ the workflow token: every build and verification job runs with
      and `SHA256SUMS`. It never moves or deletes a tag and never publishes
      on its own.
 4. **Review and publish by hand.** Inspect the workflow run and the draft
-   prerelease, run any further boot gates you intend to claim (and sign
-   `SHA256SUMS` offline if a key is committed in `release/allowed_signers`),
-   update the draft release notes so they state plainly what was and was
+   prerelease. Confirm that the Minimal amd64 KVM boot passed and start
+   the staged Developer amd64 QCOW2 once on a Linux KVM host as described
+   in step 10 below. Record the results and update the draft release notes so they state plainly what was and was
    not run, then publish the draft release on GitHub. Publishing creates
    the tag at the frozen commit. Finish with step 13 below.
 
@@ -195,7 +196,7 @@ fix it on `main`, then start again from step 1.
      label to it. Label notes and measurements about earlier releases with
      their version. `python3 -B -m unittest tests.test_release_docs` checks
      the links.
-   - Decide on signing. For 0.0.1b, leave `release/allowed_signers` without
+   - Decide on signing. For 0.0.2, leave `release/allowed_signers` without
      a key. For a signed release, commit the key now (see above).
 2. **Freeze.** The tip of `main` after step 1 is the release commit. Note
    its full hash as `REV`. Start from a clean checkout of it: `git status`
@@ -353,7 +354,7 @@ fix it on `main`, then start again from step 1.
    into 1 GiB `NAME.iso.part-*` files and checks that they join to the
    same digest. Then it writes `SHA256SUMS` for every file and checks the
    folder as step 9 does. The staging folder is the upload folder.
-8. **Sign, only for a signed release.** Not for 0.0.1b. Run
+8. **Sign, only for a signed release.** Not for 0.0.2. Run
    `tools/release-sign STAGING --key ~/.ssh/orcaos-release`.
 9. **Check the upload folder.** From a separate clean clone of the release
    commit or a fresh extract of the kit (either works), run
@@ -369,7 +370,7 @@ fix it on `main`, then start again from step 1.
    every listed file is present and matches, so none is skipped; the parts
    of each ISO join to its `.sha256` digest; and the folder holds nothing
    else: no joined ISO, hidden file or notes, and `SHA256SUMS.sig` only for
-   a signed release. It ends with `COMPLETE` and, for 0.0.1b, `UNSIGNED`.
+   a signed release. It ends with `COMPLETE` and, for 0.0.2, `UNSIGNED`.
    Without `--strict` the tool is the permissive check for users, which
    skips files they did not download.
 
@@ -378,64 +379,39 @@ fix it on `main`, then start again from step 1.
    never in the staging folder, join each ISO from the staged parts under
    its exact name as the [download instructions](distribution.md#start-a-download)
    show, check it with `shasum -a 256 -c` against its `.sha256` file and
-   compare it with the original from step 5. These joined ISOs are the
-   ones the gates boot.
+   compare it with the original from step 5.
 10. **Boot gates.** Boot copies of the files from the upload folder, each
     copied as a user downloads it into its own folder with `SHA256SUMS`,
     with a fresh extract of the kit. Never start a VM from a file inside
     the upload folder. Write down the result of each check for the release
     notes.
 
-    **Required before tagging.** For 0.0.1b these checks, and only these,
-    must pass, together with the checks of the originals (step 6), the
-    checksums and the strict folder check (step 9), the ISO reassembly
-    (step 9) and the recheck just before upload. A check passes only
-    for what it names; write down anything narrower that was run instead,
-    and do not count it as this check.
-    1. **The six amd64 downloads.** Boot each of these once on a
-       `linux/amd64` host with KVM, for Developer and for Minimal:
-       - the QCOW2 disk, with `bin/orcaos-start --download`;
-       - the amd64 Docker archive (`.docker.tar.gz`), with
-         `bin/orcaos-start --download` on the host's native `linux/amd64`
-         Docker engine;
-       - the ISO joined in step 9, installed onto a new blank virtual disk
-         and then booted from that disk alone, with the installer media
-         detached. Pass `--size minimal` to `vm.installer` for Minimal.
-    2. **One planned reboot.** In each of the six guests, after the checks
-       below, run `sudo reboot` once from inside the guest, reconnect, and
-       repeat the identity and data checks. For the QCOW2 disk and the
-       Docker archive, reconnect with the same start command. For the
-       installed ISO, leave the `vm.installer` console running (it keeps the
-       VM's state folder locked across the reboot, so a second launch is
-       refused) and reconnect with the
-       [private SSH](distribution.md#private-ssh-access) command for that
-       state folder.
-    3. **The checks one boot allows.** In each of the six guests:
-       - it becomes ready unattended: `ORCAOS READY` appears without any
-         answer on the console;
-       - it has the right size: Minimal 2 vCPUs and 8 GiB, Developer
-         4 vCPUs and 16 GiB (`nproc`, `free -g`);
-       - SSH stays closed (socket inactive, port refusing) until
-         `/etc/orcaos/setup-complete` exists, and then accepts only the
-         operator key: a password and a wrong key are refused;
-       - `sudo -k`, then `sudo -n id -u` prints 0;
-       - `orcaos doctor --json` is healthy, including automatic security
-         updates;
-       - DNS, HTTPS and time work from the shell:
-         `curl -fsS https://registry.npmjs.org/-/ping` succeeds and
-         `timedatectl` shows a synchronized clock. On Developer `npm ping`
-         succeeds too; Minimal ships no npm;
-       - all five CLIs and the bundled skills are present;
-       - a synthetic project keeps its bytes, and the SSH identity, host
-         key and guest UUID stay the same, across the reboot;
-       - the guest stops cleanly with `sudo poweroff` (the starter exits 0
-         and no QEMU process is left), or is left running on purpose;
-       - Docker publishes no port: `docker port orcaos-<uuid>` prints
-         nothing.
+    **Required before tagging.** OrcaOS 0.0.2 has two required boots.
+
+    1. Confirm the workflow's **Minimal amd64 QCOW2** smoke boot under
+       KVM passed, including `ORCAOS READY` and clean poweroff. For a
+       manual build, run the same check on Linux with KVM.
+    2. Start the **Developer amd64 QCOW2** once on a Linux KVM host with
+       `kit/bin/orcaos-start --download orcaos-<rev12>-amd64.qcow2`.
+       Confirm `OrcaOS using KVM hardware acceleration`, `ORCAOS READY`
+       and the private shell. You can [run the starter in a container](distribution.md#start-a-qcow2-download-from-inside-a-container)
+       and leave this VM running.
 
     **Additional qualification, when time allows.** Nothing here is
-    required for 0.0.1b. The release notes claim only what was run and
-    passed, and name what was not run:
+    required for 0.0.2. The release notes claim only what was run and
+    passed, and name what was not run.
+
+    - ARM64 Linux KVM boots, native Docker archives and installs from the
+      ISOs joined in step 9, for both profiles. Detach the media before
+      starting the installed disk. Pass `--size minimal` for Minimal.
+    - A planned `sudo reboot`, checking that the SSH identity, guest UUID,
+      host key and project data persist. Reconnect with the starter or
+      leave the installer console open and use [private SSH](distribution.md#private-ssh-access).
+    - Unattended setup and correct CPU and RAM size, SSH closed until
+      setup and restricted to the operator key, passwordless sudo,
+      healthy `orcaos doctor --json`, automatic security updates, DNS,
+      HTTPS, synchronized time, Developer `npm ping`, all five clients
+      and bundled skills, no published Docker ports and clean poweroff.
     - the two `.runner-arm64.docker.tar.gz` archives, on a `linux/arm64`
       engine with at least 11 GiB (Minimal) or 19 GiB (Developer) of engine
       memory, where the runner emulates the amd64 guest; an amd64 KVM host
@@ -493,7 +469,7 @@ fix it on `main`, then start again from step 1.
     tag. Create the GitHub release for that tag and upload every file from
     the staging folder, including `SHA256SUMS` (and `SHA256SUMS.sig` for a
     signed release). Upload no private cache, no joined ISO, and for
-    0.0.1b no signature. In the notes, say whether the release is signed,
+    0.0.2 no signature. In the notes, say whether the release is signed,
     paste the contents of `SHA256SUMS`, list the Docker tags, list the
     additional qualification items that were run and passed, and name
     explicitly what was not run: at least the two runner-arm64 Docker

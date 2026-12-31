@@ -414,7 +414,7 @@ class GuestToolUpdatesAndRecovery(unittest.TestCase):
         for folder in (self.etc, self.state, self.cache, self.opt, self.rescue/"guest"):
             folder.mkdir(parents=True)
         (self.rescue/"release").mkdir()
-        (self.rescue/"release/VERSION").write_text("0.0.1b\n")
+        (self.rescue/"release/VERSION").write_text((ROOT/"release/VERSION").read_text())
         (self.rescue/"guest/launch").write_text("#!/bin/sh\n")
         (self.rescue/"guest/launch").chmod(0o755)
         self.key = new_key(self.root/"release-key")

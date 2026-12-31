@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version to build (must match release/VERSION, e.g. 0.0.1b)"
+        description: "Release version to build (must match release/VERSION, e.g. 0.0.2)"
         required: true
         type: string
 

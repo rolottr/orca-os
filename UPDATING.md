@@ -183,6 +183,11 @@ If package or data compatibility is uncertain, disconnect management and restore
 
 ## Upgrade to a new version
 
+**From 0.0.1a or 0.0.1b to 0.0.2**, the base image and guest tools
+changed. Both upgrades use export and import. The 0.0.2 kit sets
+`compatibility` to `migrate` in `release/upgrade.json` and supplies the
+exporter missing from both older releases. Keep a stopped backup.
+
 ### Starter-managed Docker and QCOW2 VMs
 
 1. Close managed terminals and desktops, stop project writers, exit other
@@ -207,8 +212,7 @@ If package or data compatibility is uncertain, disconnect management and restore
 
 The starter boots the original guest, checks its version over pinned SSH,
 then either updates pins in place or streams an export to the host and
-shuts down the guest. The latter path works with the released 0.0.1a and
-0.0.1b revisions too. The new kit supplies their missing exporter. After
+shuts down the guest. For export and import, after
 shutdown the starter sets the old folder aside, creates a new VM in its
 place, imports over the new SSH connection and shuts down again.
 

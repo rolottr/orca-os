@@ -5,7 +5,7 @@
 OrcaOS runs coding agents in an Ubuntu 26.04 VM. Keep the VM and its disk
 to pick up your projects where you left off.
 
-**[Download OrcaOS 0.0.1b Alpha](https://github.com/rolottr/orca-os/releases/tag/0.0.1b)** ·
+**[Download OrcaOS 0.0.2 Alpha](https://github.com/rolottr/orca-os/releases/tag/0.0.2)** ·
 [Choose an installation method](#install-the-alpha) · [Build with tools preinstalled](#build-and-start-a-vm)
 
 ## Sign in to Orca and pair your phone
@@ -90,7 +90,7 @@ orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2 --
 
 ## Install the alpha
 
-Open the [0.0.1b release](https://github.com/rolottr/orca-os/releases/tag/0.0.1b)
+Open the [0.0.2 release](https://github.com/rolottr/orca-os/releases/tag/0.0.2)
 and download the shared **installer kit** (`-amd64.builder.tar.gz` for both
 architectures), **SHA256SUMS** and the files for your profile and guest
 architecture into one empty folder. Both profiles have `amd64` and `arm64`
@@ -121,12 +121,12 @@ kit/bin/orcaos-start --download orcaos-<rev12>-amd64.docker.tar.gz
 
 The first line must print `OK`. If it prints nothing or fails, stop.
 
-**0.0.1b is unsigned**, like 0.0.1a: it has no `SHA256SUMS.sig`. The
-checksums show that the files are intact, not who published them, so take
-`SHA256SUMS` from the release page itself, and the starter says the release
-is unsigned. If a later release has `SHA256SUMS.sig`, check it with the
-release key from this repository at that release's tag before you unpack
-the kit, as described in [check a release](docs/releasing.md#check-a-release).
+**0.0.2 is unsigned**, like 0.0.1a and 0.0.1b. There is no OrcaOS
+release key or `SHA256SUMS.sig`. Take `SHA256SUMS` from the release page
+and compare it with the checksums in the release notes. The starter checks
+file integrity. To verify the GitHub build attestation before unpacking,
+run `gh attestation verify FILE --repo rolottr/orca-os` for each download.
+See [check a release](docs/releasing.md#check-a-release).
 
 Pass the QCOW2 file instead of the Docker archive to run it directly on Linux.
 For Minimal, pass the file with `-minimal` in its name. The starter checks the
@@ -182,7 +182,7 @@ Keep your home directory outside Git and avoid commas or colons in its path.
 Run these commands **on the host** to build the alpha from a clean checkout.
 
 ```sh
-git clone --branch 0.0.1b --single-branch https://github.com/rolottr/orca-os.git
+git clone --branch 0.0.2 --single-branch https://github.com/rolottr/orca-os.git
 cd orca-os
 bin/orcaos-build
 bin/orcaos-start
@@ -431,7 +431,8 @@ older offline guest, keep its disk separate and create a fresh profile and VM.
 
 ## What’s been checked
 
-These results are from earlier releases. 0.0.1b has not been measured yet.
+The timing below is from an earlier release. For the ARM64 Developer
+emulation result, see [Install the alpha](#install-the-alpha).
 
 The **0.0.1a preinstalled Developer build** reached `ORCAOS READY` in
 41 seconds on a Linux KVM host. SSH, Orca Server, Internet access and

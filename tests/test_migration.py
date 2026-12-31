@@ -130,6 +130,14 @@ class State(unittest.TestCase):
 
 
 class ReleasePins(unittest.TestCase):
+    def test_legacy_releases_require_export_and_import(self):
+        target = (ROOT/"release/VERSION").read_text().strip()
+        policy = read(ROOT/"release/upgrade.json")
+        for revision, version in migration.LEGACY.items():
+            with self.subTest(version=version):
+                self.assertLess(migration.number(version), migration.number(target))
+                self.assertFalse(release.compatible(policy, revision))
+
     def test_verified_bundle_survives_pending_update(self):
         old, new = "a"*40, "b"*40
         data = json.loads(release.bundle(new, ARCH, lambda name: (ROOT/name).read_bytes()))
