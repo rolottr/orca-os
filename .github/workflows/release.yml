@@ -769,6 +769,12 @@ jobs:
             echo "gh attestation verify FILE --repo $GITHUB_REPOSITORY"
             echo '```'
             echo ""
+            echo "## Start OrcaOS"
+            echo ""
+            echo "Each block downloads the shared installer kit, one guest file and \`SHA256SUMS\`, checks all three against the digests below and stops before unpacking if one does not match. You can also download the same files from **Assets** in a browser and follow the README."
+            echo ""
+            (cd "$kit_dir" && python3 -B -m vm.release quickstart "$REV" "$staging/SHA256SUMS" "$RELEASE_VERSION" "$GITHUB_REPOSITORY")
+            echo ""
             echo "## Docker tags"
             echo ""
             echo "- \`$dev_amd64\`"

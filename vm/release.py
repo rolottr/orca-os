@@ -43,7 +43,20 @@ PRESETS = ("developer", "minimal")
 PLATFORMS = ("linux/amd64", "linux/arm64")
 ARCHES = ("amd64", "arm64")
 PART_SIZE = 1 << 30
-USAGE = "Usage: python3 -B -m vm.release names REVISION developer|minimal linux/amd64|linux/arm64 [amd64|arm64]"
+USAGE = ("Usage: python3 -B -m vm.release names REVISION developer|minimal linux/amd64|linux/arm64 [amd64|arm64]\n"
+         "       python3 -B -m vm.release quickstart REVISION SHA256SUMS VERSION OWNER/REPOSITORY")
+# One start block per host and profile in the release notes: (heading, guest arch, file suffix, note).
+QUICKSTART = (
+    ("Linux x86-64, QCOW2 with KVM", "amd64", ".qcow2",
+     "The release boot-checks the Minimal file of this route. Install QEMU, qemu-img and OVMF first "
+     "(on Ubuntu or Debian: `sudo apt install qemu-system-x86 qemu-utils ovmf`)."),
+    ("macOS on Apple silicon, arm64 Docker archive", "arm64", ".docker.tar.gz",
+     "Runs under software emulation in Docker Desktop, so it is slow: expect many minutes to the first "
+     "`ORCAOS READY`. Set Docker Desktop's memory first, see the README's sizing table."),
+    ("Windows, inside WSL 2 with Docker Desktop", "amd64", ".docker.tar.gz",
+     "Run it in a WSL 2 Linux terminal with Docker Desktop's WSL integration on. Set the memory in "
+     "`.wslconfig` first, see the README's sizing section. This route has not been boot-checked."),
+)
 UNSIGNED = ("This release is unsigned: this kit has no release key in release/allowed_signers. "
             "Files are checked against SHA256SUMS only, which shows they are intact but not who "
             "published them. Take SHA256SUMS from the official release page.")
@@ -451,12 +464,40 @@ def check_joined(folder, name, expected):
     require(iso_manifest(folder/name) == line, f"{name} does not match {manifest}. Join the parts again.")
 
 
+def quickstart(revision, sums, version, repository):
+    """Markdown start blocks for the release notes. Each downloads the exact files, checks them
+    against the digests printed in the notes and stops before unpacking on a mismatch."""
+    data = read_once(sums, SUMS_LIMIT)
+    digests = dict(entries(data, sums.name), **{SUMS: hashlib.sha256(data).hexdigest()})
+    url = f"https://github.com/{repository}/releases/download/{version}"
+    blocks = []
+    for heading, arch, suffix, note in QUICKSTART:
+        for preset in PRESETS:
+            base, kit, _, _ = release_names(revision, preset, f"linux/{arch}", arch)
+            file = base + suffix
+            files = (kit, file, SUMS)
+            require(all(name in digests for name in files), f"{sums.name} has no entry for {file}.")
+            blocks += [f"### {heading}, {preset.capitalize()}", "", note, "", "```sh",
+                       f"mkdir orcaos-{version}-{preset} && cd orcaos-{version}-{preset}",
+                       "curl -fL " + " ".join(f"-O {url}/{name}" for name in files),
+                       "printf '%s  %s\\n' \\",
+                       *(f"  {digests[name]} {name} \\" for name in files[:-1]),
+                       f"  {digests[SUMS]} {SUMS} | shasum -a 256 -c - &&",
+                       f"  mkdir kit && tar -xzf {kit} -C kit && kit/bin/orcaos-start --download {file}",
+                       "```", ""]
+    return "\n".join(blocks)
+
+
 if __name__ == "__main__":
     import sys
     # python3 -B -m vm.release names REVISION PRESET PLATFORM [ARCH] prints the base
     # name, installer kit, Docker archive and Docker tag, separated by spaces.
+    # quickstart REVISION SHA256SUMS VERSION OWNER/REPOSITORY prints the start blocks for the notes.
     try:
-        require(sys.argv[1:2] == ["names"] and len(sys.argv) in (5, 6), USAGE)
-        print(*release_names(*sys.argv[2:]))
+        if sys.argv[1:2] == ["quickstart"] and len(sys.argv) == 6:
+            print(quickstart(sys.argv[2], Path(sys.argv[3]), sys.argv[4], sys.argv[5]))
+        else:
+            require(sys.argv[1:2] == ["names"] and len(sys.argv) in (5, 6), USAGE)
+            print(*release_names(*sys.argv[2:]))
     except ValueError as error:
         sys.exit(str(error))

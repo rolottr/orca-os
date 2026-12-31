@@ -27,6 +27,7 @@ class Version(unittest.TestCase):
             text = path.read_text()
             uses += [(path.name, kind, found) for kind, pattern in (
                 ("link", r"github\.com/rolottr/orca-os/releases/tag/([^)\s]+)"),
+                ("download", r"github\.com/rolottr/orca-os/releases/download/([^/\s]+)/"),
                 ("branch", r"--branch ([^\s]+)"),
                 ("label", r"Download OrcaOS ([^\s\]]+)"),
                 ("link text", r"\[([0-9][^\s\]]*) (?:release|Alpha downloads)\]"),
@@ -39,7 +40,8 @@ class Version(unittest.TestCase):
 
     def test_the_readme_kit_check_selects_only_the_exact_file(self):
         readme = (ROOT/"README.md").read_text()
-        command = next(line for line in readme.splitlines() if line.startswith("awk ") and "SHA256SUMS" in line)
+        command = next(line for line in readme.splitlines()
+                       if line.startswith("awk ") and "SHA256SUMS" in line and "<rev12>" in line)
         lookup = command.split(" | ")[0].replace("<rev12>", "0123456789ab")
         kit = "orcaos-0123456789ab-amd64.builder.tar.gz"
         sums = "".join(f"{c*64}  {name}\n" for c, name in (

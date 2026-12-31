@@ -96,6 +96,61 @@ orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2
 
 ## Install the alpha
 
+### Quick start for your computer
+
+Each block makes a new folder, downloads the release's `SHA256SUMS`, the
+shared installer kit and one **Minimal** download, checks both and starts
+the VM. It stops before unpacking if a checksum does not match. For
+Developer, drop `-minimal` from the `file=` line and check
+[what your computer needs](#what-your-computer-needs). Release notes
+after 0.0.3 carry the same blocks with each file's digest filled in.
+
+**Linux x86-64: QCOW2 with KVM.** This is the route each release
+boot-checks. Install QEMU, `qemu-img` and OVMF first, on Ubuntu or Debian
+with `sudo apt install qemu-system-x86 qemu-utils ovmf`.
+
+```sh
+mkdir orcaos && cd orcaos && url=https://github.com/rolottr/orca-os/releases/download/0.0.3
+curl -fLO "$url/SHA256SUMS" && rev=$(awk '$2 ~ /-amd64[.]builder[.]tar[.]gz$/ {print substr($2, 8, 12)}' SHA256SUMS)
+kit=orcaos-$rev-amd64.builder.tar.gz file=orcaos-$rev-amd64-minimal.qcow2
+curl -fLO "$url/$kit" && curl -fLO "$url/$file" &&
+awk -v a="$kit" -v b="$file" '$2 == a || $2 == b' SHA256SUMS | shasum -a 256 -c - &&
+mkdir kit && tar -xzf "$kit" -C kit && kit/bin/orcaos-start --download "$file"
+```
+
+**macOS on Apple silicon: arm64 Docker archive.** The guest runs under
+software emulation in Docker Desktop, so it is slow: a Developer start
+took about 13 minutes to `ORCAOS READY`. Give Docker Desktop 11 GiB of
+memory first.
+
+```sh
+mkdir orcaos && cd orcaos && url=https://github.com/rolottr/orca-os/releases/download/0.0.3
+curl -fLO "$url/SHA256SUMS" && rev=$(awk '$2 ~ /-amd64[.]builder[.]tar[.]gz$/ {print substr($2, 8, 12)}' SHA256SUMS)
+kit=orcaos-$rev-amd64.builder.tar.gz file=orcaos-$rev-arm64-minimal.docker.tar.gz
+curl -fLO "$url/$kit" && curl -fLO "$url/$file" &&
+awk -v a="$kit" -v b="$file" '$2 == a || $2 == b' SHA256SUMS | shasum -a 256 -c - &&
+mkdir kit && tar -xzf "$kit" -C kit && kit/bin/orcaos-start --download "$file"
+```
+
+**Windows: inside WSL 2.** Use Docker Desktop with its WSL 2 back end and
+WSL integration on, and set its memory in `.wslconfig` as described under
+[what your computer needs](#what-your-computer-needs). Then run this in a
+WSL 2 Linux terminal:
+
+```sh
+mkdir orcaos && cd orcaos && url=https://github.com/rolottr/orca-os/releases/download/0.0.3
+curl -fLO "$url/SHA256SUMS" && rev=$(awk '$2 ~ /-amd64[.]builder[.]tar[.]gz$/ {print substr($2, 8, 12)}' SHA256SUMS)
+kit=orcaos-$rev-amd64.builder.tar.gz file=orcaos-$rev-amd64-minimal.docker.tar.gz
+curl -fLO "$url/$kit" && curl -fLO "$url/$file" &&
+awk -v a="$kit" -v b="$file" '$2 == a || $2 == b' SHA256SUMS | shasum -a 256 -c - &&
+mkdir kit && tar -xzf "$kit" -C kit && kit/bin/orcaos-start --download "$file"
+```
+
+The releases are unsigned: compare `SHA256SUMS` with the checksums in the
+release notes, as described under [other downloads](#other-downloads).
+
+### Other downloads
+
 Open the [0.0.3 release](https://github.com/rolottr/orca-os/releases/tag/0.0.3)
 and download the shared **installer kit** (`-amd64.builder.tar.gz` for both
 architectures), **SHA256SUMS** and the files for your profile and guest
