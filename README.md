@@ -89,7 +89,7 @@ this as the guest operator without `sudo` to [add the skills](docs/daily-use.md#
 and keep custom files in place.
 
 ```sh
-orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2 --json
+orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2
 ```
 
 ## Install the alpha
@@ -102,10 +102,10 @@ downloads. The shared `orcaos-tools.json` is for guest tool updates.
 
 | If you want to… | Choose |
 | --- | --- |
-| Run a VM through Docker on macOS, Windows or Linux | **Docker/QEMU** with `amd64` or `arm64` matching your engine. Use `amd64.runner-arm64` for an x86-64 guest on ARM64. |
+| Run a VM through Docker on macOS or Linux, or on Windows inside WSL 2 | **Docker/QEMU** with `amd64` or `arm64` matching your engine. Use `amd64.runner-arm64` for an x86-64 guest on ARM64. |
 | Run a VM directly on Linux | **QCOW2** for your CPU. Install QEMU, `qemu-img` and OVMF (amd64) or AAVMF (arm64). |
 | Import a new build into your own VM | **QCOW2 or ISO**. Earlier bundled QEMU builds were boot-tested. [Proxmox](docs/proxmox.md) and [other hypervisors](docs/hypervisors.md) are documentation-based, with unit tests only. |
-| Install onto a blank virtual disk | **Bootable ISO**. Get every `.iso.part-*` and the `.iso.sha256` for your image. See the [installer guide](docs/distribution.md#boot-the-installer-as-optical-media-or-virtual-usb). |
+| Install onto a blank virtual disk | **Bootable ISO**. Get the kit, `SHA256SUMS`, every `.iso.part-*` and the `.iso.sha256` for your image. The starter does not take an ISO. See [a downloaded ISO](docs/distribution.md#start-a-download). |
 | Build a native ARM64 guest from source | Use [ARM64 build instructions](docs/distribution.md) for Docker, QCOW2 or ISO, or the [Apple Virtualization guide](docs/setup-by-hand.md) on Apple silicon. |
 
 On ARM64 Linux, use the arm64 files for KVM acceleration. One ARM64
@@ -115,7 +115,11 @@ the ARM64 ISO and KVM on ARM64 Linux have not been tested. For speed on
 Apple silicon, use [Apple Virtualization](docs/setup-by-hand.md).
 
 For Docker or direct QCOW2, check and unpack the kit in that folder and start the download. Use Python 3.9+, the OpenSSH client and, for the Docker format, a
-local Docker engine. `<rev12>` is the 12-character revision in the file names.
+local Docker engine. The starter runs on macOS and Linux. On Windows, run
+it inside WSL 2. `<rev12>` is the 12-character revision in the file names.
+The example uses the amd64 Developer archive for an x86-64 engine. On an
+ARM64 engine, such as Docker Desktop on Apple silicon, use
+`orcaos-<rev12>-arm64.docker.tar.gz` instead.
 
 ```sh
 awk -v f=orcaos-<rev12>-amd64.builder.tar.gz '$2 == f' SHA256SUMS | shasum -a 256 -c -
@@ -333,11 +337,12 @@ curl -qfsS4 --max-time 30 https://registry.npmjs.org/-/ping
 ```
 
 If first boot fails, the console shows `ORCAOS SETUP FAILED while STEP:`
-and the reason, including any URL that failed. It then waits on that console:
+and the reason, including any URL that failed. Under `bin/orcaos-start` the
+window cannot answer the console: press Ctrl+C to shut the VM down, then
+repeat the same command to retry. On a hypervisor console you can type into,
 type `d` and Enter for details, `r` to retry or `p` to power off. It never
 opens a shell or password login, and SSH stays closed until setup finishes.
-Without an answer the guest powers off after 10 minutes. Starting it again
-with the same command retries. For `ORCAOS INTERNET UNAVAILABLE`, check the
+Without an answer the guest powers off after 10 minutes. For `ORCAOS INTERNET UNAVAILABLE`, check the
 host connection, Docker bridge and clock first. After setup succeeds,
 `sudo cat /var/lib/orcaos/setup-failures.log` lists earlier failures.
 [See first boot and recovery](docs/distribution.md#first-boot-and-reuse).
@@ -348,10 +353,10 @@ Save your work, close managed sessions and run `sudo poweroff` inside the VM.
 Keep a [stopped backup](docs/distribution.md#back-up-and-restore-a-vm).
 Follow [Install the alpha](#install-the-alpha) to check and unpack the new
 kit. Keep its archive, checksums and matching profile download together.
-From the new kit, run the following command with the actual download name.
+From that folder, run the following command with the actual download name.
 
 ```sh
-bin/orcaos-start --upgrade ../orcaos-<rev12>-amd64.docker.tar.gz
+kit/bin/orcaos-start --upgrade orcaos-<rev12>-amd64.docker.tar.gz
 ```
 
 Use the QCOW2 file for a direct VM. Include your usual `--name NAME` if
@@ -369,8 +374,8 @@ went wrong and the next step. Keep the code when you report a problem.
 | Symptom | What to do |
 | --- | --- |
 | The starter says the guest needs a Docker engine with more CPUs or RAM | Raise Docker's CPU and memory settings to the [sizes above](#what-your-computer-needs), or use Minimal. |
-| First boot shows `ORCAOS INTERNET UNAVAILABLE` | Check the host's Internet access and clock. For Docker, keep the default bridge network. Then type `r` and Enter on the console to retry. |
-| First boot shows `ORCAOS SETUP FAILED` and a menu | Type `d` and Enter for details, then `r` to retry. Starting the VM again with the same command also retries. `sudo cat /var/lib/orcaos/setup-failures.log` lists earlier failures. |
+| First boot shows `ORCAOS INTERNET UNAVAILABLE` | Check the host's Internet access and clock. For Docker, keep the default bridge network. Then press Ctrl+C and repeat the same start command, or type `r` and Enter on a hypervisor console. |
+| First boot shows `ORCAOS SETUP FAILED` and a menu | Under the starter, press Ctrl+C and repeat the same command to retry. On a hypervisor console, type `d` and Enter for details, then `r` to retry. `sudo cat /var/lib/orcaos/setup-failures.log` lists earlier failures. |
 | First boot is very slow or times out on Linux | Check that `/dev/kvm` exists and that your account can open it (often the `kvm` group). Without KVM, QEMU emulates the CPU and runs several times slower. |
 | `The VM is already open` | Another starter is running this VM. Return to its terminal, or use `--name` for a second VM. |
 | The starter can't find the VM's image after a Docker prune | Run the start command again with `--download` and the original archive, or `--restore` a backup ([Docker prunes](docs/distribution.md#docker-prunes)). |

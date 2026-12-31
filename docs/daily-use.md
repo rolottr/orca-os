@@ -52,7 +52,7 @@ retry after a setup warning or login notice, run this inside the VM as the
 guest operator without `sudo`.
 
 ```sh
-orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2 --json
+orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2
 ```
 
 The command keeps matching copies and can skip folders with custom files.

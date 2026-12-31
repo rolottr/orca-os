@@ -114,9 +114,20 @@ shasum -a 256 -c "$name.iso.sha256"
 kit/tools/verify-release .
 ```
 
-Both checks must pass before you [boot the installer](#boot-the-installer-as-optical-media-or-virtual-usb).
-The second `verify-release` also checks the joined ISO against
-`$name.iso.sha256`.
+Both checks must pass. The second `verify-release` also checks the joined
+ISO against `$name.iso.sha256`. `bin/orcaos-start` takes only Docker and
+QCOW2 files, so boot the ISO from the kit on Linux with QEMU, OVMF (AAVMF
+for arm64), curl and `xorriso`. The installer prepares its private cache
+from the kit's lock files on the first run, which needs about 5 GiB:
+
+```sh
+iso="$PWD/$name.iso"
+(cd kit && python3 -m vm.installer --arch amd64 --state "$HOME/orcaos-installation" --media "$iso")
+```
+
+Use `--arch arm64` for an arm64 ISO. The rest of the
+[installer steps](#boot-the-installer-as-optical-media-or-virtual-usb)
+apply. For Proxmox and other hypervisors, see [the installer ISO](hypervisors.md#installer-iso).
 
 **What to keep.** The VM folder, `~/.orcaos-developer/`, `~/.orcaos-minimal/`
 or `~/.orcaos-vm-NAME/`, holds the SSH key, the pinned host key and receipts.
@@ -887,10 +898,6 @@ guest state outside the source and build context. See [security](security.md).
 
 Passwords stay locked and the installed serial console provides no shell.
 The VM creates its own machine ID, instance UUID and SSH host key.
-On QCOW2 and Docker, an interruption just after `useradd` succeeds but
-before the enrollment marker is written leaves an account that setup
-cannot identify as its own. A retry refuses the existing user. Start a
-fresh guest with a new state directory or volume in that case.
 
 Without a supplied cache, a thin QCOW2 or Docker guest first asks APT which
 locked packages its profile installs, using the control fields in
