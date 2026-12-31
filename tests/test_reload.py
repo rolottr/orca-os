@@ -111,6 +111,13 @@ class PrebuiltReload(unittest.TestCase):
                                                      "org.orcaos.image": self.image}}
         self.starter.docker.edit(engine)
 
+    def test_new_download_does_not_reopen_an_older_local_build(self):
+        code, out = self.starter.run("--download", "orcaos-bbbbbbbbbbbb-amd64-minimal.docker.tar.gz")
+        self.assertNotEqual(code, 0)
+        self.assertIn("without --download (bin/orcaos-start --profile minimal)", out)
+        self.assertIn("--name NEW-NAME", out)
+        self.assertEqual(self.starter.docker.data()["runs"], [])
+
     def test_a_pruned_image_reloads_from_its_folder_then_is_checked(self):
         code, out = self.starter.run("--profile", "minimal")
         self.assertEqual(code, 0, out)

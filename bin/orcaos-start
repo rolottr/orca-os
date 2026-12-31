@@ -394,11 +394,22 @@ def run_restore(state, source, slot, lock, record):
     print(f"Restored into {state}. Start it with: {command}", flush=True)
 
 
-def saved_format(state):
+def saved_format(state, download=None):
     for name in ("initializing.json", "guest.json"):
         file = state/name
         if os.path.lexists(file):
-            record = read(regular(file)).get("download") or {}
+            saved = read(regular(file))
+            record = saved.get("download") or {}
+            if download:
+                revision = record.get("revision") or saved.get("prebuilt", {}).get("build", {}).get("revision")
+                wanted = download["info"]["revision"]
+                slot = state.name.removeprefix(".orcaos-")
+                selector = "--name "+slot[3:] if slot.startswith("vm-") else "--profile "+slot
+                require(revision and revision[:12] == wanted,
+                        f"The saved VM in {state} is from revision {(revision or 'unknown')[:12]}, "
+                        f"but the download is {wanted}. Reopen it without --download "
+                        f"(bin/orcaos-start {selector}), or use --name NEW-NAME with --download "
+                        "to start the new VM beside it.")
             return record.get("format", "docker")
     return None
 
@@ -481,7 +492,7 @@ def main():
             raise ValueError(f"{state} holds files but no VM, for example from a first start that stopped "
                              "before it recorded anything. Nothing was changed. Move the folder aside with "
                              f"{backup.move_aside(state)}, then repeat the same command.")
-        existing = None if fresh else saved_format(state)
+        existing = None if fresh else saved_format(state, download)
         wanted = download["info"]["format"] if download else None
         require(not (existing and wanted and existing != wanted),
                 f"{state} already holds a {existing} VM. Use --name NAME for another VM.")
