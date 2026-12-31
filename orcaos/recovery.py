@@ -75,6 +75,10 @@ def update_tools(args):
                 and pending["plan"]["groups"] == current["plan"]["groups"],
                 "RESUME-OR-ROLLBACK")
         require(not run("dpkg", "--audit"), "CHECKPOINT-REQUIRED")
+        if getattr(args, "sha256", None):
+            # Refuse a pinned manifest the channel does not serve before resuming anything.
+            channel.fetch_manifest(getattr(args, "channel", None), arch=current["plan"]["arch"],
+                                   expected_sha256=args.sha256)
         print("Resuming interrupted tool update...", file=sys.stderr, flush=True)
         apply(current["plan"]["profile"], resume=True, expected=current["generation"], fetch_updates=True)
         resumed = True
