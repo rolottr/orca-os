@@ -222,6 +222,9 @@ def main():
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.dry_run and not (args.action == "update" and args.target == "tools"):
+        # Other actions have no preview. Refuse before anything runs or asks for privileges.
+        parser.error("--dry-run applies only to orcaos update tools")
     guest = ROOT == OPT/"rescue"
     action = args.action
     if guest and action in ("doctor", "export", "import") and os.getuid():
