@@ -92,8 +92,10 @@ jobs:
           (
             cd "$RUNNER_TEMP/kit"
             python3 -B -m unittest discover -t . -s tests -v
-            python3 -IB bin/orcaos plan --arch amd64 --profile profiles/developer.json
-            python3 -IB bin/orcaos plan --arch amd64 --profile profiles/minimal.json
+            for arch in amd64 arm64; do
+              python3 -IB bin/orcaos plan --arch "$arch" --profile profiles/developer.json
+              python3 -IB bin/orcaos plan --arch "$arch" --profile profiles/minimal.json
+            done
           )
       - name: Upload installer kit
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -112,8 +114,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        # Architecture parameter: amd64 only until arm64 release builds land.
-        arch: [amd64]
+        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,12 +128,12 @@ jobs:
   build-profile:
     name: Build ${{ matrix.preset }} (${{ matrix.arch }})
     needs: [prepare, check-pins]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        arch: [amd64]
+        arch: [amd64, arm64]
         preset: [developer, minimal]
     steps:
       - name: Free runner disk space
@@ -144,7 +145,7 @@ jobs:
       - name: Download installer kit
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: kit-${{ matrix.arch }}
+          name: kit-amd64
           path: ${{ runner.temp }}/kit-archive
       - name: Build QCOW2, ISO, and native Docker archive
         env:
@@ -158,14 +159,14 @@ jobs:
           lab="$RUNNER_TEMP/lab"
           mkdir -m 700 "$lab"
           mkdir -m 700 "$lab/src" "$lab/out" "$lab/inputs" "$lab/context"
-          kit="orcaos-${REV12}-${ARCH}.builder.tar.gz"
+          kit="orcaos-${REV12}-amd64.builder.tar.gz"
           tar -xzf "$RUNNER_TEMP/kit-archive/$kit" -C "$lab/src"
           cd "$lab/src"
           test "$(cat REVISION)" = "$REV"
 
           platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
           test "$platform" = "linux/$ARCH"
-          names=$(python3 -B -m vm.release names "$REV" "$PRESET" "$platform")
+          names=$(python3 -B -m vm.release names "$REV" "$PRESET" "$platform" "$ARCH")
           read -r name _ archive tag <<< "$names"
 
           docker build --platform "$platform" --iidfile "$lab/tool.id" - < vm/runner.Dockerfile
@@ -180,10 +181,10 @@ jobs:
             "${box[@]}" --network none -v "$lab/inputs:/inputs:ro" -v "$lab/out:/out" "$tool" "$@"
           }
 
-          fetch download
+          fetch download --arch "$ARCH"
           offline cat /usr/share/orcaos-tools.tsv > "$lab/packages.tsv"
-          offline python3 -m vm.distribute iso --profile "profiles/$PRESET.json"
-          offline python3 -m vm.distribute disk --profile "profiles/$PRESET.json"
+          offline python3 -m vm.distribute iso --arch "$ARCH" --profile "profiles/$PRESET.json"
+          offline python3 -m vm.distribute disk --arch "$ARCH" --profile "profiles/$PRESET.json"
           offline qemu-img check -f qcow2 "/out/$name.qcow2"
           # Free the source Ubuntu media once ISO and disk assembly are complete.
           rm -rf "$lab/inputs"
@@ -191,7 +192,7 @@ jobs:
           cp vm/launch.py vm/keys.py vm/diskcheck.py "$lab/context/"
           cp "$lab/out/$name.qcow2" "$lab/context/base.qcow2"
           cat vm/runner.Dockerfile vm/runtime.Dockerfile | \
-            docker build --provenance=false --platform "$platform" -t "$tag" -f - "$lab/context"
+            docker build --build-arg ORCAOS_ARCH="$ARCH" --provenance=false --platform "$platform" -t "$tag" -f - "$lab/context"
           docker save "$tag" | gzip -n > "$lab/out/$archive"
           docker rmi "$tag" >/dev/null
           rm -rf "$lab/context"
@@ -206,18 +207,18 @@ jobs:
           lab="$RUNNER_TEMP/lab"
           cd "$lab/src"
           platform="linux/$ARCH"
-          names=$(python3 -B -m vm.release names "$REV" "$PRESET" "$platform")
+          names=$(python3 -B -m vm.release names "$REV" "$PRESET" "$platform" "$ARCH")
           read -r name _ archive tag <<< "$names"
           tool=$(cat "$lab/tool.id")
           check=(docker run --rm -i --platform "$platform" --network none --pull=never
                  --cap-drop ALL --security-opt no-new-privileges
                  --user "$(id -u):$(id -g)" -v "$lab/out:/out:ro" "$tool")
 
-          expected_snap=$(python3 -B - "$PRESET" <<'PY'
+          expected_snap=$(python3 -B - "$PRESET" "$ARCH" <<'PY'
           import json, sys
           from pathlib import Path
           from vm.launch import size_mark
-          print(size_mark(json.loads(Path(f"profiles/{sys.argv[1]}.json").read_text())))
+          print(size_mark(json.loads(Path(f"profiles/{sys.argv[1]}.json").read_text()), sys.argv[2]))
           PY
           )
 
@@ -233,11 +234,12 @@ jobs:
           assert snaps == [expected], f"Expected snapshot {[expected]}, got {snaps}"
           PY
 
-          "${check[@]}" sh -s "$name" "$REV" "$PRESET" <<'SH'
+          "${check[@]}" sh -s "$name" "$REV" "$PRESET" "$ARCH" <<'SH'
           set -eu
           name=$1
           rev=$2
           preset=$3
+          arch=$4
           cd /tmp
           qemu-img dd -f qcow2 -O raw bs=1M count=4096 if="/out/$name.qcow2" of=head.raw
           off=$(python3 -c 'import struct
@@ -250,7 +252,8 @@ jobs:
           d = json.load(sys.stdin)
           assert d["commit"] == sys.argv[1], d
           assert d["profile"]["preset"] == sys.argv[2], d
-          ' "$rev" "$preset"
+          assert d["arch"] == sys.argv[3], d
+          ' "$rev" "$preset" "$arch"
           size=$(debugfs -R "stat /etc/machine-id" "$img" 2>/dev/null | grep -m1 -o "Size: [0-9]*")
           test "$size" = "Size: 0"
           host_keys=$(debugfs -R "ls /etc/ssh" "$img" 2>/dev/null | grep -c ssh_host_ || true)
@@ -267,10 +270,11 @@ jobs:
           xorriso -osirrox on -indev "/out/$1.iso" -extract /orcaos/intent.json /tmp/intent.json >/dev/null 2>&1
           cat /tmp/intent.json
           SH
-          python3 -B - "$lab/intent.json" "$REV" "profiles/$PRESET.json" <<'PY'
+          python3 -B - "$lab/intent.json" "$REV" "profiles/$PRESET.json" "$ARCH" <<'PY'
           import json, sys
           from pathlib import Path
           intent = json.loads(Path(sys.argv[1]).read_text())
+          assert intent["arch"] == sys.argv[4], intent
           assert intent["commit"] == sys.argv[2], intent
           assert intent["profile"] == json.loads(Path(sys.argv[3]).read_text()), intent
           PY
@@ -408,14 +412,10 @@ jobs:
           compression-level: 0
 
   stage:
-    name: Stage and verify release (${{ matrix.arch }})
+    name: Stage and verify both architectures
     needs: [prepare, build-profile, build-runner-arm64]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    strategy:
-      fail-fast: true
-      matrix:
-        arch: [amd64]
     steps:
       - name: Free runner disk space
         run: |
@@ -424,46 +424,16 @@ jobs:
             /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           mkdir -m 700 "$RUNNER_TEMP/originals"
           df -h / "$RUNNER_TEMP"
-      - name: Download installer kit
+      - name: Gather kit, guest disks, ISOs and Docker archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: kit-${{ matrix.arch }}
+          pattern: '{kit-amd64,qcow2-*,profile-extras-*,runner-arm64-*}'
           path: ${{ runner.temp }}/originals
-      - name: Download Developer QCOW2
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: qcow2-${{ matrix.arch }}-developer
-          path: ${{ runner.temp }}/originals
-      - name: Download Minimal QCOW2
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: qcow2-${{ matrix.arch }}-minimal
-          path: ${{ runner.temp }}/originals
-      - name: Download Developer ISO and native Docker archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: profile-extras-${{ matrix.arch }}-developer
-          path: ${{ runner.temp }}/originals
-      - name: Download Minimal ISO and native Docker archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: profile-extras-${{ matrix.arch }}-minimal
-          path: ${{ runner.temp }}/originals
-      - name: Download Developer arm64 Docker archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: runner-arm64-${{ matrix.arch }}-developer
-          path: ${{ runner.temp }}/originals
-      - name: Download Minimal arm64 Docker archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: runner-arm64-${{ matrix.arch }}-minimal
-          path: ${{ runner.temp }}/originals
+          merge-multiple: true
       - name: Prepare staging folder, run strict check, and verify ISO reassembly
         env:
           REV: ${{ needs.prepare.outputs.rev }}
           REV12: ${{ needs.prepare.outputs.rev12 }}
-          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           umask 077
@@ -474,7 +444,7 @@ jobs:
           chmod 700 "$originals"
           mkdir -m 700 "$staging" "$kit_dir" "$joined"
 
-          kit="orcaos-${REV12}-${ARCH}.builder.tar.gz"
+          kit="orcaos-${REV12}-amd64.builder.tar.gz"
           tar -xzf "$originals/$kit" -C "$kit_dir"
           test "$(cat "$kit_dir/REVISION")" = "$REV"
 
@@ -489,23 +459,32 @@ jobs:
           assert actual == expected, f"Originals mismatch: actual={actual}, expected={expected}"
           PY
 
-          cp "$originals/"* "$staging/"
-          python3 -B "$kit_dir/tools/release-files" "$staging"
-          python3 -B "$kit_dir/tools/verify-release" --strict --revision "$REV" "$staging"
+          ln "$originals/"* "$staging/"
+          python3 -B "$kit_dir/tools/release-files" --arch amd64 --arch arm64 "$staging"
+          python3 -B "$kit_dir/tools/verify-release" --strict --arch amd64 --arch arm64 --revision "$REV" "$staging"
           (cd "$staging" && sha256sum -c SHA256SUMS)
 
-          for preset in developer minimal; do
-            names=$(cd "$kit_dir" && python3 -B -m vm.release names "$REV" "$preset" "linux/$ARCH")
-            read -r name _ _ _ <<< "$names"
-            cat "$staging/$name.iso.part-"* > "$joined/$name.iso"
-            (cd "$joined" && sha256sum -c "$staging/$name.iso.sha256")
-            cmp "$joined/$name.iso" "$originals/$name.iso"
-            rm -f "$joined/$name.iso"
+          for original in "$originals/"*.iso; do
+            iso=${original##*/}
+            cat "$staging/$iso.part-"* > "$joined/$iso"
+            (cd "$joined" && sha256sum -c "$staging/$iso.sha256")
+            cmp "$joined/$iso" "$original"
+            rm -f "$joined/$iso" "$original"
           done
+          mkdir -m 700 "$RUNNER_TEMP/smoke"
+          ln "$staging/$kit" "$staging/SHA256SUMS" "$staging/orcaos-${REV12}-amd64-minimal.qcow2" "$RUNNER_TEMP/smoke/"
+      - name: Upload staged Minimal boot inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-amd64
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
       - name: Upload staging folder
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-staging-${{ matrix.arch }}
+          name: release-staging
           path: ${{ runner.temp }}/staging
           if-no-files-found: error
           retention-days: 14
@@ -533,7 +512,7 @@ jobs:
       - name: Download staged release files
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-staging-${{ matrix.arch }}
+          name: smoke-amd64
           path: ${{ runner.temp }}/staging
       - name: Boot Minimal QCOW2 once with bin/orcaos-start --download
         env:
@@ -683,7 +662,7 @@ jobs:
       - name: Download staging folder
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-staging-amd64
+          name: release-staging
           path: ${{ runner.temp }}/staging
       - name: Check tag absence and reverify staging folder
         env:
@@ -710,7 +689,7 @@ jobs:
           mkdir -m 700 "$kit_dir"
           tar -xzf "$staging/orcaos-${REV12}-amd64.builder.tar.gz" -C "$kit_dir"
           test "$(cat "$kit_dir/REVISION")" = "$REV"
-          python3 -B "$kit_dir/tools/verify-release" --strict --revision "$REV" "$staging"
+          python3 -B "$kit_dir/tools/verify-release" --strict --arch amd64 --arch arm64 --revision "$REV" "$staging"
           (cd "$staging" && sha256sum -c SHA256SUMS)
           # Record the exact verified upload set from vm.release so nothing is added or dropped before upload.
           python3 -B - "$kit_dir" "$staging" "$REV" > "$RUNNER_TEMP/verified-files.txt" <<'PY'
@@ -743,7 +722,7 @@ jobs:
           staging="$RUNNER_TEMP/staging"
           kit_dir="$RUNNER_TEMP/kit"
           # Recheck staging right before upload and ensure the file set matches the verified list.
-          python3 -B "$kit_dir/tools/verify-release" --strict --revision "$REV" "$staging"
+          python3 -B "$kit_dir/tools/verify-release" --strict --arch amd64 --arch arm64 --revision "$REV" "$staging"
           python3 -B - "$staging" > "$RUNNER_TEMP/current-files.txt" <<'PY'
           import sys
           from pathlib import Path
@@ -764,6 +743,9 @@ jobs:
           min_amd64=$(cd "$kit_dir" && python3 -B -m vm.release names "$REV" minimal linux/amd64 | awk '{print $4}')
           min_arm64=$(cd "$kit_dir" && python3 -B -m vm.release names "$REV" minimal linux/arm64 | awk '{print $4}')
 
+          dev_native_arm64=$(cd "$kit_dir" && python3 -B -m vm.release names "$REV" developer linux/arm64 arm64 | awk '{print $4}')
+          min_native_arm64=$(cd "$kit_dir" && python3 -B -m vm.release names "$REV" minimal linux/arm64 arm64 | awk '{print $4}')
+
           {
             echo "Draft prerelease built by GitHub Actions from commit \`$REV\`."
             echo "Workflow run: $run_url"
@@ -783,18 +765,20 @@ jobs:
             echo "- \`$dev_arm64\`"
             echo "- \`$min_amd64\`"
             echo "- \`$min_arm64\`"
+            echo "- \`$dev_native_arm64\`"
+            echo "- \`$min_native_arm64\`"
             echo ""
             echo "## What was checked in CI"
             echo ""
-            echo "- Pinned downloads (\`tools/check-pins --arch amd64\`, including runner packages)"
+            echo "- Pinned downloads (\`tools/check-pins --arch amd64 --arch arm64\`, including runner packages)"
             echo "- Reproducible kit export (exported twice, compared byte-for-byte) and unit tests inside the extracted kit"
             echo "- Original QCOW2, ISO, and native amd64 + arm64 Docker archive checks"
             echo "- \`tools/release-files\`, \`tools/verify-release --strict\`, \`sha256sum -c SHA256SUMS\`, and ISO part reassembly"
-            echo "- One KVM boot smoke check of the Minimal QCOW2 disk via \`bin/orcaos-start --download\` to \`ORCAOS READY\` and clean poweroff"
+            echo "- One KVM boot smoke check of the Minimal amd64 QCOW2 disk via \`bin/orcaos-start --download\` to \`ORCAOS READY\` and clean poweroff"
             echo ""
             echo "## Not yet run by the workflow (review and update before publishing)"
             echo ""
-            echo "- Developer QCOW2 boot, amd64 Docker archive boots, ISO install boots, and planned \`sudo reboot\` checks"
+            echo "- Developer amd64 QCOW2 boot on Linux KVM (required before publishing), ARM64 QCOW2 boots, Docker boots, ISO install boots and planned \`sudo reboot\` checks"
             echo "- \`runner-arm64\` Docker archive boots on an ARM64 engine"
             echo "- Additional qualification items (backup/restore, private cache, NoCloud, Tailscale, etc.)"
             echo ""

@@ -91,17 +91,24 @@ orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2 --
 ## Install the alpha
 
 Open the [0.0.1b release](https://github.com/rolottr/orca-os/releases/tag/0.0.1b)
-and download three files into one empty folder: the **installer kit**,
-**SHA256SUMS** and the format for your chosen profile. For a new hypervisor
-import, follow the linked build and enrollment instructions in the table.
+and download the shared **installer kit** (`-amd64.builder.tar.gz` for both
+architectures), **SHA256SUMS** and the files for your profile and guest
+architecture into one empty folder. Both profiles have `amd64` and `arm64`
+downloads. The shared `orcaos-tools.json` is for guest tool updates.
 
 | If you want to… | Choose |
 | --- | --- |
-| Run a VM through Docker on macOS, Windows or Linux | **Docker/QEMU** for your engine’s architecture, AMD64 or ARM64. Both run an x86-64 guest. |
-| Run a VM directly on Linux | **QCOW2**. Install QEMU for x86-64, `qemu-img` and Ubuntu’s OVMF firmware first. |
+| Run a VM through Docker on macOS, Windows or Linux | **Docker/QEMU** with `amd64` or `arm64` matching your engine. Use `amd64.runner-arm64` for an x86-64 guest on ARM64. |
+| Run a VM directly on Linux | **QCOW2** for your CPU. Install QEMU, `qemu-img` and OVMF (amd64) or AAVMF (arm64). |
 | Import a new build into your own VM | **QCOW2 or ISO**. Earlier bundled QEMU builds were boot-tested. [Proxmox](docs/proxmox.md) and [other hypervisors](docs/hypervisors.md) are documentation-based, with unit tests only. |
-| Install onto a blank virtual disk | **Bootable ISO**. See the [installer guide](docs/distribution.md#boot-the-installer-as-optical-media-or-virtual-usb). |
+| Install onto a blank virtual disk | **Bootable ISO**. Get every `.iso.part-*` and the `.iso.sha256` for your image. See the [installer guide](docs/distribution.md#boot-the-installer-as-optical-media-or-virtual-usb). |
 | Build a native ARM64 guest from source | Use [ARM64 build instructions](docs/distribution.md) for Docker, QCOW2 or ISO, or the [Apple Virtualization guide](docs/setup-by-hand.md) on Apple silicon. |
+
+On ARM64 Linux, use the arm64 files for KVM acceleration. One ARM64
+Developer Docker start on Docker Desktop for Mac reached `ORCAOS READY`
+in about 13 minutes under software emulation (no KVM). ARM64 Minimal,
+the ARM64 ISO and KVM on ARM64 Linux have not been tested. For speed on
+Apple silicon, use [Apple Virtualization](docs/setup-by-hand.md).
 
 For Docker or direct QCOW2, check and unpack the kit in that folder and start the download. Use Python 3.9+, the OpenSSH client and, for the Docker format, a
 local Docker engine. `<rev12>` is the 12-character revision in the file names.

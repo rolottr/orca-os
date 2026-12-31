@@ -139,19 +139,18 @@ the workflow token: every build and verification job runs with
    - **Pins:** runs `tools/check-pins` for the frozen commit, including the
      dated snapshot and pinned packages in [vm/runner.Dockerfile](../vm/runner.Dockerfile).
    - **Native builds and original checks:** builds Developer and Minimal in
-     separate jobs so each job stays within runner disk and time limits
-     (`ubuntu-24.04` for the QCOW2, ISO and amd64 Docker archive;
-     `ubuntu-24.04-arm` for the native `runner-arm64` Docker archive), and
-     runs the QCOW2, ISO and Docker archive checks from step 6 on every
-     original.
+     separate jobs on `ubuntu-24.04` for amd64 and `ubuntu-24.04-arm` for
+     arm64. Each builds a QCOW2, ISO and matching Docker archive. ARM64
+     runners also package the amd64 disks for ARM64 engines. Each job
+     checks its originals as in step 6.
    - **Staging:** generates `orcaos-tools.json` with the frozen kit's
-     `tools/update-manifest`, checks all ten originals against
+     `tools/update-manifest`, checks all 16 originals against
      `vm.release.published()`, runs `tools/release-files`,
      `tools/verify-release --strict`, `sha256sum -c SHA256SUMS` and ISO
      part reassembly against the original ISOs, and uploads the staging
      folder as a workflow artifact.
    - **Boot smoke check:** uses `/dev/kvm` on `ubuntu-24.04` to boot a copy
-     of the staged Minimal QCOW2 once with `bin/orcaos-start --download`,
+     of the staged Minimal amd64 QCOW2 once with `bin/orcaos-start --download`,
      waits for `ORCAOS READY` within a hard time limit, and powers off
      cleanly.
    - **Draft prerelease and provenance:** verifies that neither the tag nor
@@ -224,8 +223,9 @@ fix it on `main`, then start again from step 1.
    file must be `REV`.
 5. **Build every format for both profiles.** Work from the extracted kit
    in a private lab folder as the [distribution guide](distribution.md)
-   describes, once with `preset=developer` and once with `preset=minimal`.
-   `python3 -B -m vm.release names REV PRESET PLATFORM` prints each file
+   describes, once per combination of `preset` (developer, minimal) and
+   `arch` (amd64, arm64). Use a fresh lab each time.
+   `python3 -B -m vm.release names REV PRESET PLATFORM ARCH` prints each file
    name and Docker tag. Run only these blocks of the guide:
    - "Acquire dependencies and build offline": the tool image, `fetch
      download`, the `iso` and `disk` lines and `qemu-img check`. Skip the
@@ -242,62 +242,27 @@ fix it on `main`, then start again from step 1.
    - Skip "Optional private cache" (the cache ISO) and the USB image of
      "Boot the installer": neither is published.
 
-   Build `.runner-arm64.docker.tar.gz` on a native `linux/arm64` engine.
-   Build `.docker.tar.gz` on a native `linux/amd64` engine if you have
-   one. On an arm64 engine, such as Docker Desktop on Apple silicon, it may
-   be built under emulation instead, with the platform set by hand rather
-   than read from `docker version`. The snippet fills its own context
-   folder for the preset, so it does not depend on an earlier `cp`:
-
-   ```bash
-   platform=linux/amd64
-   names=$(python3 -B -m vm.release names "$rev" "$preset" "$platform")
-   read -r name _ archive tag <<< "$names"
-   context="$lab/context-$preset-amd64"
-   mkdir "$context"
-   cp vm/launch.py vm/keys.py vm/diskcheck.py "$context/"
-   cp "$lab/out/$name.qcow2" "$context/base.qcow2"
-   cat vm/runner.Dockerfile vm/runtime.Dockerfile | \
-     docker build --provenance=false --platform "$platform" -t "$tag" -f - "$context"
-   docker save "$tag" | gzip -n > "$lab/out/$archive"
-   ```
-
-   An archive built this way must then pass the required boot in step 10
-   on a native `linux/amd64` engine before the release is tagged. This is
-   only about building: users never run the x86-64 container under
-   emulation.
+   Package each disk on a native engine of the same architecture.
+   For both amd64 disks, also run the packaging block on a native
+   `linux/arm64` engine with `arch=amd64`, `platform=linux/arm64` and the
+   same disk and kit to make the `.runner-arm64.docker.tar.gz` archives.
 
    Generate the guest tool-update manifest from the frozen commit's pins with
    `tools/update-manifest "$lab/out/orcaos-tools.json"` (check it with
    `tools/update-manifest --verify "$lab/out/orcaos-tools.json"`).
 
-   A complete release has these ten files and no others:
-   - one kit, `orcaos-<rev12>-amd64.builder.tar.gz`;
-   - one tool update manifest, `orcaos-tools.json`;
-   - for each of the bases `orcaos-<rev12>-amd64` (Developer) and
-     `orcaos-<rev12>-amd64-minimal` (Minimal): `.qcow2`, `.iso`,
-     `.docker.tar.gz` and `.runner-arm64.docker.tar.gz`.
+   Collect these **16 originals** in a private folder.
 
-   Copy those ten files, and nothing else, into a private originals
-   folder. Keep personal profiles, the private cache, receipts, keys and
-   lab state out of it. The originals are never changed after this step.
+   - One shared kit, `orcaos-<rev12>-amd64.builder.tar.gz`, and one
+     `orcaos-tools.json` covering both architectures.
+   - For each of `orcaos-<rev12>-amd64`, `orcaos-<rev12>-amd64-minimal`,
+     `orcaos-<rev12>-arm64` and `orcaos-<rev12>-arm64-minimal`, include
+     `.qcow2`, `.iso` and `.docker.tar.gz`. The unsuffixed profile is Developer.
+   - For each amd64 base, also include `.runner-arm64.docker.tar.gz`.
 
-   **Adding ARM64 files.** To include native ARM64 builds in a release,
-   repeat the disk, ISO and `linux/arm64` Docker packaging steps with
-   `--arch arm64` (using `python3 -B -m vm.release names "$rev" "$preset"
-   linux/arm64 arm64` and `--build-arg ORCAOS_ARCH=arm64` on `docker build`).
-   That adds six files alongside the same installer kit, for 15 originals
-   in all: for each of `orcaos-<rev12>-arm64` (Developer) and
-   `orcaos-<rev12>-arm64-minimal` (Minimal), `.qcow2`, `.iso` and
-   `.docker.tar.gz` (tag `orcaos:<rev12>-arm64[-minimal]`, platform
-   `linux/arm64`, snapshot mark `orcaos-size-developer-16384-arm64` or
-   `orcaos-size-minimal-8192-arm64`). Pass `--arch amd64 --arch arm64`
-   (or `--arch arm64` for an ARM64-only test release) to both
-   `tools/release-files` in step 7 and `tools/verify-release --strict` in
-   steps 9 and 11. On ARM64 Linux, the `arm64` QCOW2 and Docker image use
-   KVM when `/dev/kvm` is usable; on macOS Docker Desktop there is no
-   `/dev/kvm` in the Linux engine VM, so Docker/QEMU uses TCG software
-   emulation there.
+   Keep personal profiles, private caches, receipts, keys and lab state
+   out of this folder. Leave the originals unchanged. Both staging and
+   strict verification default to `--arch amd64 --arch arm64`.
 6. **Check the originals.** For each file, check the facts below. The
    QCOW2 and ISO commands run in the tool image the distribution guide
    builds in step 5, with the originals folder from step 5 mounted
@@ -314,8 +279,8 @@ fix it on `main`, then start again from step 1.
    - QCOW2: `"${check[@]}" qemu-img check -f qcow2 /out/$name.qcow2` reports
      no errors, and `"${check[@]}" qemu-img snapshot -l /out/$name.qcow2` lists
      exactly one snapshot, `orcaos-size-developer-16384` for Developer or
-     `orcaos-size-minimal-8192` for Minimal. The disk records `REV` and
-     its preset and is a clean snapshot: an empty machine ID, no SSH host
+     `orcaos-size-minimal-8192` for Minimal. Append `-arm64` to each mark for an
+     ARM64 guest. The disk records `REV`, its architecture and its preset and is a clean snapshot: an empty machine ID, no SSH host
      keys, no `instance.json` and no home folder.
 
      ```bash
@@ -329,7 +294,7 @@ fix it on `main`, then start again from step 1.
      print(struct.unpack_from("<Q", e, 32)[0]*512)')
      img="head.raw?offset=$off"
      debugfs -R "cat /etc/orcaos/distribution.json" "$img" 2>/dev/null | python3 -c 'import json, sys
-     d = json.load(sys.stdin); print("commit", d["commit"], "preset", d["profile"]["preset"])'
+     d = json.load(sys.stdin); print("commit", d["commit"], "arch", d["arch"], "preset", d["profile"]["preset"])'
      debugfs -R "stat /etc/machine-id" "$img" 2>/dev/null | grep -m1 -o "Size: [0-9]*"
      debugfs -R "ls /etc/ssh" "$img" 2>/dev/null | grep -c ssh_host_ || true
      debugfs -R "ls /etc/orcaos" "$img" 2>/dev/null | grep -c instance.json || true
@@ -338,7 +303,7 @@ fix it on `main`, then start again from step 1.
      EOF
      ```
 
-     Expect `commit REV preset PRESET`, `Size: 0`, two zero counts and a
+     Expect `commit REV arch ARCH preset PRESET`, `Size: 0`, two zero counts and a
      `/home` with only `.` and `..`.
    - ISO: the installer media records `REV` and the profile file
      unchanged.
@@ -348,7 +313,7 @@ fix it on `main`, then start again from step 1.
        /tmp/intent.json >/dev/null 2>&1 && cat /tmp/intent.json' - "$name"
      ```
 
-     Expect `"commit": "REV"` and a `profile` equal to
+     Expect `"commit": "REV"`, `"arch": "ARCH"` and a `profile` equal to
      `profiles/PRESET.json`.
    - Docker archive: read its tag and platform from the archive itself, on
      the host, and check that its `/opt/base.qcow2` is the checked QCOW2
@@ -374,12 +339,12 @@ fix it on `main`, then start again from step 1.
      EOF
      ```
 
-     Expect the tag `vm.release names` prints, `linux/amd64` for
+     Expect the tag `vm.release names` prints, `linux/ARCH` for the native
      `.docker.tar.gz` and `linux/arm64` for `.runner-arm64.docker.tar.gz`,
      and `base matches True`. Do not compare `docker image inspect` sizes:
      Docker Desktop reports the compressed size for an image of another
      platform and the unpacked size for a native one.
-7. **Prepare the upload folder.** Copy the ten originals into a new,
+7. **Prepare the upload folder.** Copy the 16 originals into a new,
    empty private staging folder. `tools/release-files` splits each ISO in
    the staging folder and removes the whole ISO there, so the originals
    stay in their own folder. Run `tools/release-files STAGING`. It refuses
@@ -399,7 +364,7 @@ fix it on `main`, then start again from step 1.
 
    This maintainer check takes the revision from the clone or kit (or
    `--revision REV`). It fails unless `SHA256SUMS` lists exactly the
-   files of that revision, which are the kit, `orcaos-tools.json`, both disks, the four Docker
+   files of that revision, which are the kit, `orcaos-tools.json`, all four disks, the six Docker
    archives, each ISO's `.sha256` and its parts from `part-aa` on in order;
    every listed file is present and matches, so none is skipped; the parts
    of each ISO join to its `.sha256` digest; and the folder holds nothing

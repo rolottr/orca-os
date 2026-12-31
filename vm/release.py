@@ -394,7 +394,7 @@ def check_release(folder, data, revision, signed, arches=ARCHES):
             + ". Check that this folder and this checkout are the same frozen release commit.")
     missing = sorted(uploads - set(listed_names))
     require(not missing, f"{SUMS} does not list these files of release {rev12}: "+", ".join(missing)
-            + ". Prepare the folder again with tools/release-files from all nine built files.")
+            + ". Prepare the folder again with tools/release-files from the complete set of originals.")
     suffixes = [a+b for a in "abcdefghijklmnopqrstuvwxyz" for b in "abcdefghijklmnopqrstuvwxyz"]
     for iso, parts in sorted(isos.items()):
         require(parts == [f"{iso}.part-{s}" for s in suffixes[:len(parts)]],

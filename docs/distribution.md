@@ -1,7 +1,7 @@
-# Build and run the amd64 preview
+# Build and run the amd64 and arm64 downloads
 
 For the [0.0.1b Alpha downloads](https://github.com/rolottr/orca-os/releases/tag/0.0.1b),
-choose the installer kit and the disk, ISO or Docker archive for your profile,
+choose the installer kit and the disk, ISO or Docker archive for your profile and architecture,
 then [start the download](#start-a-download). To build locally with tools already installed, use the **private preinstalled image** below.
 For a custom installer
 ISO, a portable source archive, a custom username or a thin disk without
@@ -20,6 +20,14 @@ kit/bin/orcaos-start --download orcaos-<rev12>-amd64.docker.tar.gz
 kit/bin/orcaos-start --download orcaos-<rev12>-amd64-minimal.qcow2 --name lab
 ```
 
+The shared kit keeps its `-amd64.builder.tar.gz` name. For ARM64 Linux,
+replace `amd64` in the disk or Docker archive name with `arm64` to use KVM
+where available. One ARM64 Developer guest on Docker Desktop for Mac
+reached `ORCAOS READY` in 805 seconds (about 13 minutes) under software
+emulation. ARM64 Minimal, ISO and Linux KVM boots remain untested. For
+hardware acceleration on Apple silicon use the separate
+[Apple Virtualization setup](setup-by-hand.md).
+
 The starter does the following, and stops with an explanation on any mismatch.
 
 - **Checks the download.** It needs the original release file name, an
@@ -27,8 +35,7 @@ The starter does the following, and stops with an explanation on any mismatch.
   next to the file. Pass `--sums FILE` if the list is elsewhere.
 - **Docker archive.** It checks the archive against the engine architecture
   and checks the engine's RAM and CPUs before import. On ARM64 use
-  `amd64.runner-arm64` for the published x86-64 guest or build a native
-  `arm64` guest from source. The starter imports the archive with `docker load`,
+  `arm64` for an ARM64 guest or `amd64.runner-arm64` for x86-64. The starter imports the archive with `docker load`,
   tags the image for this VM, creates an SSH key in the VM folder and a
   named volume for the disk, and runs the container with the profile’s
   limits: 4 CPUs and 18 GiB for Developer, 2 CPUs and 10 GiB for Minimal. It
@@ -399,8 +406,8 @@ tar, gzip, cmp, split, grep, cut and `shasum` (Perl Digest::SHA on Linux).
 Allow 30 GiB free in the private workspace plus Docker storage for images
 and volumes. The disk builder stages its raw image and filesystem in the
 output directory. Allow additional room for VM state. The Developer launches
-below use 4 vCPUs, 16 GiB RAM plus host overhead, SSE4.2 and a 64 GiB
-growable disk. Use a current RTC. The guest is x86-64 only. The Docker
+below use 4 vCPUs, 16 GiB RAM plus host overhead, and a 64 GiB growable
+disk. Use a current RTC and, for x86-64, SSE4.2. The Docker
 engine must run Linux natively on amd64 or ARM64.
 The launcher uses KVM automatically when `/dev/kvm` is usable, which needs a
 Linux host matching the guest architecture (`x86-64` for `amd64`, `ARM64` for
@@ -408,7 +415,7 @@ Linux host matching the guest architecture (`x86-64` for `amd64`, `ARM64` for
 Otherwise it prints that it is using software emulation, which is several
 times slower. On macOS Docker Desktop, the Linux engine VM has no `/dev/kvm`,
 so Docker/QEMU uses software emulation even for an `arm64` guest.
-Pass `--arch arm64` to `vm.distribute`, `vm.release names`, `vm.installer`
+Pass `--arch arm64` to `vm.distribute`, `vm.installer`
 or `vm/launch.py` (when the base disk is not already marked for `arm64`), and
 `--build-arg ORCAOS_ARCH=arm64` when packaging an `arm64` Docker runtime. `--accel kvm` refuses to start without KVM and `--accel tcg`
 always emulates. Under emulation the guest waits longer before it gives up:
@@ -434,7 +441,8 @@ lab=$(mktemp -d "$HOME/orcaos.XXXXXXXX")
 mkdir "$lab"/{src,out,inputs,context}
 rev=$(git rev-parse --verify HEAD)
 preset=developer                  # or minimal
-names=$(python3 -B -m vm.release names "$rev" "$preset" linux/amd64)
+arch=amd64                        # or arm64
+names=$(python3 -B -m vm.release names "$rev" "$preset" "linux/$arch" "$arch")
 read -r name kit _ _ <<< "$names"
 tools/export "$lab/out/$kit" > "$lab/builder.sha256"
 (cd "$lab/out" && shasum -a 256 -c "$lab/builder.sha256")
@@ -442,11 +450,11 @@ tar -xzf "$lab/out/$kit" -C "$lab/src"
 cd "$lab/src"
 test "$(cat REVISION)" = "$rev"
 python3 -B -m unittest discover -t . -s tests
-python3 -IB bin/orcaos plan --arch amd64 --profile "profiles/$preset.json"
+python3 -IB bin/orcaos plan --arch "$arch" --profile "profiles/$preset.json"
 ```
 
-`$name` is `orcaos-<rev12>-amd64` for Developer and
-`orcaos-<rev12>-amd64-minimal` for Minimal. The disk is `$name.qcow2` and the
+`$name` is `orcaos-<rev12>-<arch>` for Developer and
+`orcaos-<rev12>-<arch>-minimal` for Minimal. The disk is `$name.qcow2` and the
 ISO `$name.iso`. The kit `$kit` and the optional private cache are the same
 for both profiles.
 
@@ -488,10 +496,10 @@ fetch() {
 offline() {
   "${box[@]}" --network none -v "$lab/inputs:/inputs:ro" -v "$lab/out:/out" "$tool" "$@"
 }
-fetch download
+fetch download --arch "$arch"
 offline cat /usr/share/orcaos-tools.tsv > "$lab/packages.tsv"
-offline python3 -m vm.distribute iso --profile "profiles/$preset.json"
-offline python3 -m vm.distribute disk --profile "profiles/$preset.json"
+offline python3 -m vm.distribute iso --arch "$arch" --profile "profiles/$preset.json"
+offline python3 -m vm.distribute disk --arch "$arch" --profile "profiles/$preset.json"
 offline qemu-img check -f qcow2 "/out/$name.qcow2"
 ```
 
@@ -500,7 +508,7 @@ even when you skip Docker runtime packaging. In a fresh workspace replace
 the `iso` line above with these commands and skip the disk steps.
 
 ```bash
-offline python3 -m vm.distribute iso --profile "profiles/$preset.json" > "$lab/out/SHA256SUMS"
+offline python3 -m vm.distribute iso --arch "$arch" --profile "profiles/$preset.json" > "$lab/out/SHA256SUMS"
 (cd "$lab/out" && shasum -a 256 -c SHA256SUMS)
 ```
 
@@ -547,7 +555,7 @@ Never publish it.
 
 ```bash
 fetch acquire
-offline python3 -m vm.distribute cache > "$lab/cache.sha256"
+offline python3 -m vm.distribute cache --arch "$arch" > "$lab/cache.sha256"
 (cd "$lab/out" && shasum -a 256 -c "$lab/cache.sha256")
 cache="${kit%.builder.tar.gz}.cache.iso"
 ```
@@ -571,7 +579,7 @@ both images read-only and never attach a host disk.
 For optical media run
 
 ```bash
-python3 -m vm.installer --state "$lab/installation" --media "$lab/out/$name.iso"
+python3 -m vm.installer --arch "$arch" --state "$lab/installation" --media "$lab/out/$name.iso"
 ```
 
 For a virtual USB drive, make a verified image file and run
@@ -580,7 +588,7 @@ For a virtual USB drive, make a verified image file and run
 sum=$(shasum -a 256 "$lab/out/$name.iso" | cut -d' ' -f1)
 offline stick/flash.sh "/out/$name.iso" --scratch /out --sha256 "$sum" --image-file usb.img
 cmp "$lab/out/$name.iso" "$lab/out/usb.img"
-python3 -m vm.installer --state "$lab/installation" --media "$lab/out/usb.img" --usb
+python3 -m vm.installer --arch "$arch" --state "$lab/installation" --media "$lab/out/usb.img" --usb
 ```
 
 The default menu entry runs diagnostics. Select **Install on blank virtual disk**
@@ -600,7 +608,7 @@ Keep the whole state directory. Use this same command on subsequent boots.
 KVM is used automatically when available.
 
 ```bash
-python3 -m vm.installer --state "$lab/installation"
+python3 -m vm.installer --arch "$arch" --state "$lab/installation"
 ```
 
 The installed guest enrolls the public key automatically. Use
@@ -657,18 +665,18 @@ that built them.
 For manual packaging, start with a fresh context containing only the
 launcher, key and disk check helpers and clean base.
 The QEMU process must run on the Docker engine’s native Linux platform.
-Use `linux/arm64` on Apple silicon and `linux/amd64` on x86-64. In both
-cases QEMU runs the same x86-64 guest. For custom builds, match the
+Use `linux/arm64` on Apple silicon and `linux/amd64` on x86-64. An ARM64
+guest needs an ARM64 engine. For custom builds, match the
 [guest size and container limits](#choose-the-guest-size). The container runs as UID
 1000. The guest handles downloads on first boot.
 
 ```bash
 cp vm/launch.py vm/keys.py vm/diskcheck.py "$lab/context/"
 cp "$lab/out/$name.qcow2" "$lab/context/base.qcow2"
-names=$(python3 -B -m vm.release names "$rev" "$preset" "$platform")
+names=$(python3 -B -m vm.release names "$rev" "$preset" "$platform" "$arch")
 read -r _ _ archive tag <<< "$names"
 cat vm/runner.Dockerfile vm/runtime.Dockerfile | \
-  docker build --provenance=false --platform "$platform" -t "$tag" -f - "$lab/context"
+  docker build --build-arg ORCAOS_ARCH="$arch" --provenance=false --platform "$platform" -t "$tag" -f - "$lab/context"
 docker save "$tag" | gzip -n > "$lab/out/$archive"
 artifacts=("$kit" "$name.qcow2" "$archive")
 if [[ -f $lab/out/$name.iso ]]; then artifacts+=("$name.iso"); fi
@@ -679,10 +687,11 @@ docker load -i "$lab/out/$archive"
 This `SHA256SUMS` is for your own test build. A release folder is
 prepared with `tools/release-files` instead (see [releasing](releasing.md)).
 
-The tag is `orcaos:<rev12>-amd64` for Developer and
-`orcaos:<rev12>-amd64-minimal` for Minimal, with `-runner-arm64` added on
-ARM64 engines. The archive is `$name.docker.tar.gz`, or
-`$name.runner-arm64.docker.tar.gz` on ARM64. The starter reads the profile
+For matching architectures the tag is `orcaos:<rev12>-<arch>` for Developer or
+`orcaos:<rev12>-<arch>-minimal` for Minimal, and the archive is
+`$name.docker.tar.gz`. Only an amd64 guest on an ARM64 engine adds
+`-runner-arm64` to the tag and uses `$name.runner-arm64.docker.tar.gz`.
+The starter reads the profile
 and platform from these names, so keep them. Build the portable
 `$name.docker.tar.gz` for amd64 users on a native `linux/amd64` engine. The
 separate `$name.runner-arm64.docker.tar.gz` requires a native ARM64 engine. To switch platforms, use the same verified
@@ -692,7 +701,7 @@ Keep locally generated archives private. For a downloaded Docker archive,
 check it with `tools/verify-release` first. After `docker load`, set `lab`
 to the absolute workspace path, `rev` to the 12-character revision in the
 archive's file name and `tag` to the tag `docker load` printed. It matches
-the tag `python3 -B -m vm.release names "$rev" PRESET PLATFORM` prints for
+the tag `python3 -B -m vm.release names "$rev" PRESET PLATFORM ARCH` prints for
 the profile and engine in the file name. Run the following commands in Bash from the
 extracted installer kit (`cd "$lab/src"`) so Python can import `vm.keys`.
 
@@ -755,7 +764,7 @@ docker run --rm -i --network=none "${safe[@]}" -v "$volume-cache:/state" --entry
 "${run[@]}" -v "$volume-cache:/inputs:ro" "$tag" --cache /inputs/cache.iso
 ```
 
-Only on native Linux x86-64 with KVM, add `--device=/dev/kvm --group-add "$(stat -c %g /dev/kvm)"`
+On Linux with KVM and matching guest and host architectures, add `--device=/dev/kvm --group-add "$(stat -c %g /dev/kvm)"`
 before the image. The launcher then uses KVM automatically. `bin/orcaos-start`
 adds these options itself when a quick probe shows the engine can use them.
 Never grant privileged mode. Named
