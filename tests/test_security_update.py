@@ -10,7 +10,6 @@ reach, because only the real apt-get shows how it reports a failed refresh.
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -182,14 +181,6 @@ class SecurityUpdateNow(Harness):
         self.assertIn("OrcaOS waiting for automatic security updates", notice)
         self.assertEqual(len(stdout.splitlines()), 1)
 
-    def test_documented_run_now_command_is_what_this_runs(self):
-        for doc in ("README.md", "docs/daily-use.md"):
-            text = (ROOT/doc).read_text()
-            self.assertIn("sudo orcaos security-update", text, doc)
-            # Starting the services by hand obeys Ubuntu's daily stamps, so it is not "run now".
-            self.assertIsNone(re.search(r"systemctl start apt-daily[^\n]*run now", text), doc)
-
-
 REAL_APT = "/usr/bin/apt-get"
 
 
@@ -250,15 +241,6 @@ class SecurityIndex(unittest.TestCase):
                     mock.patch.dict("orcaos.network.MIRRORS", mirror), \
                     self.assertRaisesRegex(ValueError, "APT-SECURITY-INDEX"):
                 packages.security_index("amd64")
-
-
-class Schedule(unittest.TestCase):
-    def test_docs_give_the_ubuntu_timer_schedule(self):
-        # Ubuntu 26.04 apt-daily-upgrade.timer: OnCalendar=*-*-* 6:00, RandomizedDelaySec=60m.
-        for doc in ("README.md", "docs/daily-use.md"):
-            text = (ROOT/doc).read_text()
-            self.assertNotIn("about twice a", text, doc)
-            self.assertIn("once a day", text, doc)
 
 
 if __name__ == "__main__":

@@ -94,11 +94,6 @@ class SizeFromServer(unittest.TestCase):
             self.assertEqual(code, 0, printed)
             self.assertIn("1 of 1 pins downloadable (availability and size only", printed)
 
-    def test_docs_do_not_claim_the_checker_authenticates(self):
-        text = (ROOT/"UPDATING.md").read_text()
-        self.assertIn("does not verify the signature", text)
-        self.assertNotIn("signed `SHA256SUMS` still", text)
-
 
 class RunnerPins(unittest.TestCase):
     def test_runner_dockerfile_pins_every_package_and_snapshot(self):

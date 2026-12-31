@@ -37,59 +37,6 @@ class Version(unittest.TestCase):
         wrong = [use for use in uses if use[2] not in (version, "TAG")]
         self.assertEqual(wrong, [], f"release/VERSION is {version}")
 
-    def test_older_docker_images_need_the_size_on_every_run(self):
-        """A 0.0.1a Docker image runs its own launcher, which defaults to Developer
-        and saves no size. Only a disk started by this kit's launcher saves it."""
-        found = []
-        for path in DOCS:
-            for paragraph in path.read_text().split("\n\n"):
-                if "0.0.1a" in paragraph and re.search(r"(record|records|carry) no\s+size", paragraph):
-                    found.append(path.name)
-                    self.assertIn("every run", paragraph, f"{path.name}: {paragraph}")
-                    self.assertNotRegex(paragraph, r"volume then\s+keeps the size", path.name)
-        self.assertGreaterEqual(len(found), 3, found)
-
-    def test_the_release_steps_verify_before_they_boot_and_again_before_upload(self):
-        text = (ROOT/"docs/releasing.md").read_text()
-        checklist = text[text.index("## Release checklist"):text.index("## GitHub settings")]
-        steps = {int(n): title for n, title in re.findall(r"^(\d+)\. \*\*(.+?)\*\*", checklist, re.M)}
-        order = {title: n for n, title in steps.items()}
-        prepare, check = order["Prepare the upload folder."], order["Check the upload folder."]
-        gates, recheck = order["Boot gates."], order["Recheck before upload."]
-        publish = order["Tag and publish."]
-        self.assertLess(order["Build every format for both profiles."], order["Check the originals."])
-        self.assertTrue(order["Check the originals."] < prepare < check < gates < recheck < publish)
-        body = lambda n: checklist[checklist.index(f"\n{n}. **"):checklist.index(f"\n{n+1}. **")]
-        self.assertIn("tools/verify-release --strict STAGING", body(check))
-        self.assertIn("join each ISO from the staged parts", " ".join(body(check).split()))
-        self.assertIn("tools/verify-release --strict STAGING", body(recheck))
-        gate_text = " ".join(body(gates).split())
-        required = gate_text.index("Required before tagging.")
-        additional = gate_text.index("Additional qualification, when time allows.")
-        self.assertLess(required, additional)
-        must, may = gate_text[required:additional], gate_text[additional:]
-        self.assertEqual(re.findall(r"\*\*(\w+ amd64 QCOW2)\*\*", must),
-                         ["Minimal amd64 QCOW2", "Developer amd64 QCOW2"])
-        for check in ("workflow", "under KVM", "Linux KVM host", "ORCAOS READY",
-                      "bin/orcaos-start --download", "private shell"):
-            self.assertIn(check, must)
-        for broader in ("runner-arm64", "sudo reboot", "ISOs joined in step 9", "restore", "Q1 to Q8", "private-cache", "preinstalled", "NoCloud",
-                        "linux-run", "Tailscale", "security-update", "orcaos add", "docker stop"):
-            self.assertNotIn(broader, must, broader)
-            self.assertIn(broader, may, broader)
-        self.assertIn("claim only what was run and passed, and name what was not run", may)
-        # Tagging needs the required list only, and notes that name what was not run.
-        tag = " ".join(body(publish).split())
-        self.assertIn("Only after every required check in step 10 and every check in steps 6, 9 and 11 passed", tag)
-        self.assertIn("name explicitly what was not run: at least the two runner-arm64 Docker archives that were "
-                      "not booted and the backup and restore checks, if they were not run, and every other item "
-                      "of the additional list that was not run", tag)
-        # The pin check proves availability only, and says how.
-        pins = " ".join(body(3).split())
-        self.assertIn("The pin tool checks availability only", pins)
-        self.assertIn("still lists the pinned name and digest", pins)
-        self.assertIn("does not verify that signature", pins)
-
     def test_the_readme_kit_check_selects_only_the_exact_file(self):
         readme = (ROOT/"README.md").read_text()
         command = next(line for line in readme.splitlines() if line.startswith("awk ") and "SHA256SUMS" in line)

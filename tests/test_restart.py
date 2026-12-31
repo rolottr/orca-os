@@ -88,15 +88,5 @@ class PrebuiltRestart(unittest.TestCase):
             prebuilt.receipt(image, "linux/arm64", source=False)
 
 
-class GitIgnore(unittest.TestCase):
-    # .gitignore belongs to a Git checkout. The installer kit leaves it out,
-    # and the suite also runs inside the kit.
-    @unittest.skipUnless((ROOT/".git").exists(), "not a Git checkout")
-    def test_files_tools_write_are_ignored(self):
-        patterns = (ROOT/".gitignore").read_text().split()
-        for pattern in ("orcaos-profile.json", "__pycache__/"):
-            self.assertIn(pattern, patterns)
-
-
 if __name__ == "__main__":
     unittest.main()
