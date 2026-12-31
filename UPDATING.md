@@ -141,7 +141,7 @@ To see which installed tools have a newer version on the release channel, run wi
 orcaos update check
 ```
 
-`orcaos doctor` also reports available tool updates in one informational line under `tool_updates` without marking the guest unhealthy.
+`orcaos doctor` also reports available tool updates in one informational line under `tool_updates` without marking the guest unhealthy. To do so it contacts the update channel on every run, see [what leaves the VM](docs/security.md).
 
 Before updating Orca Server, take a stopped backup. An older server may
 be unable to read data written by the new version. To download, verify and
