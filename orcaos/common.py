@@ -155,7 +155,6 @@ def guard():
     require(not Path("/etc/t3os").exists(), "LEGACY: export projects and rebuild a fresh guest")
     require(ROOT == OPT/"rescue" and os.geteuid() == 0 and
             'VERSION_ID="26.04"' in Path("/etc/os-release").read_text() and
-            Path("/sys/firmware/efi").is_dir() and
             run("systemd-detect-virt", "--vm") in GUEST_VMS, "GUEST-ONLY")
     info = read(ETC/"instance.json")
     require(info["arch"] == ARCH and info["machine"] == Path("/etc/machine-id").read_text().strip()
