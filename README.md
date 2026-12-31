@@ -5,7 +5,7 @@
 OrcaOS runs coding agents in an Ubuntu 26.04 VM. Keep the VM and its disk
 to pick up your projects where you left off.
 
-**[Download OrcaOS 0.0.2 Alpha](https://github.com/rolottr/orca-os/releases/tag/0.0.2)** ·
+**[Download OrcaOS 0.0.3 Alpha](https://github.com/rolottr/orca-os/releases/tag/0.0.3)** ·
 [Choose an installation method](#install-the-alpha) · [Build with tools preinstalled](#build-and-start-a-vm)
 
 ## Sign in to Orca and pair your phone
@@ -94,7 +94,7 @@ orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2
 
 ## Install the alpha
 
-Open the [0.0.2 release](https://github.com/rolottr/orca-os/releases/tag/0.0.2)
+Open the [0.0.3 release](https://github.com/rolottr/orca-os/releases/tag/0.0.3)
 and download the shared **installer kit** (`-amd64.builder.tar.gz` for both
 architectures), **SHA256SUMS** and the files for your profile and guest
 architecture into one empty folder. Both profiles have `amd64` and `arm64`
@@ -108,8 +108,8 @@ downloads. The shared `orcaos-tools.json` is for guest tool updates.
 | Install onto a blank virtual disk | **Bootable ISO**. Get the kit, `SHA256SUMS`, every `.iso.part-*` and the `.iso.sha256` for your image. The starter does not take an ISO. See [a downloaded ISO](docs/distribution.md#start-a-download). |
 | Build a native ARM64 guest from source | Use [ARM64 build instructions](docs/distribution.md) for Docker, QCOW2 or ISO, or the [Apple Virtualization guide](docs/setup-by-hand.md) on Apple silicon. |
 
-On ARM64 Linux, use the arm64 files for KVM acceleration. One ARM64
-Developer Docker start on Docker Desktop for Mac reached `ORCAOS READY`
+On ARM64 Linux, use the arm64 files for KVM acceleration. During 0.0.2
+development, one ARM64 Developer Docker start on Docker Desktop for Mac reached `ORCAOS READY`
 in about 13 minutes under software emulation (no KVM). ARM64 Minimal,
 the ARM64 ISO and KVM on ARM64 Linux have not been tested. For speed on
 Apple silicon, use [Apple Virtualization](docs/setup-by-hand.md).
@@ -129,7 +129,7 @@ kit/bin/orcaos-start --download orcaos-<rev12>-amd64.docker.tar.gz
 
 The first line must print `OK`. If it prints nothing or fails, stop.
 
-**0.0.2 is unsigned**, like 0.0.1a and 0.0.1b. There is no OrcaOS
+**0.0.3 is unsigned**, like 0.0.1a, 0.0.1b and 0.0.2. There is no OrcaOS
 release key or `SHA256SUMS.sig`. Take `SHA256SUMS` from the release page
 and compare it with the checksums in the release notes. The starter checks
 file integrity. To verify the GitHub build attestation before unpacking,
@@ -193,7 +193,7 @@ Keep your home directory outside Git and avoid commas or colons in its path.
 Run these commands **on the host** to build the alpha from a clean checkout.
 
 ```sh
-git clone --branch 0.0.2 --single-branch https://github.com/rolottr/orca-os.git
+git clone --branch 0.0.3 --single-branch https://github.com/rolottr/orca-os.git
 cd orca-os
 bin/orcaos-build
 bin/orcaos-start

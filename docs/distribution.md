@@ -1,6 +1,6 @@
 # Build and run the amd64 and arm64 downloads
 
-For the [0.0.2 Alpha downloads](https://github.com/rolottr/orca-os/releases/tag/0.0.2),
+For the [0.0.3 Alpha downloads](https://github.com/rolottr/orca-os/releases/tag/0.0.3),
 choose the installer kit and the disk, ISO or Docker archive for your profile and architecture,
 then [start the download](#start-a-download). To build locally with tools already installed, use the **private preinstalled image** below.
 For a custom installer
@@ -22,7 +22,7 @@ kit/bin/orcaos-start --download orcaos-<rev12>-amd64-minimal.qcow2 --name lab
 
 The shared kit keeps its `-amd64.builder.tar.gz` name. For ARM64 Linux,
 replace `amd64` in the disk or Docker archive name with `arm64` to use KVM
-where available. One ARM64 Developer guest on Docker Desktop for Mac
+where available. During 0.0.2 development, one ARM64 Developer guest on Docker Desktop for Mac
 reached `ORCAOS READY` in 805 seconds (about 13 minutes) under software
 emulation. ARM64 Minimal, ISO and Linux KVM boots remain untested. For
 hardware acceleration on Apple silicon use the separate
