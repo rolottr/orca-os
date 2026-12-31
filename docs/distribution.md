@@ -26,8 +26,9 @@ The starter does the following, and stops with an explanation on any mismatch.
   installer kit with the same revision and a matching line in `SHA256SUMS`
   next to the file. Pass `--sums FILE` if the list is elsewhere.
 - **Docker archive.** It picks the archive for your engine (`runner-arm64`
-  on ARM64 engines), imports it with `docker load`, tags the image
-  `orcaos-<uuid>` for this VM, creates an SSH key in the VM folder and a
+  on ARM64 engines), checks the engine's RAM and CPUs before reading the
+  archive, imports it with `docker load`, tags the image for this VM,
+  creates an SSH key in the VM folder and a
   named volume for the disk, and runs the container with the profile’s
   limits: 4 CPUs and 18 GiB for Developer, 2 CPUs and 10 GiB for Minimal. It
   publishes no ports and reaches SSH through `docker exec` and `nc`.
@@ -44,7 +45,17 @@ The starter does the following, and stops with an explanation on any mismatch.
 the saved VM and never re-imports or re-checks the download. Without
 `--download`, `bin/orcaos-start` restarts the Developer VM, `--profile minimal`
 the Minimal VM and `--name NAME` a named VM. While a VM runs, the same command
-in a second terminal opens another shell.
+in a second terminal opens another shell. If the download and the saved VM
+come from different revisions, omit `--download` to reopen the saved VM or
+choose a fresh `--name` for the download.
+
+**Docker names and inspection.** A new `--name lab` VM uses `orcaos-vm-lab`
+for its container, volume and image tag. Unnamed VMs use `orcaos-<uuid>`.
+Existing VMs and restores keep their original names. Helpers for a named VM
+append `.memory`, `.kvm` (when probed), `.init`, `.backup` or `.restore`.
+Pass `--keep-containers` to retain the stopped containers for inspection
+with `docker ps -a`. Before repeating the command, free the retained names
+with `docker rename OLD NEW`. Leave the separate holder container in place.
 
 **If the first start stops.** If the first start stops before the VM
 exists, for example because the terminal closed while the image was
@@ -69,6 +80,9 @@ nothing is moved back or deleted.
 Every first start, not only a retry, checks the release's Docker tag before
 it imports the archive: it reuses the tag when it already names the image
 in the archive, and refuses, changing nothing, when it names another image.
+The starter also refuses extra archive tags and checks the resulting image
+ID. Avoid concurrent imports. Docker cannot reserve a free tag, so if it
+reports displacing an image the starter prints the old ID and how to tag it.
 
 **A downloaded ISO.** The release splits each ISO into 1 GiB
 `.iso.part-*` files and lists them in `SHA256SUMS` with `NAME.iso.sha256`,
@@ -128,7 +142,8 @@ matches its own hash. So backup, restore and every VM start also run a
 preliminary structural check of the guest disk and the UEFI variable file:
 the disk must be a QCOW2 overlay of the VM's base image whose header, tables
 and clusters lie inside the file, and the variable file an OVMF variable
-store of full length. This catches an empty file and the common cut-short
+store of full length. The check rejects truncated snapshot entries and data
+clusters overlapping the refcount table. This catches an empty file and the common cut-short
 files, not every one: a disk cut where no table or cluster it checks lies
 beyond the cut can pass. What it catches fails the backup, is refused by a
 restore before anything is imported, and stops the launcher before QEMU
@@ -170,11 +185,12 @@ can be as large as the backup. It refuses instead, changing nothing, when
 the VM folder holds something the restore did not make, and names the path
 and the `mv -n` command that moves it aside.
 
-A Docker restore never removes or reuses a Docker volume. If the stopped
-restore had already created the VM's volume, the retry refuses and names
-it. See it with `docker volume inspect NAME`. To keep it, leave it and
-restore on another engine. If you do not need it, remove it yourself with
-`docker volume rm NAME`, then repeat the same command. Before anything is
+A Docker restore never removes or reuses a Docker volume. If the volume's
+restore label matches the unfinished attempt in `restoring.json`, the retry
+leaves it untouched and uses a new volume with a suffix such as `.retry-1`.
+The set-aside folder keeps the old volume name and `guest.json` records the
+new one. Check either with `docker volume inspect NAME`. An unrecognized
+volume still stops the restore. Before anything is
 set aside or imported, and again just before tagging, a Docker restore
 checks the VM's image tag: it reuses a tag that names the backup's image
 and refuses, changing nothing, when the tag names another image or Docker
@@ -202,7 +218,8 @@ kit/bin/orcaos-start --profile minimal
 
 ### Docker prunes
 
-The starter keeps a stopped container, `orcaos-<uuid>-keep`, that is never
+The starter keeps a stopped container, `orcaos-<uuid>-keep` or
+`orcaos-vm-NAME.keep`, that is never
 started. Because it uses the VM's image and volume, `docker image prune -a`
 and `docker volume prune -a` leave them alone, and `docker volume rm` refuses
 to delete the volume. Leave this container in place.
@@ -228,8 +245,8 @@ After that:
   disk is lost. Move the VM folder aside and restore it from a backup with
   `--restore`, as shown above.
 
-To delete a Docker VM on purpose, remove `orcaos-<uuid>-keep`, the volume
-`orcaos-<uuid>`, the image tag `orcaos-<uuid>` and the VM folder.
+To delete a Docker VM on purpose, check the names in `guest.json` first.
+Remove the VM's retained containers, holder, volume, image tag and VM folder.
 
 ## Use a preinstalled image
 

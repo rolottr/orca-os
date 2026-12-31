@@ -173,21 +173,18 @@ destinations it needs in your tailnet policy.
    they changed, it takes Tailscale down, disables the service and stops it.
    `up` then reports `TAILSCALE-START`, and the next `up` applies the lock-down
    again. While the service is enabled, `orcaos doctor` reports `module.tailscale`
-   if it failed to start or the running daemon's settings drifted. Once a start has
-   found drift and disabled the service, doctor sees Tailscale as off, like after
-   `down`. The reason is in `journalctl -u orcaos-tailscaled.service`
-   (TAILSCALE-PREFS), and `systemctl is-enabled orcaos-tailscaled.service` says
-   disabled.
+   if it failed to start or the running daemon's settings drifted. If a preference
+   check disables the service, doctor keeps reporting `TAILSCALE-PREFS` under
+   `tailscale_failure` until a successful `up`. It lists only the affected
+   preference names or says the preferences were unreadable.
 4. Use `orcaos tailscale down` to disconnect. `down` and `logout` stop the daemon
    and disable the service, so Tailscale stays off after a reboot until you run
    `orcaos tailscale up` again. Both work while the service is still starting, has
    failed or does not answer; `logout` signs out only when the daemon is running,
    so to sign out of the account later run `up` and then `logout`.
-   While an `up` is still waiting for you to approve the login, `down` and
-   `logout` from another terminal answer `WRITER-BUSY`, because that `up` holds
-   the OrcaOS change lock until it ends. Press Ctrl-C in the terminal running
-   `up`: Tailscale is then taken down, stopped and left disabled, and `down`
-   and `logout` work again.
+   Login times out after ten minutes. To cancel sooner, press Ctrl-C or run
+   `orcaos tailscale down` or `orcaos tailscale logout` in another terminal.
+   The pending login ends and Tailscale stays off.
 
 The netfilter warning is expected. Leave OrcaOS nftables rules in place. The daemon
 needs guest TUN support and refuses a conflicting Tailscale installation.

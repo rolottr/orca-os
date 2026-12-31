@@ -390,11 +390,9 @@ fix it on `main`, then start again from step 1.
       available and one that asks for a restart, the timers and drop-ins,
       and `sudo orcaos security-update` with a failed index refresh;
     - Tailscale: a real first login and a cancelled one, `down` and
-      `logout` while a login waits (WRITER-BUSY until that `up` ends with
-      Ctrl-C), a locked preference changed by hand and observed after a
-      reboot in `journalctl -u orcaos-tailscaled.service` and
-      `systemctl is-enabled orcaos-tailscaled.service` (doctor shows a
-      stopped unit as healthy), refusals in tmux, screen and zellij, and
+      `logout` cancelling a pending login, a ten-minute login timeout,
+      a locked preference changed by hand and reported by `orcaos doctor`
+      after reboot until a successful `up`, refusals in tmux, screen and zellij, and
       the network settings it must not change;
     - repeated shutdown modes: QMP, `docker stop`, Ctrl+C once and twice, a
       closed terminal, and SIGKILL of the starter, of the Docker client and
