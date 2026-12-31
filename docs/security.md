@@ -29,6 +29,12 @@ selected guest user. Root and user passwords stay locked. The installed
 serial console gives no shell. The installer still requires explicit
 confirmation of the blank disk.
 
+On [imported images](hypervisors.md), the first NoCloud or ConfigDrive
+disk controls the operator key. Attach only your own seed. After setup,
+SSH accepts IPv4 connections on the DHCP interface from anyone who can
+reach it. Restrict TCP 22 to your workstation upstream. Compare the host
+fingerprint against the trusted serial console before connecting.
+
 Keep private keys on the host in a 0700 directory with file mode 0600.
 Back up the identity separately from any exported VM. A
 `bin/orcaos-start --backup` folder contains the VM's private key, so keep
@@ -45,7 +51,7 @@ long key-like strings and every IP address except loopback. Redaction is
 best effort, so review the log before you share it. The file stops at 1 MiB
 and one older copy is kept as `server.log.1`.
 
-VZ uses a private Unix socket backed by vsock. QEMU forwards only loopback
+The bundled VZ launcher uses a private Unix socket backed by vsock. The bundled QEMU launcher forwards only loopback
 to a restricted management adapter. In Docker that loopback belongs to the
 container. The starter reaches it with `docker exec`. The starter and
 `bin/orcaos-vm` pin the guest host key from the private serial channel and

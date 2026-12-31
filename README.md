@@ -98,6 +98,7 @@ and download three files into one empty folder: the **installer kit**,
 | --- | --- |
 | Run a VM through Docker on macOS, Windows or Linux | **Docker/QEMU** for your engine’s architecture, AMD64 or ARM64. Both run an x86-64 guest. |
 | Run a VM directly on Linux | **QCOW2**. Install QEMU for x86-64, `qemu-img` and Ubuntu’s OVMF firmware first. |
+| Import a new build into your own VM | **QCOW2 or ISO**. Earlier bundled QEMU builds were boot-tested. [Proxmox](docs/proxmox.md) and [other hypervisors](docs/hypervisors.md) are documentation-based, with unit tests only. |
 | Install onto a blank virtual disk | **Bootable ISO**. See the [installer guide](docs/distribution.md#boot-the-installer-as-optical-media-or-virtual-usb). |
 
 Then, in that folder, check and unpack the kit and start the download you

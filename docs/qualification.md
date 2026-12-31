@@ -32,6 +32,7 @@ digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 if (lab/"receipts/export.sha256").read_text().split() != [digest, archive.name]:
     raise SystemExit("Archive digest mismatch")
 allowed = ("LICENSE NOTICE.md README.md SECURITY.md UPDATING.md docs/qualification.md docs/setup-by-hand.md "
+           "docs/proxmox.md docs/hypervisors.md "
            "docs/security.md docs/daily-use.md docs/distribution.md docs/releasing.md docs/assets/orca-os-social.png "
            "setup bin catalog locks profiles guest orcaos vm stick e2e tests release "
            "tools/export tools/catalog-bump tools/resolve-apt tools/refresh_vendor.py tools/check-pins tools/release-sign tools/release-files tools/verify-release")
