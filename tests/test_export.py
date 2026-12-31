@@ -13,6 +13,7 @@ ROOT=Path(__file__).resolve().parents[1]
 GIT=["git","-c","user.name=t","-c","user.email=t@example.invalid","-c","commit.gpgsign=false"]
 
 
+@unittest.skipUnless(shutil.which("git"), "export tests need git to create a checkout")
 class Export(unittest.TestCase):
     def setUp(self):
         temp=tempfile.TemporaryDirectory()
