@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Start an OrcaOS VM: a published Docker or QCOW2 download, or a local preinstalled build.
 
-Repeat the same command to reconnect or restart a saved VM."""
+Repeat the same command to reconnect or restart a saved VM. --list shows the saved VMs."""
 import argparse
 import fcntl
 import json
@@ -120,8 +120,7 @@ def session(docker, name, command, state, action=None):
                     shell(docker, name, state, action)
                     continue
                 shell(docker, name, state)
-                print("Waiting for shutdown or reboot. To reconnect, repeat the same start command. "
-                      "Ctrl+C shuts the VM down cleanly.", flush=True)
+                print(downloads.waiting_message(state), flush=True)
             else:
                 relay(line)
                 if line.startswith(b"ORCAOS SETUP FAILED"):
@@ -142,7 +141,7 @@ def session(docker, name, command, state, action=None):
         except KeyboardInterrupt:
             sys.exit(f"The VM may still be stopping in Docker container {name}. Wait until "
                      f"docker ps -q --filter name=^/{name}$ prints nothing, then repeat the same command.")
-        sys.exit("The VM was shut down. To start it again, repeat the same command.")
+        sys.exit(downloads.stopped_message(state))
     finally:
         proc.stdout.close()
     require(proc.wait() == 0 and opened, "The VM stopped before completing the session.")
@@ -456,6 +455,48 @@ def run_restore(state, source, slot, lock, record, keep=False):
     print(f"Restored into {state}. Start it with: {command}", flush=True)
 
 
+def list_vms():
+    """Print each VM in this home folder with its start command. Reads only."""
+    found = False
+    for state in sorted(Path.home().resolve().glob(".orcaos-*")):
+        slot = state.name.removeprefix(".orcaos-")
+        if not state.is_dir() or state.is_symlink():
+            continue
+        found = True
+        if ".previous-" in slot:
+            print(f"{state}: the old VM an upgrade kept. See UPDATING.md before removing it.")
+            continue
+        if slot.endswith(".upgrading"):
+            print(f"{state}: an unfinished upgrade. Repeat the same --upgrade command.")
+            continue
+        receipt = next((state/n for n in ("guest.json", "initializing.json") if (state/n).is_file()), None)
+        if receipt is None:
+            print(f"{state}: no VM recorded")
+            continue
+        saved = read(receipt)
+        record = saved.get("download") or saved.get("prebuilt", {}).get("build") or {}
+        preset = record.get("preset") or record.get("profile", {}).get("preset", "developer")
+        source = (f"{record.get('format', 'docker')} download" if "download" in saved else
+                  "local build" if "prebuilt" in saved else "source build")
+        memory = read(state/downloads.MEMORY_FILE).get("memory") if (state/downloads.MEMORY_FILE).is_file() else None
+        if memory is None:
+            memory = guest_size(record["profile"])[1] if "prebuilt" in saved else GUEST_SIZES[preset][1]
+        lock = os.open(state, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            running = "stopped"
+        except BlockingIOError:
+            running = "open"
+        finally:
+            os.close(lock)
+        revision = (record.get("revision") or "unknown")[:12]
+        print(f"{slot}: {preset}, {source}, revision {revision}, {memory} GiB, {running}"
+              + (", first start unfinished" if receipt.name == "initializing.json" else ""))
+        print(f"  start: {downloads.start_command(state)}")
+    if not found:
+        print("No OrcaOS VMs in this home folder.")
+
+
 def saved_format(state, download=None):
     for name in ("initializing.json", "guest.json"):
         file = state/name
@@ -495,10 +536,15 @@ def main():
                         help="Copy the stopped VM (disk, receipts, SSH key and Docker image) into a new folder")
     parser.add_argument("--restore", type=Path, metavar="DIR",
                         help="Recreate a VM from a backup folder. Refuses to replace an existing VM")
+    parser.add_argument("--list", action="store_true",
+                        help="List the VMs in this home folder with their start commands. Changes nothing")
     parser.add_argument("--memory", type=int, metavar="GIB",
                         help="Guest RAM in GiB, for example 12 for Minimal with the desktop or Docker. "
                              "Saved with the VM once it fits and used on later starts")
     args = parser.parse_args()
+    if args.list:
+        require(len(sys.argv) == 2, "Use --list alone.")
+        return list_vms()
     # Backups and restores ask nothing, so they may run from a script.
     require(os.getuid() and (args.backup or args.restore or sys.stdin.isatty() and sys.stdout.isatty()),
             "Use a private interactive terminal as a regular user.")

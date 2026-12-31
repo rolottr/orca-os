@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import platform as host_platform
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -278,6 +279,24 @@ MEMORY_OPEN = ("The VM is open, so --memory cannot change its size now. Shut it 
                "in the guest, then repeat the command with --memory.")
 
 
+def start_command(state):
+    """The command that starts or reopens the VM in state, written as this starter was run."""
+    slot = state.name.removeprefix(".orcaos-")
+    starter = sys.argv[0] if sys.argv[0].endswith("orcaos-start") else "bin/orcaos-start"
+    return shlex.quote(starter) + (f" --name {slot[3:]}" if slot.startswith("vm-") else
+                                   " --profile minimal" if slot == "minimal" else "")
+
+
+def stopped_message(state):
+    command = start_command(state)
+    return f"The VM was shut down. To start it again, run: {command}\nTo back it up while it is stopped: {command} --backup DIR"
+
+
+def waiting_message(state):
+    return (f"Waiting for shutdown or reboot. To open another shell, run {start_command(state)} in another "
+            "terminal. Ctrl+C shuts the VM down cleanly.")
+
+
 def free_port():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -391,8 +410,7 @@ def supervise_direct(proc, state, port, action=None):
                         direct_shell(state, port, action)
                         continue
                     direct_shell(state, port)
-                    print("Waiting for shutdown or reboot. To reconnect, repeat the same start command. "
-                          "Ctrl+C shuts the VM down cleanly.", flush=True)
+                    print(waiting_message(state), flush=True)
                 else:
                     relay(line)
                     if line.startswith(b"ORCAOS SETUP FAILED"):
@@ -411,7 +429,7 @@ def supervise_direct(proc, state, port, action=None):
                 except KeyboardInterrupt:
                     proc.send_signal(signal.SIGTERM)
             proc.wait()
-            sys.exit("The VM was shut down. To start it again, repeat the same command.")
+            sys.exit(stopped_message(state))
     finally:
         for number, handler in previous.items():
             signal.signal(number, handler)

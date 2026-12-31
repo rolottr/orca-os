@@ -205,6 +205,7 @@ with `kit/bin/orcaos-start --backup DIR`, a Minimal one with
 `kit/bin/orcaos-start --profile minimal --backup DIR` and a named one with
 `--name NAME --backup DIR`. Restore it with `--restore DIR`
 ([backups and Docker prunes](docs/distribution.md#back-up-and-restore-a-vm)). Add `--name lab` for a second VM and keep using that name.
+`kit/bin/orcaos-start --list` shows your VMs and the command that starts each.
 Use the kit from the same release as the download. [Details and manual
 commands](docs/distribution.md#start-a-download).
 
