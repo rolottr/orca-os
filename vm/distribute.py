@@ -15,8 +15,9 @@ from orcaos.network import APT_SOURCES, WAIT_ONLINE, stage_network
 from orcaos import updates
 from orcaos.updates import GATED
 from orcaos.packages import hashes, verify
-from .acquire import acquire, fetch
-from .release import release_names
+from .acquire import acquire, fetch, sources
+from .release import release_names, vps_name
+from . import vpsiso
 from .image import prepare
 from .launch import size_mark
 from .payload import iso, payload
@@ -73,6 +74,10 @@ def download(inputs, cloud_only=False, arch=ARCH):
                         "--max-filesize", "16777216", "-o", target, base+filename], check=True)
                 target.replace(dest/filename)
         fetch(dest/name, base+name, pin, size)
+    if not cloud_only:
+        # The VPS writer ISO runs the locked Ubuntu busybox for its own architecture.
+        _, name, pin, size = read(ROOT/"locks"/arch/"apt.json")["busybox-static"]
+        fetch(inputs/arch/"busybox-static.deb", sources(ROOT/"locks"/arch, name), pin, size)
 
 
 def cache_image(cache, output, arch=ARCH):
@@ -190,7 +195,7 @@ def build_disk(cloud, output, profile, user, revision, *, factory=None, arch=ARC
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("download", "cloud", "acquire", "cache", "iso", "disk"))
+    parser.add_argument("action", choices=("download", "cloud", "acquire", "cache", "iso", "disk", "vps"))
     parser.add_argument("--arch", choices=ARCHES, default=ARCH)
     parser.add_argument("--user", default="orca", type=username)
     parser.add_argument("--profile", default=ROOT/"profiles/developer.json", type=Path)
@@ -212,11 +217,17 @@ def main():
     # release notes expect. The cache holds every locked file for both profiles.
     base = release_names(revision, "developer" if args.action == "cache" else profile["preset"],
                          "linux/"+arch, arch)[0]
-    name = base+"."+{"disk": "qcow2", "cache": "cache.iso", "iso": "iso"}[args.action]
+    name = vps_name(revision, arch) if args.action == "vps" else \
+        base+"."+{"disk": "qcow2", "cache": "cache.iso", "iso": "iso"}[args.action]
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         target = Path(tmp)/name
         if args.action == "disk":
             build_disk(inputs/"cloud", target, profile, args.user, revision, arch=arch)
+        elif args.action == "vps":
+            # Built from the Minimal disk of this revision. The writer swaps in Developer when chosen.
+            require(profile["preset"] == "minimal", "VPS-NEEDS-MINIMAL-DISK")
+            vpsiso.build(inputs/arch/live_iso(arch), inputs/arch/"busybox-static.deb", out/(base+".qcow2"),
+                         target, revision, arch=arch)
         elif args.action == "cache":
             cache_image(cache, target, arch=arch)
         else:
