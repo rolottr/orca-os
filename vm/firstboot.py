@@ -151,6 +151,9 @@ def main():
     plan = resolve(info["profile"])
     hardware(plan)
     STATE.mkdir(exist_ok=True)
+    # A failure logged before this point creates the folder private. Unprivileged
+    # guest commands read state.json in it, so it must stay readable.
+    STATE.chmod(0o755)
     if not (ETC/"instance.json").exists():
         step("creating the operator account")
         enroll(info)
