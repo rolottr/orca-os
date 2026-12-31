@@ -749,6 +749,10 @@ class GuestToolUpdatesAndRecovery(unittest.TestCase):
             "baseline": ["ii sudo 1.0"],
             "generation": "9" * 32,
         }))
+        code, out, _ = self.run_cli("update", "tools", "--dry-run", "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["error"], "RESUME-OR-ROLLBACK")
+        self.assertTrue((self.state/"pending").exists())
         # Re-running `sudo orcaos update tools` resumes the interrupted tool update cleanly.
         code, out, err = self.run_cli("update", "tools", "--json")
         self.assertEqual(code, 0, out + err)
@@ -758,6 +762,14 @@ class GuestToolUpdatesAndRecovery(unittest.TestCase):
         self.assertFalse((self.state/"pending").exists())
         saved = json.loads((self.state/"state.json").read_text())
         self.assertEqual(saved["plan"]["vendor"]["claude"]["version"], "2.1.400")
+
+    def test_release_with_unchanged_packages_is_not_a_tool_resume(self):
+        pending = {"plan": self.initial_plan, "release": {"commit": "a"*40}}
+        (self.state/"pending").write_text(json.dumps(pending))
+        code, out, _ = self.run_cli("update", "tools", "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["error"], "RESUME-OR-ROLLBACK")
+        self.assertTrue((self.state/"pending").exists())
 
     def test_unrelated_pending_profile_change_is_refused(self):
         self.publish_manifest({"claude": ("2.1.400", None)})

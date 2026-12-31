@@ -193,6 +193,9 @@ def apply(p, resume=False, overrides=None, expected=None, release=None, fetch_up
         require(not resume or interrupted, "NO-PENDING-TRANSACTION")
         if interrupted:
             require(resume and interrupted["plan"]["profile"]==p,"RESUME-OR-ROLLBACK")
+            if fetch_updates:
+                require(not release and interrupted["plan"]["packages"] == old["plan"]["packages"]
+                        and interrupted["plan"]["groups"] == old["plan"]["groups"], "RESUME-OR-ROLLBACK")
             overrides = interrupted["overrides"]
             require(not run("dpkg","--audit"),"CHECKPOINT-REQUIRED")
         plan = resolve(p, overrides=overrides)
@@ -235,7 +238,9 @@ def apply(p, resume=False, overrides=None, expected=None, release=None, fetch_up
         shared = shared_packages(candidates)
         removed = candidates-shared
         prepared = None
-        if plan["packages"] != previous or (interrupted and interrupted["baseline"] != inventory()):
+        tool_resume = (interrupted and old and not release and plan["profile"] == old["plan"]["profile"]
+                       and plan["groups"] == before and baseline == inventory())
+        if plan["packages"] != previous or (interrupted and not tool_resume):
             record("preflight", txn)
             # One resolution for the download and the final dry run.
             resolved = resolve_packages(plan, sorted(removed))

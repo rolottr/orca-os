@@ -69,13 +69,14 @@ def update_tools(args):
         current = read(STATE/"state.json")
         # Only auto-resume an interrupted tool-only update; unrelated profile or
         # package changes must be resumed or rolled back explicitly.
-        require(pending["plan"]["profile"] == current["plan"]["profile"]
+        require(not pending.get("release") and not getattr(args, "dry_run", False)
+                and pending["plan"]["profile"] == current["plan"]["profile"]
                 and pending["plan"]["packages"] == current["plan"]["packages"]
                 and pending["plan"]["groups"] == current["plan"]["groups"],
                 "RESUME-OR-ROLLBACK")
         require(not run("dpkg", "--audit"), "CHECKPOINT-REQUIRED")
         print("Resuming interrupted tool update...", file=sys.stderr, flush=True)
-        apply(current["plan"]["profile"], resume=True)
+        apply(current["plan"]["profile"], resume=True, expected=current["generation"], fetch_updates=True)
         resumed = True
     state = read(STATE/"state.json")
     result, changes, overrides = channel.check(
