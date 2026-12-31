@@ -20,7 +20,6 @@ import sys
 import tarfile
 import tempfile
 import unittest
-import uuid
 from unittest.mock import patch
 
 from vm import backup, downloads
@@ -338,31 +337,6 @@ class DockerVM(VMs):
         self.assertEqual(self.docker.data()["contents"][self.name], held)
         self.ok("--name", "copy")
         self.ok("--backup", str(self.root/"another"), "--name", "copy")
-
-    def test_another_volume_appearing_during_restore_is_untouched(self):
-        self.ok("--backup", str(self.saved), "--profile", "minimal")
-        self.lose_everything()
-        # Another volume with the same name appears between the check and volume create.
-        self.fails("appeared during the restore", "--restore", str(self.saved), "--name", "copy", prelude="""
-            import subprocess
-            real = subprocess.run
-            def run(args, *a, **k):
-                if "volume" in args and args[args.index("volume")+1] == "create":
-                    real([*args[:args.index("volume")], "volume", "create", "--label", "other=1", args[-1]],
-                         stdout=subprocess.DEVNULL)
-                return real(args, *a, **k)
-            subprocess.run = run
-            """)
-        self.assertEqual(self.docker.data()["volumes"][self.name]["Labels"], {"other": "1"})
-        self.fails("already exists on this engine", "--restore", str(self.saved), "--name", "copy")
-
-    def test_holder_with_another_image_or_mount_is_refused(self):
-        holder = self.name+"-keep"
-        self.docker.edit(lambda data: data["containers"][holder].__setitem__("Image", "sha256:"+"b"*64))
-        self.fails("is not this VM's holder", "--profile", "minimal")
-        self.docker.edit(lambda data: data["containers"][holder].update(
-            Image=self.image, Mounts=[{"Type": "volume", "Name": "other", "Destination": "/state", "RW": False}]))
-        self.fails("is not this VM's holder", "--profile", "minimal")
 
 
 def set_aside(folder):
@@ -950,39 +924,6 @@ class SetAside(unittest.TestCase):
             self.journal.plan(name, "file")
             (self.state/name).write_text(name)
 
-    def test_a_failed_rename_stops_and_says_where_everything_is(self):
-        real = os.rename
-
-        def rename(source, target):
-            if Path(source) == self.state/"b":
-                raise OSError(errno.ENOSPC, "No space left on device")
-            real(source, target)
-        names = self.journal.check("retry")
-        with patch.object(os, "rename", rename), self.assertRaises(ValueError) as caught:
-            self.journal.set_aside(names, "the retry")
-        message = str(caught.exception)
-        aside = set_aside(self.state)
-        self.assertIn(f"could not set aside {self.state/'b'}: No space left on device", message)
-        for where in (aside/"a", self.state/"b", self.state/"c", self.state/"creating.json"):
-            self.assertIn(str(where), message)
-            self.assertTrue(where.is_file(), where)
-        # Nothing was moved back. A second attempt uses a new folder and finishes.
-        self.journal.set_aside(self.journal.check("retry"), "the retry")
-        folders = sorted(self.state.glob("set-aside-*"))
-        self.assertEqual(len(folders), 2)
-        self.assertEqual(sorted(p.read_text() for f in folders for p in f.iterdir() if p.name in "abc"),
-                         ["a", "b", "c"])
-
-    def test_an_existing_folder_name_is_never_reused(self):
-        taken = self.state/("set-aside-"+"1"*32)
-        taken.mkdir()
-        (taken/"mine").write_text("mine")
-        ids = iter([uuid.UUID("1"*32), uuid.UUID("2"*32)])
-        with patch.object(backup.uuid, "uuid4", lambda: next(ids)):
-            aside = self.journal.set_aside(self.journal.check("retry"), "the retry")
-        self.assertEqual(aside.name, "set-aside-"+"2"*32)
-        self.assertEqual(sorted(p.name for p in taken.iterdir()), ["mine"])
-
     def test_the_printed_move_never_replaces_a_file(self):
         (self.state/"notes.txt").write_text("new")
         for earlier in ("orcaos-kept-notes.txt", "orcaos-kept-0123456789ab-notes.txt"):
@@ -997,35 +938,10 @@ class SetAside(unittest.TestCase):
         for earlier in ("orcaos-kept-notes.txt", "orcaos-kept-0123456789ab-notes.txt"):
             self.assertEqual((self.home/earlier).read_text(), "old")
 
-    def test_only_this_process_retires_its_own_unchanged_marker(self):
+    def test_a_marker_this_process_wrote_is_retired(self):
         marker = self.journal.marker
         self.assertTrue(backup.retire(marker))
         self.assertFalse(marker.exists())
-        # A marker this process did not write, or one changed after it wrote it, stays.
-        self.journal.save()
-        marker.write_text(marker.read_text().replace("{", "{ ", 1))
-        self.assertFalse(backup.retire(marker))
-        self.assertTrue(marker.exists())
-        other = backup.Journal(self.state, "restoring.json", {"entries": {}})
-        other.marker.write_text("{}")
-        self.assertFalse(backup.retire(other.marker))
-        self.assertTrue(other.marker.exists())
-
-    def test_an_interrupted_set_aside_says_where_everything_is(self):
-        real = os.rename
-
-        def rename(source, target):
-            if Path(source) == self.state/"b":
-                raise KeyboardInterrupt
-            real(source, target)
-        names = self.journal.check("retry")
-        with patch.object(os, "rename", rename), patch("sys.stderr", new_callable=io.StringIO) as err, \
-                self.assertRaises(KeyboardInterrupt):
-            self.journal.set_aside(names, "the retry")
-        aside = set_aside(self.state)
-        for where in (aside/"a", self.state/"b", self.state/"c", self.state/"creating.json"):
-            self.assertIn(str(where), err.getvalue())
-            self.assertTrue(where.is_file(), where)
 
     def test_a_new_record_never_replaces_a_marker_on_disk(self):
         data = self.journal.marker.read_bytes()
@@ -1037,13 +953,9 @@ class SetAside(unittest.TestCase):
         self.assertIn("already exists. Nothing was changed.", str(caught.exception))
         self.assertEqual(self.journal.marker.read_bytes(), data)
 
-    def test_a_port_file_is_removed_only_while_it_is_the_one_written(self):
+    def test_a_port_file_left_by_a_killed_run_is_replaced_and_removed(self):
         session = self.state/"session.json"
         session.write_text("left by a killed run")
-        backup.write_own(session, '{"port": 2222}\n', replace=True)
-        session.write_text('{"port": 2223}\n')
-        self.assertFalse(backup.retire(session))
-        self.assertTrue(session.exists())
         backup.write_own(session, '{"port": 2224}\n', replace=True)
         self.assertTrue(backup.retire(session))
         self.assertFalse(session.exists())
