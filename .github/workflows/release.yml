@@ -542,7 +542,7 @@ jobs:
           cp "$staging/SHA256SUMS" "$staging/$qcow2" "$download_dir/"
 
           HOME="$smoke_home" python3 - "$kit_dir/bin/orcaos-start" "$download_dir/$qcow2" <<'PY'
-          import os, pty, select, signal, subprocess as sp, sys, time
+          import os, pty, re, select, signal, subprocess as sp, sys, time
 
           starter, image = sys.argv[1:]
           boot_deadline = time.monotonic() + 1200  # 20-minute hard cap for first boot under KVM
@@ -562,12 +562,21 @@ jobs:
           saw_shell = False
           shell_at = None
           sent_poweroff = False
+          # In the same boot, orcaos doctor --json runs in the guest shell before poweroff. The
+          # shell then prints doctor's exit status, which is 0 only for a healthy guest. The typed
+          # command echoes as "=$?", so only the shell's own output matches.
+          sent_doctor = False
+          doctor_deadline = None
+          doctor_code = None
           shutdown_deadline = None
           failed_line = None
 
           def drain_line(line):
-              global saw_kvm, saw_ready, saw_shell, shell_at, failed_line
+              global saw_kvm, saw_ready, saw_shell, shell_at, failed_line, doctor_code
               print(line, flush=True)
+              found = re.search(r"SMOKE-DOCTOR-EXIT=([0-9]+)", line)
+              if found and doctor_code is None:
+                  doctor_code = found[1]
               if "OrcaOS using KVM hardware acceleration" in line:
                   saw_kvm = True
               if "ORCAOS READY" in line:
@@ -590,11 +599,15 @@ jobs:
                       if shutdown_deadline is None:
                           proc.send_signal(signal.SIGTERM)
                           shutdown_deadline = now + 120
-                  if saw_ready and saw_shell and not sent_poweroff:
+                  if saw_ready and saw_shell and not sent_doctor:
                       if "orca@orcaos" in buf or (shell_at is not None and now - shell_at >= 8):
-                          os.write(master, b"sudo poweroff\n")
-                          sent_poweroff = True
-                          shutdown_deadline = now + 120
+                          os.write(master, b'orcaos doctor --json; echo "SMOKE-DOCTOR-EXIT=$?"\n')
+                          sent_doctor = True
+                          doctor_deadline = now + 300
+                  if sent_doctor and not sent_poweroff and (doctor_code is not None or now >= doctor_deadline):
+                      os.write(master, b"sudo poweroff\n")
+                      sent_poweroff = True
+                      shutdown_deadline = now + 120
                   if saw_ready and not saw_shell and shutdown_deadline is None:
                       # If READY printed without the shell opening promptly, shut down cleanly.
                       if now >= boot_deadline:
@@ -646,9 +659,13 @@ jobs:
               sys.exit(f"Guest did not reach ORCAOS READY (starter exit {code}).")
           if not saw_shell or not sent_poweroff:
               sys.exit(f"The private guest shell did not open after ORCAOS READY (starter exit {code}).")
+          if doctor_code != "0":
+              sys.exit(f"orcaos doctor --json in the guest did not report a healthy guest (exit status {doctor_code}). "
+                       "See its JSON above.")
           if code != 0:
               sys.exit(f"Starter exited with {code} after ORCAOS READY and sudo poweroff.")
-          print("Smoke boot succeeded: KVM active, ORCAOS READY reached, guest powered off cleanly.")
+          print("Smoke boot succeeded: KVM active, ORCAOS READY reached, orcaos doctor healthy, "
+                "guest powered off cleanly.")
           PY
 
   draft-release:
@@ -790,7 +807,7 @@ jobs:
             echo "- Reproducible kit export (exported twice, compared byte-for-byte) and unit tests inside the extracted kit"
             echo "- Original QCOW2, ISO, and native amd64 + arm64 Docker archive checks"
             echo "- \`tools/release-files\`, \`tools/verify-release --strict\`, \`sha256sum -c SHA256SUMS\`, and ISO part reassembly"
-            echo "- One KVM boot smoke check of the Minimal amd64 QCOW2 disk via \`bin/orcaos-start --download\` to \`ORCAOS READY\` and clean poweroff"
+            echo "- One KVM boot smoke check of the Minimal amd64 QCOW2 disk via \`bin/orcaos-start --download\` to \`ORCAOS READY\`, a healthy \`orcaos doctor --json\` in the guest shell and clean poweroff"
             echo ""
             echo "## Not yet run by the workflow (review and update before publishing)"
             echo ""
