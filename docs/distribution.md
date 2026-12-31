@@ -579,7 +579,11 @@ until you pass `--size` once, which is then saved. A Docker image from
 0.0.1a or older runs its own older launcher inside the container. That
 launcher defaults to Developer and saves no size, so pass `--size minimal`
 on every run of such an image. `bin/orcaos-start` passes the size on every
-start itself. For Docker, put options after the image name. This changes only the VM resources. The build
+start itself. For a VM from a download it uses the profile size unless you
+give `--memory GIB` once, for example `--memory 12` for Minimal with the
+desktop or Docker. It saves that value in the VM folder, uses it for its
+resource checks and container limit on later starts, and keeps it in
+backups and upgrades. For Docker, put options after the image name. This changes only the VM resources. The build
 determines the installed tools.
 
 | Build | Guest | Launcher arguments (recorded builds need none) | Docker limits before the image name |

@@ -203,7 +203,7 @@ def set_aside_markers(state):
 
 
 def start(docker, platform, state, slot, profile, path, requested, fresh, lock, download=None, retried=None,
-          keep=False, *, action=None, fallbacks=(), arch=None):
+          keep=False, *, action=None, fallbacks=(), arch=None, memory=None):
     pending_file = state/"initializing.json"
     receipt_file = state/"guest.json"
     recover = f"Restore {receipt_file} and its original Docker image and volume on the same engine."
@@ -215,8 +215,9 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         journal = backup.Journal(state, CREATING)
         journal.save()
         if download is not None:
-            cores, memory = GUEST_SIZES[download["info"]["preset"]]
-            total = check_engine(docker, cores, memory + QEMU_OVERHEAD_GIB)
+            cores = GUEST_SIZES[download["info"]["preset"]][0]
+            ram = downloads.guest_memory(state, download["info"]["preset"], memory, save=False)
+            total = check_engine(docker, cores, ram + QEMU_OVERHEAD_GIB)
             image, source = downloads.load(docker, download["path"], download["info"], platform, download["sums"],
                                            staging=state, journal=journal, receipt=download.get("verified"))
             kind = "download"
@@ -230,8 +231,8 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
                 requested = receipt(path, platform, build["profile"], source=False, arch=guest_arch)
             # A new VM still needs the clean checkout that matches the build.
             same_source(requested, profile)
-            cores, memory = guest_size(requested["build"]["profile"])
-            total = check_engine(docker, cores, memory + QEMU_OVERHEAD_GIB)
+            cores, ram = guest_size(requested["build"]["profile"])
+            total = check_engine(docker, cores, ram + QEMU_OVERHEAD_GIB)
             image = load(docker, path, requested)
             kind, source = "prebuilt", requested
         # A retry of the same image reuses the tag the interrupted start made for it.
@@ -241,7 +242,7 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         name = "orcaos-"+(slot if slot.startswith("vm-") else machine)
         if slot.startswith("vm-") and fallbacks:
             name += ".upgrade-"+source["revision"][:12]
-        check_resources(docker, platform, image, state, cores, memory + QEMU_OVERHEAD_GIB, name, keep, total, journal)
+        check_resources(docker, platform, image, state, cores, ram + QEMU_OVERHEAD_GIB, name, keep, total, journal)
         require(backup.volume_info(docker, name) is None, f"Docker volume {name} already exists. Use another --name.")
         journal.record.update(tag=name, image=image)
         journal.save()
@@ -267,6 +268,7 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         expected["docker_name"] = name
     if "volume" in saved:
         expected["volume"] = disk
+    require(memory is None or "download" in saved, "--memory applies only to a VM started from a download.")
     if "prebuilt" in saved:
         record = saved["prebuilt"]
         build = record["build"]
@@ -294,7 +296,8 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         require(arch is None or arch == guest_arch, f"This VM uses the {guest_arch} architecture.")
         expected["download"] = record
         profile = dict(preset=record["preset"])
-        cores, memory = GUEST_SIZES[record["preset"]]
+        cores = GUEST_SIZES[record["preset"]][0]
+        memory = downloads.guest_memory(state, record["preset"], memory)
         options = (["--arch", guest_arch] if guest_arch != "amd64" else []) + [
             "--size", record["preset"], "--memory", str(memory * 1024)]
     else:
@@ -474,6 +477,9 @@ def main():
                         help="Copy the stopped VM (disk, receipts, SSH key and Docker image) into a new folder")
     parser.add_argument("--restore", type=Path, metavar="DIR",
                         help="Recreate a VM from a backup folder. Refuses to replace an existing VM")
+    parser.add_argument("--memory", type=int, metavar="GIB",
+                        help="Guest RAM in GiB for a VM started from a download, for example 12 for Minimal "
+                             "with the desktop or Docker. Saved with the VM and used on later starts")
     args = parser.parse_args()
     require(os.getuid() and sys.stdin.isatty() and sys.stdout.isatty(),
             "Use a private interactive terminal as a regular user.")
@@ -484,6 +490,8 @@ def main():
         args.download = args.upgrade
     require(not (args.download and args.image), "Use either --download or --image, not both.")
     require(args.download or not args.sums, "--sums applies only to --download or --upgrade.")
+    require(args.memory is None or not (args.upgrade or args.image or args.backup or args.restore),
+            "Use --memory on a normal start of a VM from a download.")
     require(not (args.backup or args.restore) or not (args.backup and args.restore or args.download or args.image),
             "Use --backup or --restore alone, with --name or --profile to choose the VM.")
     os.umask(0o077)
@@ -555,7 +563,7 @@ def main():
                 f"{state} already holds a {existing} VM. Use --name NAME for another VM.")
         if (existing or wanted) == "qcow2":
             require(not image_dir, "This VM runs from a QCOW2 download. Drop --image.")
-            return direct(state, download, lock)
+            return direct(state, download, lock, memory=args.memory)
         if docker is None:
             docker, platform = engine()
         try:
@@ -564,10 +572,10 @@ def main():
             if not (state/"guest.json").exists():
                 raise
             return start(docker, platform, state, slot, profile, image_dir, requested, False, None, download,
-                         keep=args.keep_containers, arch=args.arch)
+                         keep=args.keep_containers, arch=args.arch, memory=args.memory)
         set_aside_markers(state)
         start(docker, platform, state, slot, profile, image_dir, requested, fresh, lock, download, retried,
-              keep=args.keep_containers, arch=args.arch)
+              keep=args.keep_containers, arch=args.arch, memory=args.memory)
     finally:
         if fresh and backup.vacant(state, CREATING):
             # This start failed before it left anything else: its own marker goes, if unchanged.
@@ -577,7 +585,7 @@ def main():
         os.close(lock)
 
 
-def direct(state, download, lock, action=None):
+def direct(state, download, lock, action=None, memory=None):
     """Run a QCOW2 download with vm/launch.py on this Linux host."""
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -599,7 +607,7 @@ def direct(state, download, lock, action=None):
     require(download is None or download["info"]["file"] == record["file"],
             f"This VM was started from {record['file']}. Repeat its original command, "
             "or use --name for another VM.")
-    downloads.run_direct(state, action=action)
+    downloads.run_direct(state, action=action, memory=memory)
 
 
 if __name__ == "__main__":

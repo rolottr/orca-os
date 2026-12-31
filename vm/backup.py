@@ -40,11 +40,11 @@ MANIFEST = "manifest.json"
 # The files of each kind of VM, relative to its folder. Anything else in the
 # folder, such as session.json while it runs, is not part of the VM.
 DOCKER_HOST = ("guest.json", "identity", "identity.pub")
-DOCKER_HOST_OPTIONAL = ("known",)
+DOCKER_HOST_OPTIONAL = ("known", "memory.json")
 QCOW2_GUEST = ("qemu/guest/uuid", "qemu/guest/base", "qemu/guest/efi", "qemu/guest/disk.qcow2",
                "qemu/guest/identity", "qemu/guest/identity.pub")
 QCOW2_HOST = ("guest.json", "base.qcow2", *QCOW2_GUEST)
-QCOW2_HOST_OPTIONAL = ("qemu/guest/known", "qemu/guest/size.json")
+QCOW2_HOST_OPTIONAL = ("qemu/guest/known", "qemu/guest/size.json", "memory.json")
 # The guest folder in a Docker VM's volume, as vm/launch.py writes it.
 VOLUME_DIRS = ("guest",)
 VOLUME_FILES = ("guest/uuid", "guest/base", "guest/efi", "guest/disk.qcow2", "guest/identity.pub")
@@ -978,7 +978,8 @@ def restore_qcow2(state, source, slot_name=None, record=None):
                     str(guest/"disk.qcow2")], stdin=sp.DEVNULL, check=True)
             atomic(guest/"base", receipt["download"]["sha256"]+"\n"+str(base)+"\n", 0o600)
         os.chmod(host/"base.qcow2", 0o400)
-        commit(staging, state, ["qemu", "base.qcow2", "guest.json"], journal)
+        commit(staging, state, ["qemu", "base.qcow2", "guest.json",
+                                *(["memory.json"] if (host/"memory.json").exists() else [])], journal)
     finally:
         # This run's own copy of the backup.
         shutil.rmtree(staging, ignore_errors=True)

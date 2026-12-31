@@ -62,7 +62,11 @@ For example, run `sudo orcaos add rust` to install Rust and Cargo.
 | Local T3 Code service | `t3` |
 | [Tailscale](#use-tailscale-optional) for outbound access, disconnected until you run `orcaos tailscale up` | `tailscale` |
 
-Minimal needs **12 GiB** with the desktop or Docker installed. See the
+Minimal needs **12 GiB** with the desktop or Docker installed. For a Minimal
+VM from a download, shut it down after adding either one and start it once
+with `kit/bin/orcaos-start --profile minimal --memory 12` (add `--name NAME`
+for a named VM). The starter saves that size with the VM and uses it on
+later starts. See the
 [guest workflows](docs/daily-use.md#projects-and-modules) for setup details
 and the [package catalog](catalog/packages.json) for the full system package list.
 
@@ -408,8 +412,10 @@ ARM64 on Apple silicon, use the
 [separate native ARM64 setup](docs/setup-by-hand.md) with Apple Virtualization.
 
 QCOW2 disks and Docker images built from this revision record their
-profile size, so a Minimal download starts with 2 vCPUs and 8 GiB (12 GiB
-with the desktop or Docker) without extra options. The launcher saves the
+profile size, so a Minimal download starts with 2 vCPUs and 8 GiB without
+extra options. A local Minimal build with the desktop or Docker records
+12 GiB. For a published Minimal download that later gets the desktop or
+Docker, give `bin/orcaos-start` `--memory 12` once, as above. The launcher saves the
 size with each guest and reuses it on later boots. An explicit `--size` or
 `--memory` overrides it and is saved too. The ISO cannot carry the size:
 pass `--size minimal` to `vm.installer` once, at the first boot, and later
@@ -419,7 +425,7 @@ directly by this launcher needs `--size minimal` once, at its first boot,
 and then saves it. A Docker image from 0.0.1a or older runs its own older
 launcher, which saves no size, so pass `--size minimal` after the image
 name on every run. `bin/orcaos-start` passes the size on every start
-itself. For a Docker image, put guest options after the image name and
+itself, including a size chosen with its `--memory`. For a Docker image, put guest options after the image name and
 match the [container limits](docs/distribution.md#package-and-start-docker).
 The build determines which tools you get.
 

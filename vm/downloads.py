@@ -22,7 +22,7 @@ from orcaos.common import ROOT, atomic, read, require
 from . import release
 from .release import release_names
 from .backup import check_tag, image_ids, retire, write_own
-from .launch import GUEST_SIZES, STOP_TIMEOUT, parent_death
+from .launch import GUEST_SIZES, MAX_MEMORY, STOP_TIMEOUT, parent_death
 from .tunnel import pin_host, ssh
 
 GIB = 1 << 30
@@ -32,6 +32,8 @@ SUMS_LINE = re.compile(r"([0-9a-f]{64}) [ *]([A-Za-z0-9._-]+)")
 FIRMWARE = Path("/usr/share/OVMF")
 ARM64_FIRMWARE = Path("/usr/share/AAVMF")
 HOST_ARCHES = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+# Guest RAM in GiB chosen with bin/orcaos-start --memory, kept in the VM folder.
+MEMORY_FILE = "memory.json"
 
 
 def kit_revision(root=ROOT):
@@ -243,6 +245,26 @@ def check_host(cores, memory):
             "Close other programs and retry.")
 
 
+def guest_memory(state, preset, requested=None, save=True):
+    """Guest RAM in GiB for a VM started from a download: --memory when given,
+    then the size saved with the VM, then the profile default. A given value is
+    saved for later starts when save is true."""
+    default = GUEST_SIZES[preset][1]
+    path = state/MEMORY_FILE
+    if requested is None and os.path.lexists(path):
+        requested = read(path).get("memory") if path.is_file() and not path.is_symlink() else None
+        require(type(requested) is int and default <= requested <= MAX_MEMORY >> 10,
+                f"Invalid {path}. Move it aside, or pass --memory to choose the guest RAM again.")
+        return requested
+    if requested is None:
+        return default
+    require(default <= requested <= MAX_MEMORY >> 10,
+            f"--memory must be between {default} and {MAX_MEMORY >> 10} GiB for {preset}.")
+    if save:
+        atomic(path, dict(memory=requested), 0o600)
+    return requested
+
+
 def free_port():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -294,13 +316,14 @@ def prepare_direct(state, path, info, sums=None, journal=None, *, expected=None)
     atomic(receipt, dict(download=dict(info, sha256=digest)), 0o600)
 
 
-def run_direct(state, launcher=ROOT/"vm/launch.py", *, action=None):
+def run_direct(state, launcher=ROOT/"vm/launch.py", *, action=None, memory=None):
     """Start a saved QCOW2 VM through vm/launch.py and open its shell after setup."""
     record = read(state/"guest.json")["download"]
     require(record["format"] == "qcow2" and record["preset"] in GUEST_SIZES, "Invalid VM receipt.")
     arch = record.get("arch", "amd64")
     host_ready(arch)
-    cores, memory = GUEST_SIZES[record["preset"]]
+    cores = GUEST_SIZES[record["preset"]][0]
+    memory = guest_memory(state, record["preset"], memory)
     check_host(cores, memory)
     port = free_port()
     # Replaces only a port file a killed run left: under the VM lock nothing else writes it.

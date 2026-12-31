@@ -314,6 +314,10 @@ def run(state, lock, download, start, direct, resume_creation, set_aside_markers
                 start(docker, platform, state, slot, None, None, None, fresh, new_lock, download, retried,
                       keep=keep, action=action, fallbacks=fallback_volumes(docker, state, saved, original))
             boot(lambda ssh: import_guest(ssh, archive), new)
+            # Keep the guest RAM chosen with --memory for the upgraded VM.
+            memory = saved/downloads.MEMORY_FILE
+            if os.path.lexists(memory) and not os.path.lexists(state/downloads.MEMORY_FILE):
+                atomic(state/downloads.MEMORY_FILE, read(regular(memory)), 0o600)
             finish(work, state)
         finally:
             os.close(new_lock)
