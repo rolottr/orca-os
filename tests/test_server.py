@@ -142,6 +142,17 @@ class Writer(unittest.TestCase):
         self.assertIn("[cut]", text)
         self.assertTrue(text.splitlines()[1].endswith("next"))
 
+    def test_key_blocks_are_hidden_across_lines_and_read_boundaries(self):
+        begin = b"-----BEGIN OPENSSH PRIVATE KEY-----"
+        end = begin.replace(b"BEGIN", b"END")
+        self.run_lines(b"before\n" + b"x"*(server.LINE-8) + begin + b"\nCANARY\n" + end +
+                       b"\nafter\n" + begin + b"CANARY" + end + b"\nvisible\n" + begin + b"\nCANARY\n")
+        text = self.path.read_text()
+        self.assertNotIn("CANARY", text)
+        self.assertNotIn("PRIVATE KEY", text)
+        for word in ("before", "after", "visible"):
+            self.assertIn(word, text)
+
     def test_a_secret_cut_inside_its_quotes_is_removed_to_the_cut(self):
         # The line is longer than LINE. The kept part ends inside the quoted value.
         line = b"x "*(server.LINE//2-20) + b'{"password":"CANARY1 two words ' + b"y"*200 + b' CANARY2"}\nnext\n'

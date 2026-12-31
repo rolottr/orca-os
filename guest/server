@@ -219,12 +219,41 @@ def stamp():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ ", time.gmtime()).encode()
 
 
-def diagnose(stream, log):
-    seen = set()
+KEY_BOUNDARY = re.compile(rb"-----(BEGIN|END) [A-Z0-9 ]{0,64}PRIVATE KEY(?: BLOCK)?-----")
+
+
+def log_lines(stream):
+    """Keep key material out of the log even across lines and read limits."""
+    in_key = False
     while True:
         line = stream.readline(LINE)
         if not line:
             return
+        hidden = in_key
+        part = line
+        tail = b""
+        while part:
+            data = tail + part
+            for boundary in KEY_BOUNDARY.finditer(data):
+                hidden = True
+                in_key = boundary[1] == b"BEGIN"
+            if part.endswith(b"\n"):
+                break
+            # Keep enough overlap for a marker split across two reads.
+            tail = data[-128:]
+            part = stream.readline(LINE)
+        if hidden:
+            yield b"[redacted]\n"
+        elif not line.endswith(b"\n"):
+            # Discard the partial word at the cut, which may contain a secret.
+            yield line[:max(line.rfind(b" "), 0)]+b" [cut]\n"
+        else:
+            yield line
+
+
+def diagnose(stream, log):
+    seen = set()
+    for line in log_lines(stream):
         for marker, category in MARKERS.items():
             if marker in line and category not in seen:
                 try:
@@ -232,13 +261,6 @@ def diagnose(stream, log):
                 except Exception:  # noqa: BLE001 - logging must not stop the drain
                     pass
                 seen.add(category)
-        if not line.endswith(b"\n"):
-            # Drop the rest of an overlong line, and its last partial word, so
-            # a secret split at the cut cannot slip past the rules.
-            rest = line
-            while rest and not rest.endswith(b"\n"):
-                rest = stream.readline(LINE)
-            line = line[:max(line.rfind(b" "), 0)]+b" [cut]\n"
         try:
             log.write(stamp()+redact(line.rstrip(b"\n"))+b"\n")
         except Exception:  # noqa: BLE001 - never stop draining the server's output
