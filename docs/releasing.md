@@ -100,9 +100,77 @@ and for the file list. The starter copies a Docker archive into the VM's
 private folder while hashing it, loads that copy and checks that the loaded
 image is the one the archive contains.
 
+For releases built by `.github/workflows/release.yml`, GitHub also stores a
+build provenance attestation for every staged file (including `SHA256SUMS`).
+Users with the GitHub CLI can verify that a downloaded file came from this
+repository's release workflow:
+
+```sh
+gh attestation verify FILE --repo rolottr/orca-os
+```
+
+Attestations tie a file to the GitHub Actions build and commit, without
+requiring a maintainer SSH key. In OrcaOS's own sense the release stays
+unsigned (no `SHA256SUMS.sig` and no key in `release/allowed_signers`)
+unless the maintainer commits a release key.
+
+## Build a release in GitHub Actions
+
+`.github/workflows/release.yml` is the normal way to build a release. The
+manual [Release checklist](#release-checklist) below stays as the fallback.
+
+The workflow is started only by hand (`workflow_dispatch`) with the version
+as input, never on a pull request or a tag push. It needs no secrets beyond
+the workflow token: every build and verification job runs with
+`contents: read`, and only the final `draft-release` job requests
+`contents: write`, `id-token: write` and `attestations: write`.
+
+1. **Finish and freeze the release commit** on `main` (step 1 of the
+   checklist below: update [release/VERSION](../release/VERSION) and the
+   release links, and verify `python3 -B -m unittest tests.test_release_docs`).
+2. **Start the Release workflow** on that frozen commit, passing the exact
+   version from `release/VERSION` (via the GitHub Actions UI or
+   `gh workflow run release.yml --ref main -f version=VERSION`).
+3. **What the workflow runs:**
+   - **Prepare and export:** validates the version input against
+     `release/VERSION`, checks a clean tree and `tests.test_release_docs`,
+     exports the installer kit twice and compares the bytes, and runs the
+     unit tests and `bin/orcaos plan` inside the extracted kit.
+   - **Pins:** runs `tools/check-pins` for the frozen commit, including the
+     dated snapshot and pinned packages in [vm/runner.Dockerfile](../vm/runner.Dockerfile).
+   - **Native builds and original checks:** builds Developer and Minimal in
+     separate jobs so each job stays within runner disk and time limits
+     (`ubuntu-24.04` for the QCOW2, ISO and amd64 Docker archive;
+     `ubuntu-24.04-arm` for the native `runner-arm64` Docker archive), and
+     runs the QCOW2, ISO and Docker archive checks from step 6 on every
+     original.
+   - **Staging:** gathers the nine originals, runs `tools/release-files`,
+     `tools/verify-release --strict`, `sha256sum -c SHA256SUMS` and ISO
+     part reassembly against the original ISOs, and uploads the staging
+     folder as a workflow artifact.
+   - **Boot smoke check:** uses `/dev/kvm` on `ubuntu-24.04` to boot a copy
+     of the staged Minimal QCOW2 once with `bin/orcaos-start --download`,
+     waits for `ORCAOS READY` within a hard time limit, and powers off
+     cleanly.
+   - **Draft prerelease and provenance:** verifies that neither the tag nor
+     a release for it already exists, rechecks the staging folder with
+     `tools/verify-release --strict`, generates GitHub build provenance
+     attestations with `actions/attest-build-provenance`, and creates a
+     **draft** prerelease targeting the frozen commit with all staged files
+     and `SHA256SUMS`. It never moves or deletes a tag and never publishes
+     on its own.
+4. **Review and publish by hand.** Inspect the workflow run and the draft
+   prerelease, run any further boot gates you intend to claim (and sign
+   `SHA256SUMS` offline if a key is committed in `release/allowed_signers`),
+   update the draft release notes so they state plainly what was and was
+   not run, then publish the draft release on GitHub. Publishing creates
+   the tag at the frozen commit. Finish with step 13 below.
+
 ## Release checklist
 
-Everything a release publishes is built from one commit. Make every change
+Use this manual checklist as the fallback when you are not building through
+`.github/workflows/release.yml` above. Everything a release publishes is
+built from one commit. Make every change
 first, freeze that commit, then build. A change after the build, even to the
 README, changes the revision in every file name and the kit, so it means
 starting again from step 1. A failed gate in step 6 or later means the same:
@@ -468,9 +536,11 @@ them on.
 5. **Private vulnerability reporting.** Settings, Security: enable private
    vulnerability reporting so reports described in [SECURITY.md](../SECURITY.md)
    reach the maintainer privately.
-6. **Build provenance.** If releases are later built by a GitHub
-   workflow, add `actions/attest-build-provenance` (pinned by commit SHA)
-   to that workflow with `id-token: write` and `attestations: write` for the
-   release job only. Users then check a file with
-   `gh attestation verify FILE --repo rolottr/orca-os`. No workflow here
-   builds or publishes releases.
+6. **Build provenance.** `.github/workflows/release.yml` runs
+   `actions/attest-build-provenance` (pinned by commit SHA) in its final
+   `draft-release` job only, with `id-token: write` and
+   `attestations: write`, to attest every staged release file. Users check
+   a file with `gh attestation verify FILE --repo rolottr/orca-os`. The
+   workflow creates a draft prerelease only and never publishes on its own;
+   the release stays unsigned in OrcaOS's own sense unless a key is
+   committed in `release/allowed_signers`.
