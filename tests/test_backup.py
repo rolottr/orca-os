@@ -323,22 +323,25 @@ class DockerVM(VMs):
         self.ok("--restore", str(self.saved))
         self.ok("--profile", "minimal")
 
-    def test_a_failed_import_keeps_its_volume_and_the_retry_refuses_it(self):
+    def test_a_failed_import_keeps_its_volume_and_retries_with_a_fresh_one(self):
         self.ok("--backup", str(self.saved), "--profile", "minimal")
         self.lose_everything()
         self.docker.edit(lambda data: data.__setitem__("fail_import", True))
         out = " ".join(self.fails("could not start", "--restore", str(self.saved), "--name", "copy").split())
         self.assertIn(f"OrcaOS removed no Docker volume: if {self.name} exists, it stays as it is.", out)
-        self.assertFalse((self.home/".orcaos-vm-copy").exists())
-        # No volume is ever removed: the retry names it and says how to discard it by hand.
+        self.assertTrue((self.home/".orcaos-vm-copy/restoring.json").is_file())
         held = self.docker.data()["contents"][self.name]
         self.docker.edit(lambda data: data.__setitem__("fail_import", False))
-        out = " ".join(self.fails(f"The Docker volume {self.name} already exists on this engine",
-                                  "--restore", str(self.saved), "--name", "copy").split())
-        self.assertIn(f"docker volume inspect {self.name}", out)
-        self.assertIn(f"run docker volume rm {self.name}, then repeat the same command", out)
+        out = self.ok("--restore", str(self.saved), "--name", "copy")
+        self.assertIn(f"volume {self.name} untouched", out)
+        self.assertIn(self.name+".retry-1", self.docker.data()["volumes"])
         self.assertEqual(self.docker.data()["contents"][self.name], held)
-        self.docker.edit(lambda d: (d["volumes"].clear(), d["contents"].clear()))
+        self.ok("--name", "copy")
+        self.ok("--backup", str(self.root/"another"), "--name", "copy")
+
+    def test_another_volume_appearing_during_restore_is_untouched(self):
+        self.ok("--backup", str(self.saved), "--profile", "minimal")
+        self.lose_everything()
         # Another volume with the same name appears between the check and volume create.
         self.fails("appeared during the restore", "--restore", str(self.saved), "--name", "copy", prelude="""
             import subprocess
@@ -351,7 +354,7 @@ class DockerVM(VMs):
             subprocess.run = run
             """)
         self.assertEqual(self.docker.data()["volumes"][self.name]["Labels"], {"other": "1"})
-        self.assertFalse((self.home/".orcaos-vm-copy").exists())
+        self.fails("already exists on this engine", "--restore", str(self.saved), "--name", "copy")
 
     def test_holder_with_another_image_or_mount_is_refused(self):
         holder = self.name+"-keep"
@@ -403,6 +406,14 @@ class InterruptedFirstStart(VMs):
             original(*args, **kwargs)
             os._exit(91)
         downloads.verify = stop
+        """, "memory probe": """
+        import os, subprocess
+        real = subprocess.run
+        def run(args, *a, **k):
+            if "--entrypoint=/usr/bin/grep" in args:
+                os._exit(91)
+            return real(args, *a, **k)
+        subprocess.run = run
         """, "new SSH key": """
         import os, subprocess
         real = subprocess.run
@@ -647,9 +658,12 @@ class InterruptedRestore(VMs):
                 self.assertIn(self.name, self.docker.data()["volumes"])  # the import had finished
                 self.assertFalse((self.target/"guest.json").exists())
                 left = sorted(p.name for p in self.target.iterdir())
-                self.volume_refused()
+                self.docker.edit(lambda d: d["contents"].update({self.name: "later work"}))
                 out = self.ok(*self.restore)
                 aside = set_aside(self.target)
+                self.assertEqual(self.docker.data()["contents"][self.name], "later work")
+                self.assertEqual(json.loads((aside/"restoring.json").read_text())["volume"], self.name)
+                self.assertEqual(json.loads((self.target/"guest.json").read_text())["volume"], self.name+".retry-1")
                 self.assertIn(f"They are now in {aside}, unchanged. Nothing was deleted.", " ".join(out.split()))
                 self.assertEqual(sorted(p.name for p in aside.iterdir()), left)
                 self.assertEqual(sorted(p.name for p in self.target.iterdir()),
@@ -687,7 +701,6 @@ class InterruptedRestore(VMs):
     def test_what_orcaos_did_not_put_there_is_kept_and_named(self):
         self.ok("--backup", str(self.saved), "--profile", "minimal")
         self.interrupted(RESTORE_STOPS["before the move"])
-        self.volume_refused()
         left = sorted(p.name for p in self.target.iterdir())
         for path in (self.target/"notes.txt", self.target/"qemu"):
             with self.subTest(path.name):
@@ -710,7 +723,6 @@ class InterruptedRestore(VMs):
                 self.interrupted(RESTORE_STOPS[step])
                 path = change(self.target)
                 relative, data = path.relative_to(self.target), path.read_bytes()
-                self.volume_refused()
                 self.ok(*self.restore)
                 self.assertEqual((set_aside(self.target)/relative).read_bytes(), data)
                 self.ok("--name", "copy")
@@ -730,9 +742,8 @@ class InterruptedRestore(VMs):
         self.fails(f"The Docker tag {self.name} names another image", "--restore", str(self.saved), "--name", "other")
         self.assertFalse((self.home/".orcaos-vm-other").exists())
         self.assertEqual(self.docker.data()["images"][self.name], other)
-        # Once the person has freed the tag and discarded the volume, the same command finishes.
+        # Once the person has freed the tag, the same command finishes.
         self.docker.edit(lambda d: d["images"].pop(self.name))
-        self.volume_refused()
         self.ok(*self.restore)
         self.ok("--name", "copy")
 

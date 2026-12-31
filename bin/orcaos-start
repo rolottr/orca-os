@@ -43,17 +43,23 @@ def check_engine(docker, cores, limit):
     return total
 
 
-def check_resources(docker, platform, image, state, cores, limit, name, keep, total=None):
+def check_resources(docker, platform, image, state, cores, limit, name, keep, total=None, journal=None):
     if total is None:
         total = check_engine(docker, cores, limit)
 
     # On Docker Desktop the Linux engine and the host have different memory budgets.
-    with tempfile.TemporaryDirectory(dir=state) as config:
+    config = state/(".docker-config-"+uuid.uuid4().hex)
+    if journal:
+        journal.plan(config.name, "dir")
+    config.mkdir(mode=0o700)
+    try:
         info = output(*docker, "--config", config, "run", *backup.helper(name, "memory", keep),
                       "--pull=never", "--platform", platform,
                       "--network=none", "--cap-drop=ALL", "--read-only", "--security-opt=no-new-privileges",
                       "--pids-limit=8", "--memory=32m", "--cpus=0.25", "--log-driver=none",
                       "--entrypoint=/usr/bin/grep", image, "-E", "^Mem(Total|Available):", "/proc/meminfo")
+    finally:
+        shutil.rmtree(config, ignore_errors=True)
     memory = {line.split(":")[0]: int(line.split()[1]) << 10 for line in info.splitlines()}
     if memory.get("MemTotal") != total or "MemAvailable" not in memory:
         sys.exit("Cannot verify available memory. Check the local Docker engine and retry.")
@@ -219,7 +225,7 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         machine = (str(uuid.UUID(previous.removeprefix("orcaos-"))) if previous and not slot.startswith("vm-")
                    else str(uuid.uuid4()))
         name = "orcaos-"+(slot if slot.startswith("vm-") else machine)
-        check_resources(docker, platform, image, state, cores, memory + QEMU_OVERHEAD_GIB, name, keep, total)
+        check_resources(docker, platform, image, state, cores, memory + QEMU_OVERHEAD_GIB, name, keep, total, journal)
         require(backup.volume_info(docker, name) is None, f"Docker volume {name} already exists. Use another --name.")
         journal.record.update(tag=name, image=image)
         journal.save()
@@ -236,12 +242,15 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
     create_volume = pending and saved.pop("create_volume", None) is True
     machine = str(uuid.UUID(saved["machine"]))
     name = backup.docker_name(saved)
+    disk = backup.docker_volume(saved)
     image = saved["image"]
     public = read_public(state/"identity.pub")
     identity(state)
     expected = dict(machine=machine, image=image, platform=platform, public=public)
     if "docker_name" in saved:
         expected["docker_name"] = name
+    if "volume" in saved:
+        expected["volume"] = disk
     if "prebuilt" in saved:
         record = saved["prebuilt"]
         build = record["build"]
@@ -290,19 +299,19 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
             check_resources(docker, platform, image, state, cores, limit, name, keep)
         output(*docker, "volume", "create", "--label", owner, "--label", "org.orcaos.image="+image, name)
     try:
-        volume, = json.loads(output(*docker, "volume", "inspect", name, stderr=sp.DEVNULL))
+        volume, = json.loads(output(*docker, "volume", "inspect", disk, stderr=sp.DEVNULL))
     except sp.CalledProcessError:
-        raise ValueError(f"The Docker volume {name} with this VM's disk is gone, for example after "
+        raise ValueError(f"The Docker volume {disk} with this VM's disk is gone, for example after "
                          f"docker volume prune -a. Move {state} aside, then restore the VM from a backup "
                          "with --restore, see docs/distribution.md#back-up-and-restore-a-vm.") from None
-    require(backup.owned_volume(volume, name, label, image), "Volume mismatch. "+recover)
+    require(backup.owned_volume(volume, disk, label, image), "Volume mismatch. "+recover)
     if not pending and output(*docker, "ps", "-q", "--filter", "name=^/"+name+"$"):
         container, = json.loads(output(*docker, "container", "inspect", name))
-        require(same_image(container, saved) and any(m.get("Name") == name and m["Destination"] == "/state"
+        require(same_image(container, saved) and any(m.get("Name") == disk and m["Destination"] == "/state"
                 for m in container["Mounts"]), recover)
         sys.exit(shell(docker, name, state))
     require(lock is not None, "Another launch is in progress.")
-    backup.keep(docker, name, image)
+    backup.keep(docker, name, image, disk)
     if not create_volume:
         check_resources(docker, platform, image, state, cores, limit, name, keep)
     if create_volume:
@@ -311,7 +320,7 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
     with tempfile.TemporaryDirectory(dir=state) as config:
         run = [*docker, "--config", config, "run", "--log-driver=none", "--platform", platform,
                "--pull=never", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-               "--pids-limit=128", "-v", name+":/state", "-e", "ORCAOS_PUBLIC_KEY="+public]
+               "--pids-limit=128", "-v", disk+":/state", "-e", "ORCAOS_PUBLIC_KEY="+public]
         if pending:
             proof = output(*run, *backup.helper(name, "init", keep), "--network=none", "--memory=256m", "--cpus=1",
                            "-e", f"ORCAOS_GUEST=prepare:{machine}", image)
@@ -397,12 +406,6 @@ def run_restore(state, source, slot, lock, record, keep=False):
         backup.restore_qcow2(state, source.absolute(), slot, record)
     else:
         docker, platform = engine()
-        # Before anything is set aside or imported: never move a tag that names another image,
-        # and never remove or reuse a volume of this VM's name.
-        tag, image = backup.docker_names(record)
-        backup.check_tag(docker, tag, image)
-        backup.no_volume(docker, tag)
-        backup.resume_restore(state)
         backup.restore_docker(docker, platform, state, source.absolute(), f"org.orcaos.{slot}.uid", slot, record, keep)
     print(f"Restored into {state}. Start it with: {command}", flush=True)
 

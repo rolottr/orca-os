@@ -50,6 +50,7 @@ VOLUME_DIRS = ("guest",)
 VOLUME_FILES = ("guest/uuid", "guest/base", "guest/efi", "guest/disk.qcow2", "guest/identity.pub")
 VOLUME_OPTIONAL = ("guest/size.json",)
 RESTORE_LABEL = "org.orcaos.restore"
+RETRY_LABEL = "org.orcaos.restore-of"
 # In the VM folder while a restore runs. It names the volume the restore
 # creates, so a restore that stopped abruptly can be cleared, see resume_restore().
 RESTORING = "restoring.json"
@@ -148,7 +149,15 @@ def helper(name, role, keep):
     return flags
 
 
-def keep(docker, name, image):
+def docker_volume(record):
+    name = docker_name(record)
+    volume = record.get("volume", name)
+    require(volume == name or re.fullmatch(re.escape(name)+r"\.retry-[1-9][0-9]*", volume),
+            "Invalid Docker VM volume.")
+    return volume
+
+
+def keep(docker, name, image, volume):
     """Create a container that is never started, so prunes keep the image and volume.
 
     docker image prune -a and docker volume prune -a skip images and volumes
@@ -163,12 +172,12 @@ def keep(docker, name, image):
         mounts = [(m.get("Type"), m.get("Name"), m.get("Destination"), m.get("RW")) for m in container["Mounts"]]
         require(container["Image"] == image and
                 (container["Config"].get("Labels") or {}).get("org.orcaos.keep") == name and
-                mounts == [("volume", name, "/state", False)],
+                mounts == [("volume", volume, "/state", False)],
                 f"The Docker container {holder(name)} is not this VM's holder. "
                 f"Check it, remove it with docker rm {holder(name)}, then start the VM again.")
         return
     sp.run([*docker, "create", "--name", holder(name), "--label", "org.orcaos.keep="+name,
-            *SECURE, "-v", name+":/state:ro", image], stdin=sp.DEVNULL, stdout=sp.DEVNULL, check=True)
+            *SECURE, "-v", volume+":/state:ro", image], stdin=sp.DEVNULL, stdout=sp.DEVNULL, check=True)
 
 
 def new_folder(path):
@@ -483,6 +492,8 @@ def owned_volume(volume, name, label, image):
     expected = {label: str(os.getuid()), "org.orcaos.image": image}
     labels = dict(volume.get("Labels") or {})
     labels.pop(RESTORE_LABEL, None)
+    if ".retry-" in name:
+        expected[RETRY_LABEL] = name.partition(".retry-")[0]
     return (volume["Name"] == name and volume["Driver"] == "local" and not volume.get("Options")
             and labels == expected)
 
@@ -497,14 +508,15 @@ def backup_docker(docker, state, dest, keep_containers=False):
     saved = read(state/"guest.json")
     machine = str(uuid.UUID(saved["machine"]))
     name, image, platform = docker_name(saved), saved["image"], saved["platform"]
+    disk = docker_volume(saved)
     label = f"org.orcaos.{slot(state)}.uid"
     require(not running(docker, name), "Shut the VM down first: run sudo poweroff in the guest.")
     present = vm_files(state, DOCKER_HOST, DOCKER_HOST_OPTIONAL)
-    volume = volume_info(docker, name)
-    require(volume is not None, f"The Docker volume {name} with this VM's disk is missing on this engine. "
+    volume = volume_info(docker, disk)
+    require(volume is not None, f"The Docker volume {disk} with this VM's disk is missing on this engine. "
             "Nothing to back up. Check your Docker context.")
-    require(owned_volume(volume, name, label, image),
-            f"The Docker volume {name} does not belong to this VM. Nothing was backed up.")
+    require(owned_volume(volume, disk, label, image),
+            f"The Docker volume {disk} does not belong to this VM. Nothing was backed up.")
     require(image_platform(docker, image) == image+" "+platform,
             "This VM's Docker image is missing or changed. Start the VM once to reload it, then retry.")
     public = public_key((state/"identity.pub").read_text())
@@ -515,14 +527,14 @@ def backup_docker(docker, state, dest, keep_containers=False):
         print("Saving the guest disk from the Docker volume.", flush=True)
         with (folder/"volume.tar").open("xb") as out:
             sp.run([*docker, "run", *helper(name, "backup", keep_containers), *SECURE,
-                    "-v", name+":/state:ro", "--entrypoint", "tar",
+                    "-v", disk+":/state:ro", "--entrypoint", "tar",
                     image, "-C", "/state", "--exclude=guest/qmp.sock", "-cSf", "-", *VOLUME_DIRS], stdin=sp.DEVNULL, stdout=out, check=True)
             out.flush()
             os.fsync(out.fileno())
         # docker run creates a missing volume. The same volume must still be there.
-        after = volume_info(docker, name)
+        after = volume_info(docker, disk)
         require(after is not None and after.get("CreatedAt") == volume.get("CreatedAt"),
-                f"The Docker volume {name} changed during the backup.")
+                f"The Docker volume {disk} changed during the backup.")
         check_volume(folder/"volume.tar", machine, public)
         files["volume.tar"] = digest(folder/"volume.tar")
         print("Saving the Docker image. This can take a few minutes.", flush=True)
@@ -693,7 +705,7 @@ class Journal:
 def resume_restore(state):
     """Set aside what a restore that stopped abruptly left in its VM folder, so the
     same command can run again. The caller holds the folder's lock and has
-    refused a Docker volume of this VM's name, see no_volume().
+    checked for conflicting volumes.
 
     The restore recorded its staging folder and every VM file before it made
     or moved it, see Journal. Those and the marker are renamed, unchanged,
@@ -708,10 +720,37 @@ def resume_restore(state):
     print("Restoring again.", flush=True)
 
 
-def no_volume(docker, name):
-    """Refuse, changing nothing, while a Docker volume of this VM's name exists. A
-    restore never removes or reuses a volume: a label does not show what it holds."""
-    require(volume_info(docker, name) is None,
+def restore_target(docker, state, name, image, label, record):
+    """Only an unfinished restore can account for an existing volume. Keep every
+    such volume untouched and pick a fresh name, even on repeated interruptions."""
+    earlier = {}
+    marker = regular_file(state, RESTORING)
+    if marker:
+        previous = read(marker)
+        if (previous.get("image") == image and previous.get("label") == label
+                and previous.get("backup") in (None, record["files"]["volume.tar"])
+                and previous.get("volume", "").partition(".retry-")[0] == name):
+            earlier.update(previous.get("earlier", {}))
+            earlier[previous["volume"]] = previous.get("attempt")
+    retries = sp.check_output([*docker, "volume", "ls", "-q", "--filter", f"label={RETRY_LABEL}={name}"],
+                              text=True).splitlines()
+    for disk in (name, *retries):
+        volume = volume_info(docker, disk)
+        if volume is None:
+            continue
+        attempt = earlier.get(disk)
+        require(re.fullmatch("[0-9a-f]{32}", attempt or "") and owned_volume(volume, disk, label, image)
+                and volume["Labels"].get(RESTORE_LABEL) == attempt, volume_conflict(disk))
+        print(f"Leaving the unfinished restore's Docker volume {disk} untouched.", flush=True)
+    disk = name if not earlier else f"{name}.retry-{len(earlier)}"
+    if earlier:
+        require(volume_info(docker, disk) is None, volume_conflict(disk))
+        print(f"Restoring into a new Docker volume {disk}.", flush=True)
+    return disk, earlier
+
+
+def volume_conflict(name):
+    return (
             f"The Docker volume {name} already exists on this engine. It holds this VM's disk: the original VM's, "
             "or what an interrupted restore of it left. Nothing was changed. See it with docker volume inspect "
             f"{name}. Never run two copies of one VM: if the original VM still uses it, start that VM with the "
@@ -794,11 +833,13 @@ def restore_docker(docker, platform, state, source, label, slot_name=None, recor
             f"This backup is for {record['platform']} Docker engines, but this engine is {platform}.")
     machine = str(uuid.UUID(record["machine"]))
     name, image = docker_names(record)
-    empty_destination(state)
     check_tag(docker, name, image)
-    no_volume(docker, name)
+    disk, earlier = restore_target(docker, state, name, image, label, record)
+    resume_restore(state)
+    empty_destination(state)
     attempt = uuid.uuid4().hex
-    journal = Journal(state, RESTORING, dict(attempt=attempt, volume=name, label=label, image=image))
+    journal = Journal(state, RESTORING, dict(attempt=attempt, volume=disk, label=label, image=image,
+                                             earlier=earlier, backup=record["files"]["volume.tar"]))
     staging = new_staging(journal, record)
     committed = volume_step = False
     try:
@@ -822,33 +863,37 @@ def restore_docker(docker, platform, state, source, label, slot_name=None, recor
         require(image_platform(docker, image) == image+" "+platform,
                 "The image in the backup does not match its manifest.")
         claim_tag(docker, name, image)
+        extra = ["--label", f"{RETRY_LABEL}={name}"] if disk != name else []
         volume_step = True
         sp.run([*docker, "volume", "create", "--label", f"{label}={os.getuid()}", "--label",
-                "org.orcaos.image="+image, "--label", f"{RESTORE_LABEL}={attempt}", name],
+                "org.orcaos.image="+image, "--label", f"{RESTORE_LABEL}={attempt}", *extra, disk],
                stdin=sp.DEVNULL, stdout=sp.DEVNULL, check=True)
-        volume = volume_info(docker, name)
+        volume = volume_info(docker, disk)
         # volume create returns an existing volume of the same name unchanged.
-        require(volume is not None and owned_volume(volume, name, label, image)
+        require(volume is not None and owned_volume(volume, disk, label, image)
                 and volume["Labels"].get(RESTORE_LABEL) == attempt,
-                f"Another Docker volume named {name} appeared during the restore. Nothing was replaced.")
+                f"Another Docker volume named {disk} appeared during the restore. Nothing was replaced.")
         print("Restoring the guest disk into a new Docker volume.", flush=True)
         with (staging/"volume.tar").open("rb") as stream:
-            sp.run([*docker, "run", *helper(name, "restore", keep_containers), "-i", *SECURE,
-                    "-v", name+":/state", "--entrypoint", "tar",
+            sp.run([*docker, "run", *helper(disk, "restore", keep_containers), "-i", *SECURE,
+                    "-v", disk+":/state", "--entrypoint", "tar",
                     image, "-C", "/state", "--no-same-owner", "-xpSf", "-"], stdin=stream, stdout=sp.DEVNULL,
                    check=True)
+        if disk != name or "volume" in saved:
+            saved["volume"] = disk
+            atomic(staging/"host/guest.json", saved, 0o600)
         commit(staging, state, [n for n in (*DOCKER_HOST, *DOCKER_HOST_OPTIONAL) if (staging/"host"/n).exists()],
                journal)
         committed = True
     finally:
-        # This run's own copy of the backup. A volume it created stays: a retry refuses it.
+        # Keep the attempt ID for the retry once a Docker volume may exist.
         shutil.rmtree(staging, ignore_errors=True)
-        if not committed and vacant(state, RESTORING):
+        if not committed and not earlier and not volume_step and vacant(state, RESTORING):
             retire(journal.marker)
         if not committed and volume_step:
-            print(f"The restore stopped. OrcaOS removed no Docker volume: if {name} exists, it stays as it "
-                  f"is. See it with docker volume inspect {name}.", file=sys.stderr, flush=True)
-    keep(docker, name, image)
+            print(f"The restore stopped. OrcaOS removed no Docker volume: if {disk} exists, it stays as it "
+                  f"is. See it with docker volume inspect {disk}.", file=sys.stderr, flush=True)
+    keep(docker, name, image, disk)
     return machine
 
 
