@@ -92,6 +92,7 @@ def check_qcow2(stream, size, backing):
     inside(l1_offset, l1_size * 8, size, "the QCOW2 L1 table", cluster)
     l1 = struct.unpack(f">{l1_size}Q", read_at(stream, l1_offset, l1_size * 8, "the QCOW2 L1 table"))
     compressed_bits = 62 - (cluster_bits - 8)
+    refcount_end = refcount_offset + refcount_clusters * cluster
     for entry in l1:
         l2_offset = entry & OFFSET_MASK
         if not l2_offset:
@@ -106,10 +107,15 @@ def check_qcow2(stream, size, backing):
                 start = l2 & ((1 << compressed_bits) - 1)
                 sectors = (l2 >> compressed_bits & ((1 << (cluster_bits - 8)) - 1)) + 1
                 inside(start & ~511, sectors * 512 - 511, size, "a compressed QCOW2 cluster")
-                continue
-            data = l2 & OFFSET_MASK
-            if data:
-                inside(data, cluster, size, "a QCOW2 data cluster", cluster)
+                end = (start & ~511) + sectors * 512
+            else:
+                start = l2 & OFFSET_MASK
+                if not start:
+                    continue
+                inside(start, cluster, size, "a QCOW2 data cluster", cluster)
+                end = start + cluster
+            if start < refcount_end and end > refcount_offset:
+                raise Damaged("a QCOW2 data cluster overlaps the refcount table")
 
     inside(refcount_offset, refcount_clusters * cluster, size, "the QCOW2 refcount table", cluster)
     if not refcount_clusters:
@@ -122,7 +128,17 @@ def check_qcow2(stream, size, backing):
     for block in blocks:
         inside(block, cluster, size, "a QCOW2 refcount block", cluster)
     if snapshots:
-        inside(snapshots_offset, 1, size, "the QCOW2 snapshot table", cluster)
+        what = "the QCOW2 snapshot table"
+        if snapshots > 65536:
+            raise Damaged("too many QCOW2 snapshots")
+        inside(snapshots_offset, snapshots * 40, size, what, cluster)
+        offset = snapshots_offset
+        for _ in range(snapshots):
+            entry = read_at(stream, offset, 40, what)
+            id_size, name_size, extra = struct.unpack_from(">HH20xI", entry, 12)
+            length = 40 + extra + id_size + name_size
+            inside(offset, length, size, what)
+            offset += (length + 7) & ~7
 
 
 def check_efi(stream, size):

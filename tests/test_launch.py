@@ -1,5 +1,6 @@
 """vm/launch.py: guest state for container intents and the QEMU command it starts."""
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import unittest
@@ -72,6 +73,25 @@ class Intents(unittest.TestCase):
                         self.initialize("resume:"+self.id)
             (guest/name).write_bytes(original)
         self.initialize("resume:"+self.id)
+
+    def test_data_cannot_overlap_refcounts_and_snapshot_entries_must_be_whole(self):
+        guest, _ = self.initialize("prepare:"+self.id)
+        path = guest/"disk.qcow2"
+        disk = bytearray(path.read_bytes())
+        l1, refcounts = struct.unpack_from(">QQ", disk, 40)
+        l2 = struct.unpack_from(">Q", disk, l1)[0] & ((1 << 56) - 1)
+        struct.pack_into(">Q", disk, l2, refcounts)
+        path.write_bytes(disk)
+        with self.assertRaisesRegex(ValueError, "overlaps the refcount table"):
+            self.initialize("resume:"+self.id)
+        disk = bytearray(overlay(str(self.base)))
+        struct.pack_into(">IQ", disk, 60, 2, len(disk))
+        entry = struct.pack(">12xHH20xI", 1, 2, 4) + bytes(7)
+        path.write_bytes(disk + entry + b"\0" + entry)
+        self.initialize("resume:"+self.id)
+        path.write_bytes(path.read_bytes()[:-1])
+        with self.assertRaisesRegex(ValueError, "snapshot table"):
+            self.initialize("resume:"+self.id)
 
     def test_unknown_intent_or_bad_id_is_refused(self):
         with self.assertRaises(ValueError):
