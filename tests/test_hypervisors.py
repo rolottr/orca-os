@@ -92,7 +92,6 @@ class Hypervisor(unittest.TestCase):
         self.assertTrue(links["zz-dhcp"]["dhcp4"])
         self.assertEqual(links["zz-dhcp"]["match"], {"name": "e*"})
         self.assertEqual(links["management"]["match"], {"macaddress": keys.MANAGEMENT_MAC})
-        self.assertLess("management", "zz-dhcp")
 
     def test_installer_requires_one_blank_candidate_and_separate_cache(self):
         with tempfile.TemporaryDirectory() as work:

@@ -834,14 +834,11 @@ class GuestToolUpdatesAndRecovery(unittest.TestCase):
         self.assertTrue(line.startswith("unavailable ("))
         self.assertNotIn("\n", line)
 
-        # Doctor's own report keeps healthy=True and does not put tool_updates into checks.
-        from orcaos import doctor as docmod
-        self.publish_manifest({"claude": ("2.1.400", None)})
-        with mock.patch.object(docmod, "channel", channel):
-            # Verify doctor_line is wired into orcaos.doctor outside checks.
-            source = (ROOT/"orcaos/doctor.py").read_text()
-            self.assertIn('report["tool_updates"]', source)
-            self.assertNotIn('checks["tool_updates"]', source)
+        # A source check only: orcaos/doctor.py puts the line in the report, outside checks,
+        # so it cannot affect healthy. Doctor itself is not run here.
+        source = (ROOT/"orcaos/doctor.py").read_text()
+        self.assertIn('report["tool_updates"]', source)
+        self.assertNotIn('checks["tool_updates"]', source)
 
     def test_autoupdaters_stay_disabled_and_payload_includes_channel_files(self):
         launch = (ROOT/"guest/launch").read_text()

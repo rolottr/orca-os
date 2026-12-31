@@ -513,6 +513,10 @@ python3 -B -m unittest discover -t . -s tests
 python3 -IB bin/orcaos plan --arch "$arch" --profile "profiles/$preset.json"
 ```
 
+The unit tests fail throughout when their temporary folder is inside a Git
+checkout, because the starter refuses VM folders there. If `TMPDIR` points
+into one, run them with `TMPDIR=$(mktemp -d /tmp/orcaos-tests.XXXXXX)`.
+
 `$name` is `orcaos-<rev12>-<arch>` for Developer and
 `orcaos-<rev12>-<arch>-minimal` for Minimal. The disk is `$name.qcow2` and the
 ISO `$name.iso`. The kit `$kit` and the optional private cache are the same

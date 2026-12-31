@@ -230,9 +230,6 @@ class DirectQcow2(unittest.TestCase):
         self.assertEqual(json.loads((self.state/"guest.json").read_text())["download"]["format"], "qcow2")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class Acceleration(unittest.TestCase):
     """Finding 11: KVM when usable, otherwise a clear emulation notice."""
@@ -318,3 +315,7 @@ class Acceleration(unittest.TestCase):
                                  return_value=starter.sp.CompletedProcess([], 0, "12\n", "")):
                 self.assertEqual(starter.kvm_options(["docker"], "linux/arm64", "img", Path(state), "arm64"),
                                  ["--device=/dev/kvm", "--group-add=108"])
+
+
+if __name__ == "__main__":
+    unittest.main()
