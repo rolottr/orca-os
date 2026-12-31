@@ -200,6 +200,7 @@ class PatchedSystem(unittest.TestCase):
             self.add({"packages": {"libc6-dev": PIN}, "groups": ["core"]})
 
     def test_a_change_to_a_held_package_is_refused(self):
+        (self.root/"etc/apt.conf").write_text('APT::Get::Assume-Yes "true";\n')
         self.install("libc6", "2.43-2ubuntu2.8", held=True)
         with self.assertRaisesRegex(ValueError, "APT-HELD"):
             self.add({"packages": {"libc6": PIN}, "groups": ["core"]})

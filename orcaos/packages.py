@@ -66,6 +66,8 @@ def index(apt=None):
 
 def apt_command(repo):
     return ["apt-get", "-o", "Dir::Cache::archives="+str(repo/"archives"),
+            "-o", "APT::Get::Assume-Yes=false", "-o", "APT::Get::Assume-No=false", "-o", "quiet=0",
+            "-o", "APT::Get::allow-change-held-packages=false", "-o", "APT::Get::force-yes=false",
             "-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=",
             "-o", "Dir::Etc::sourcelist="+str(repo/"offline.list"),
             "-o", "Dir::Etc::sourceparts=-", "-o", "Dir::State::lists="+str(repo/"lists"),
