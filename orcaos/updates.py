@@ -84,7 +84,8 @@ fi
 def files():
     """Guest files as (path relative to /, content)."""
     gates = [(f"etc/systemd/system/{unit}.d/50-orcaos.conf", gate(mode)) for unit, mode in GATED.items()]
-    return [(APT_POLICY, POLICY), *gates, (LOGIN, NOTICE)]
+    return [(APT_POLICY, POLICY), *gates, (LOGIN, NOTICE),
+            ("etc/apt/apt.conf.d/55orcaos-lock", 'Binary::apt-get::DPkg::Lock::Timeout "600";\n')]
 
 
 def installed(names):
