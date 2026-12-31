@@ -162,6 +162,7 @@ downloads. The shared `orcaos-tools.json` is for guest tool updates.
 | Run a VM through Docker on macOS or Linux, or on Windows inside WSL 2 | **Docker/QEMU** with `amd64` or `arm64` matching your engine. Use `amd64.runner-arm64` for an x86-64 guest on ARM64. |
 | Run a VM directly on Linux | **QCOW2** for your CPU. Install QEMU, `qemu-img` and OVMF (amd64) or AAVMF (arm64). |
 | Import a new build into your own VM | **QCOW2 or ISO**. Earlier bundled QEMU builds were boot-tested. [Proxmox](docs/proxmox.md) and [other hypervisors](docs/hypervisors.md) are documentation-based, with unit tests only. |
+| Install on a rented VPS that only accepts an ISO | **VPS ISO** (`-amd64-vps.iso`, one file). See [a VPS that only accepts an ISO](#a-vps-that-only-accepts-an-iso). |
 | Install onto a blank virtual disk | **Bootable ISO**. Get the kit, `SHA256SUMS`, every `.iso.part-*` and the `.iso.sha256` for your image. The starter does not take an ISO. See [a downloaded ISO](docs/distribution.md#start-a-download). |
 | Build a native ARM64 guest from source | Use [ARM64 build instructions](docs/distribution.md) for Docker, QCOW2 or ISO, or the [Apple Virtualization guide](docs/setup-by-hand.md) on Apple silicon. |
 
@@ -208,6 +209,45 @@ with `kit/bin/orcaos-start --backup DIR`, a Minimal one with
 `kit/bin/orcaos-start --list` shows your VMs and the command that starts each.
 Use the kit from the same release as the download. [Details and manual
 commands](docs/distribution.md#start-a-download).
+
+### A VPS that only accepts an ISO
+
+Use the small `orcaos-<rev12>-amd64-vps.iso` when your provider lets you
+attach an ISO but gives you no access to the host. It writes the OrcaOS
+disk to the VPS's disk and restarts into the normal first boot, which
+downloads the tools.
+
+You need an x86-64 VPS with at least 2 vCPUs and 8 GiB of memory for
+Minimal, or 4 vCPUs and 16 GiB for Developer. The disk must be 16 GiB or
+more; 20 GiB or more is better. The VPS must get its address from DHCP
+and its virtual CPU must have SSE4.2. You also need one Ed25519 SSH key,
+on GitHub, at an `https://` address, or typed in full. Both BIOS and UEFI
+VPSes work.
+
+1. On the release page, copy the link of `orcaos-<rev12>-amd64-vps.iso`
+   and add the ISO from that link in your provider's panel. Releases
+   before this feature do not have it. Compare its checksum with
+   `SHA256SUMS` if the panel shows one.
+2. Attach the ISO, restart the VPS and open its web console.
+3. In the menu, choose **Install OrcaOS on this VPS**. The first entry,
+   which starts after 20 seconds, writes nothing and boots the disk.
+4. The writer checks the VPS and lists its disks. **Everything on the disk
+   you choose is erased.** Type the disk name followed by `ERASE`, for
+   example `vda ERASE`. Press Enter alone to stop.
+5. If the VPS fits Developer, type `minimal` or `developer`.
+6. Type your GitHub user name, an `https://` address that lists your keys,
+   or a whole `ssh-ed25519` key line. Compare the fingerprints shown with
+   `ssh-keygen -lf ~/.ssh/id_ed25519.pub` on your computer and type the
+   number of your key.
+7. The VPS restarts into OrcaOS and installs its tools on the console you
+   used. You can detach the ISO now or later.
+8. At `ORCAOS READY` the console shows the SSH host key fingerprint and the
+   address. Connect with `ssh -i ~/.ssh/id_ed25519 orca@ADDRESS` and
+   compare the fingerprint before accepting it.
+
+Only SSH (TCP 22, keys only) is reachable from the Internet. If your
+provider's panel has a firewall, allow only TCP 22 inbound. Static
+addresses, IPv6-only VPSes and arm64 are not supported yet.
 
 ### What your computer needs
 
