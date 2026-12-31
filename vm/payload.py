@@ -29,11 +29,12 @@ locks/images.json locks/media.json locks/tailscale.json
 guest/AGENTS.md guest/browser guest/browser.cjs guest/docker-ready guest/firewall.nft guest/launch guest/monitor guest/ready guest/server
 guest/systemd/user/orcaos-desktop.service guest/systemd/user/orcaos-docker.service
 guest/systemd/user/orcaos-server.service guest/systemd/user/orcaos-t3.service
-orcaos/__init__.py orcaos/access.py orcaos/artifact.py orcaos/checkpoint.py orcaos/cli.py
+orcaos/__init__.py orcaos/access.py orcaos/artifact.py orcaos/channel.py orcaos/checkpoint.py orcaos/cli.py
 orcaos/common.py orcaos/console.py orcaos/errors.py orcaos/desktop/__init__.py orcaos/desktop/adapter.py orcaos/doctor.py orcaos/guest.py
 orcaos/modules/__init__.py orcaos/modules/tailscale.py orcaos/network.py orcaos/packages.py orcaos/preinstall.py orcaos/profile.py orcaos/recovery.py orcaos/terminal.py orcaos/updates.py
 orcaos/release.py orcaos/migration.py
 orcaos/transaction.py orcaos/wizard.py vm/__init__.py vm/acquire.py vm/keys.py vm/cloudinit.py
+release/allowed_signers vm/release.py
 """.split()
 
 

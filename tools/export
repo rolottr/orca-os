@@ -19,7 +19,7 @@ allow=("LICENSE NOTICE.md README.md SECURITY.md UPDATING.md docs/qualification.m
        "docs/proxmox.md docs/hypervisors.md "
        "docs/security.md docs/daily-use.md docs/distribution.md docs/releasing.md docs/assets/orca-os-social.png "
        "setup bin catalog locks profiles guest orcaos vm stick e2e tests release "
-       "tools/export tools/catalog-bump tools/resolve-apt tools/refresh_vendor.py tools/check-pins tools/release-sign tools/release-files tools/verify-release").split()
+       "tools/export tools/catalog-bump tools/resolve-apt tools/refresh_vendor.py tools/check-pins tools/release-sign tools/release-files tools/update-manifest tools/verify-release").split()
 commit=sp.check_output(["git","rev-parse","HEAD"]).strip()+b"\n"
 paths=sorted(sp.check_output(["git","ls-files","-z","--",*allow]).decode().split("\0"))
 # Byte-reproducible: fixed member order and metadata (TarInfo defaults to

@@ -35,7 +35,7 @@ allowed = ("LICENSE NOTICE.md README.md SECURITY.md UPDATING.md docs/qualificati
            "docs/proxmox.md docs/hypervisors.md "
            "docs/security.md docs/daily-use.md docs/distribution.md docs/releasing.md docs/assets/orca-os-social.png "
            "setup bin catalog locks profiles guest orcaos vm stick e2e tests release "
-           "tools/export tools/catalog-bump tools/resolve-apt tools/refresh_vendor.py tools/check-pins tools/release-sign tools/release-files tools/verify-release")
+           "tools/export tools/catalog-bump tools/resolve-apt tools/refresh_vendor.py tools/check-pins tools/release-sign tools/release-files tools/update-manifest tools/verify-release")
 entries = sp.check_output(["git","ls-tree","-rz",rev,"--",*allowed.split()])
 expected = {"REVISION": (0o644, (rev+"\n").encode())}
 for row in entries.decode().split("\0"):

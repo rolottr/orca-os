@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Generate or verify the OrcaOS tool update manifest (orcaos-tools.json).
+
+Reads the pinned tool entries directly from locks/amd64/vendor.json and
+locks/arm64/vendor.json, plus release/VERSION and the current commit.
+Outputs deterministic UTF-8 JSON so a release can publish it alongside
+SHA256SUMS (and SHA256SUMS.sig for signed releases).
+"""
+import argparse
+import os
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from orcaos import channel  # noqa: E402
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("output", nargs="?", type=Path,
+                        help="write manifest to this file (omit to print to stdout)")
+    parser.add_argument("--revision", help="override the 40-character release commit hash")
+    parser.add_argument("--release", help="override the release version string (default: release/VERSION)")
+    parser.add_argument("--force", action="store_true", help="replace an existing output file")
+    parser.add_argument("--verify", type=Path, metavar="FILE",
+                        help="verify an existing manifest file instead of generating one")
+    args = parser.parse_args()
+    try:
+        if args.verify:
+            manifest = channel.parse_manifest(args.verify.read_bytes())
+            print(f"OK {args.verify.name} (release {manifest['release']}, commit {manifest['commit'][:12]})")
+            return
+        manifest = channel.build_manifest(ROOT, revision=args.revision, release_version=args.release)
+        payload = channel.serialize_manifest(manifest)
+        if args.output is None:
+            sys.stdout.buffer.write(payload)
+            return
+        os.umask(0o077)
+        mode = "wb" if args.force else "xb"
+        with args.output.open(mode) as out:
+            out.write(payload)
+        print(f"Wrote {args.output} (release {manifest['release']}, commit {manifest['commit'][:12]})")
+    except (ValueError, OSError) as error:
+        sys.exit(f"Failed: {error}")
+
+
+if __name__ == "__main__":
+    main()

@@ -29,6 +29,7 @@ SIGNERS = ROOT/"release/allowed_signers"
 NAMESPACE = "orcaos-release"
 PRINCIPAL = "orcaos-release"
 SUMS = "SHA256SUMS"
+TOOLS_MANIFEST = "orcaos-tools.json"
 LINE = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9._+-]+)")
 SIGNER = re.compile(r'orcaos-release namespaces="orcaos-release" (ssh-ed25519 [A-Za-z0-9+/]+=*)(?: [^\r\n]*)?')
 # Files a release publishes. A download folder may hold other files, but none
@@ -265,7 +266,7 @@ def sign(folder, key, allowed=None, write_sums=False):
 
 def published(revision):
     """Every file a complete release of this revision uploads, before splitting ISOs."""
-    names = set()
+    names = {TOOLS_MANIFEST}
     for preset in PRESETS:
         for platform in PLATFORMS:
             base, kit, archive, _ = release_names(revision, preset, platform)

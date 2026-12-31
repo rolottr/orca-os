@@ -358,7 +358,7 @@ class ReleaseFiles(unittest.TestCase):
         return run_tool(ROOT/"tools/verify-release", folder, "--allowed", self.empty)
 
     def test_a_complete_release_folder(self):
-        self.assertEqual(len(self.files), 9)
+        self.assertEqual(len(self.files), 10)
         code, out = self.prepare()
         self.assertEqual(code, 0, out)
         names = {p.name for p in self.folder.iterdir()}
