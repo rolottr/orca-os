@@ -2,7 +2,7 @@
 """Prepare a release folder (maintainer only): split each ISO and write SHA256SUMS.
 
 Put the built files of one revision in an empty folder: the installer kit,
-both QCOW2 disks, the four Docker archives and both ISOs, and nothing else.
+orcaos-tools.json, both QCOW2 disks, the four Docker archives and both ISOs.
 For each ISO this writes NAME.iso.sha256 with the whole-ISO digest, splits
 the ISO into 1 GiB NAME.iso.part-aa, -ab... files, checks that the parts join
 to the same digest and removes the whole ISO. It then writes SHA256SUMS for

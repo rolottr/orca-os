@@ -160,6 +160,10 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertIn("--draft", text)
         self.assertIn("--prerelease", text)
         self.assertIn("git/ref/tags/", text)
+        stage = text[text.index("\n  stage:"):text.index("\n  smoke-boot:")]
+        self.assertLess(stage.index('tools/update-manifest" "$originals/orcaos-tools.json"'),
+                        stage.index("release.published("))
+        self.assertLess(stage.index("release.published("), stage.index("tools/release-files"))
         self.assertIn("release.release_uploads(", text)
         self.assertIn("verified-files.txt", text)
         self.assertIn("uploaded-files.txt", text)

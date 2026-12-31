@@ -9,7 +9,8 @@ Listed files you did not download are reported and skipped. A listed file
 that is a link, or an unlisted file named like a release file, fails the check.
 
 --strict is the maintainer's check of a release folder before upload. It
-needs every file of the release commit (this checkout's revision, or
+needs every file, including orcaos-tools.json, for the release commit
+(this checkout's revision or
 --revision), skips nothing and refuses any other file in the folder,
 including a joined ISO.
 """

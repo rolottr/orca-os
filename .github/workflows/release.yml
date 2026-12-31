@@ -478,6 +478,7 @@ jobs:
           tar -xzf "$originals/$kit" -C "$kit_dir"
           test "$(cat "$kit_dir/REVISION")" = "$REV"
 
+          python3 -B "$kit_dir/tools/update-manifest" "$originals/orcaos-tools.json" --revision "$REV"
           python3 -B - "$kit_dir" "$originals" "$REV" <<'PY'
           import sys
           from pathlib import Path

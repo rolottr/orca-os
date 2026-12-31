@@ -23,7 +23,7 @@ from .common import ARCH, ETC, ROOT, atomic, read, require, unique
 from .profile import CORE, VENDOR
 from vm import release
 
-MANIFEST_NAME = "orcaos-tools.json"
+MANIFEST_NAME = release.TOOLS_MANIFEST
 MANIFEST_SCHEMA = 1
 MAX_MANIFEST_BYTES = 1 << 20
 MAX_API_BYTES = 2 << 20

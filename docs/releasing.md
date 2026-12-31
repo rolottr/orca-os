@@ -144,7 +144,9 @@ the workflow token: every build and verification job runs with
      `ubuntu-24.04-arm` for the native `runner-arm64` Docker archive), and
      runs the QCOW2, ISO and Docker archive checks from step 6 on every
      original.
-   - **Staging:** gathers the nine originals, runs `tools/release-files`,
+   - **Staging:** generates `orcaos-tools.json` with the frozen kit's
+     `tools/update-manifest`, checks all ten originals against
+     `vm.release.published()`, runs `tools/release-files`,
      `tools/verify-release --strict`, `sha256sum -c SHA256SUMS` and ISO
      part reassembly against the original ISOs, and uploads the staging
      folder as a workflow artifact.
