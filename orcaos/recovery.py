@@ -95,20 +95,26 @@ def update_tools(args):
           file=sys.stderr, flush=True)
     for name, item in sorted(result["updates"].items()):
         print(f"  {name}: {item['from']} -> {item['to']}", file=sys.stderr, flush=True)
+    reversible = changes.get("orca-ide", {}).get("reversible", False)
+    if "orca-ide" in changes and not reversible:
+        result["checkpoint_required"] = True
+        print("Undoing this Orca Server update needs a stopped backup. Keep one before updating.",
+              file=sys.stderr, flush=True)
     if getattr(args, "dry_run", False):
         result["applied"] = False
         result["dry_run"] = True
         result["resumed"] = resumed
         return result
     new_state = apply(state["plan"]["profile"], overrides=overrides,
-                      expected=state["generation"], fetch_updates=True)
+                      expected=state["generation"], fetch_updates=True, server_rollback=reversible)
     result["applied"] = True
     result["resumed"] = resumed
     result["generation"] = new_state["generation"]
     result["previous_generation"] = state["generation"]
     if "orca-ide" in changes:
-        result["note"] = ("Orca Server was restarted. Open client sessions keep running on the "
-                          "previous version; start a new session to use the updated tools.")
+        result["note"] = "Orca Server was restarted. Start a new session to use the updated tools."
+        if not reversible:
+            result["note"] += " To undo this server change, restore the stopped backup."
     else:
         result["note"] = ("Open client sessions were not stopped and keep running on the previous "
                           "version; start a new session to use the updated tools.")
@@ -162,6 +168,12 @@ def rollback(generation):
         current = read(STATE/"state.json")
         old = read(STATE/(generation+".json"))
         plan = old["plan"]
+        pending = read(PENDING) if PENDING.exists() else None
+        source = pending["plan"] if pending else current["plan"]
+        server = plan["vendor"]["orca-ide"]
+        for receipt in (current, pending):
+            if receipt and receipt["plan"]["vendor"]["orca-ide"] != server:
+                require(receipt.get("server_rollback") == generation, "CHECKPOINT-REQUIRED")
         require(plan["packages"] == current["plan"]["packages"]
                 and not run("dpkg","--audit"), "CHECKPOINT-REQUIRED")
         # Rollback switches OrcaOS generations and never changes APT packages.
@@ -174,14 +186,12 @@ def rollback(generation):
             if n == "tailscale":
                 require(sha((OPT/generation/n/item["entry"]).with_name("tailscaled")) == item["daemon"],
                         "GENERATION-DRIFT")
-        pending = read(PENDING) if PENDING.exists() else None
         if pending:
             require(inventory()==pending["baseline"],"CHECKPOINT-REQUIRED")
-        source = pending["plan"] if pending else current["plan"]
         require(plan==resolve(plan["profile"],overrides=old.get("overrides",{})), "GENERATION-DRIFT")
         idle(user)
         record("rollback", {"generation": generation})
-        orca_changed = plan["vendor"]["orca-ide"] != current["plan"]["vendor"]["orca-ide"]
+        orca_changed = server != source["vendor"]["orca-ide"] or server != current["plan"]["vendor"]["orca-ide"]
         kw = {"restore_t3": "t3" in current["plan"]["groups"]}
         if orca_changed:
             kw["refresh_skills"] = True

@@ -143,7 +143,9 @@ orcaos update check
 
 `orcaos doctor` also reports available tool updates in one informational line under `tool_updates` without marking the guest unhealthy.
 
-To download, verify and install every newer tool in one step, run:
+Before updating Orca Server, take a stopped backup. An older server may
+be unable to read data written by the new version. To download, verify and
+install every newer tool in one step, run
 
 ```bash
 sudo orcaos update tools
@@ -151,9 +153,9 @@ sudo orcaos update tools
 
 Use `--dry-run` to preview without changing the guest, or `--json` for machine-readable output. The command fetches `orcaos-tools.json` and `SHA256SUMS` from the configured channel (and `SHA256SUMS.sig` whenever `release/allowed_signers` holds a release key; unsigned alpha releases verify `orcaos-tools.json` against `SHA256SUMS` and say so, and `--sha256 HASH` can pin an expected manifest digest). It prints what will change, takes the same writer lock as `orcaos add`, `remove`, `rollback`, `snapshot` and automatic Ubuntu security updates, downloads each newer archive over HTTPS into `/var/lib/orcaos/cache`, verifies its exact size and SHA-256, unpacks it into a new generation under `/opt/orcaos`, checks each executable's SHA-256 and ELF ABI, switches `/opt/orcaos/current`, and checks each updated tool's `--version`. When only coding clients or Developer tools change, Orca Server is not restarted and open client sessions keep running on the previous version; start a new session to use the updated tools. When Orca Server itself changes, managed terminals and desktops must be closed first so Orca Server can restart and refresh bundled Orca skills.
 
-Only forward updates for tools already selected by this guest's profile are applied: Claude Code, Codex, Antigravity, Grok, OpenCode and Orca Server on both profiles, plus Bun, Node.js, pnpm and uv when selected. The previous generation stays untouched until the new one passes every check, so a failed download, digest mismatch, bad binary or server health failure leaves the working tools in place. On success the active state records the overrides and recomputed lock, and `orcaos profile export` includes the effective vendor catalog. Only the current and previous verified generations are kept.
+Only forward updates for tools already selected by this guest's profile are applied: Claude Code, Codex, Antigravity, Grok, OpenCode and Orca Server on both profiles, plus Bun, Node.js, pnpm and uv when selected. A failed download or digest mismatch leaves the working tools in place. If server activation fails and the older version cannot safely restart, restore the stopped backup. On success the active state records the overrides and recomputed lock, and `orcaos profile export` includes the effective vendor catalog. Only the current and previous verified generations are kept.
 
-If an update is interrupted, run `sudo orcaos update tools` again or `sudo orcaos update resume`: verified archives already in `/var/lib/orcaos/cache` are reused, partial downloads in staging are cleaned up, and a pending tool update completes cleanly. To return to the previous tool generation after an update or interruption, run `sudo orcaos rollback GENERATION` with the previous 32-character generation ID (printed by `sudo orcaos update tools` and stored in `/var/lib/orcaos/previous`). Rollback switches OrcaOS tool generations only and leaves Ubuntu packages and home directories untouched.
+If an update is interrupted, run `sudo orcaos update tools` again or `sudo orcaos update resume`: verified archives already in `/var/lib/orcaos/cache` are reused, partial downloads in staging are cleaned up, and a pending tool update completes cleanly. To return to a compatible previous tool generation after an update or interruption, run `sudo orcaos rollback GENERATION` with the previous 32-character generation ID (stored in `/var/lib/orcaos/previous`). Rollback switches OrcaOS tool generations only and leaves Ubuntu packages and home directories untouched. A change of Orca Server requires a stopped backup unless the signed or independently digest-pinned channel manifest explicitly marks the two executables as compatible. The command prints a rollback command only when supported.
 
 The default channel is the latest non-draft GitHub release of `rolottr/orca-os` (including prereleases while OrcaOS is in alpha). To inspect or point a guest at a private HTTPS mirror hosting `orcaos-tools.json`, `SHA256SUMS` and optional `SHA256SUMS.sig`:
 
@@ -173,7 +175,7 @@ If you prefer not to fetch from a channel, you can still stage reviewed blobs ma
 
 Keep a persistent VM rather than replacing it to get updates. `orcaos doctor` accepts Ubuntu packages newer than their pins and lists them under `updated_packages`; a missing package or one older than its pin still fails. `orcaos add`, `orcaos remove` and `orcaos rollback` keep packages that are newer than their pins.
 
-After a failure inspect `orcaos doctor`, `/var/lib/orcaos/journal` and `sudo dpkg --audit`. An offline preflight refreshes the private package index and simulates package changes. A refusal before a new transaction leaves the active generation in place. If no change is pending, correct the cause and retry the original operation.
+After a failure inspect `orcaos doctor`, `/var/lib/orcaos/journal` and `sudo dpkg --audit`. An offline preflight refreshes the private package index and simulates package changes. A tool-only resume skips APT when the profile, groups, package pins and dpkg inventory are unchanged and the dpkg audit is clean. A refusal before a new transaction leaves the active generation in place. If no change is pending, correct the cause and retry the original operation.
 
 Resume a known, verified incomplete transaction with `sudo orcaos update resume`. A failed resume preserves the pending intent. A reversible generation may be selected with `sudo orcaos rollback GENERATION`. Restoring an interrupted T3 removal can restart its managed service; other listeners still block startup. The rescue CLI is independent of the current symlink. Neither action rewinds home or package history.
 

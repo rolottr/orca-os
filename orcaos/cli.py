@@ -317,8 +317,9 @@ def main():
                     print(f"Updated {len(result['updates'])} {noun} (generation {result['generation']}).", flush=True)
                     if result.get("note"):
                         print(result["note"], flush=True)
-                    print(f"Previous generation kept for rollback: sudo orcaos rollback {result['previous_generation']}",
-                          flush=True)
+                    if not result.get("checkpoint_required"):
+                        print(f"Previous generation kept for rollback: sudo orcaos rollback {result['previous_generation']}",
+                              flush=True)
                 elif result.get("dry_run"):
                     print("Dry run only; no changes made.", flush=True)
                 elif result.get("resumed"):

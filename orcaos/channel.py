@@ -115,6 +115,9 @@ def build_manifest(root=ROOT, revision=None, release_version=None):
         "commit": revision,
         "architectures": architectures,
     }
+    rollback = read(root/"release/upgrade.json").get("server_rollback")
+    if rollback:
+        manifest["server_rollback"] = rollback
     # Round-trip through the strict parser so generated output always validates.
     parse_manifest(serialize_manifest(manifest))
     return manifest
@@ -139,12 +142,17 @@ def parse_manifest(payload, arch=None):
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
         raise ValueError("CHANNEL-MANIFEST") from error
     require(isinstance(data, dict)
-            and set(data) == {"schema", "release", "commit", "architectures"}
+            and set(data) - {"server_rollback"} == {"schema", "release", "commit", "architectures"}
             and type(data["schema"]) is int and data["schema"] == MANIFEST_SCHEMA
             and type(data["release"]) is str and bool(data["release"].strip()) and data["release"].isprintable()
             and type(data["commit"]) is str and COMMIT_RE.fullmatch(data["commit"])
             and isinstance(data["architectures"], dict) and bool(data["architectures"]),
             "CHANNEL-MANIFEST")
+    rollback = data.get("server_rollback", {})
+    require(isinstance(rollback, dict) and all(
+        HEX64_RE.fullmatch(target) and isinstance(sources, list)
+        and all(isinstance(source, str) and HEX64_RE.fullmatch(source) for source in sources)
+        for target, sources in rollback.items()), "CHANNEL-MANIFEST")
     arches = (arch,) if arch else ARCHES
     for target in arches:
         require(target in data["architectures"], "CHANNEL-MANIFEST")
@@ -364,6 +372,10 @@ def check(state, *, url=None, arch=ARCH, allowed=None, expected_sha256=None,
     fetched = fetch_manifest(url, arch=arch, allowed=allowed, expected_sha256=expected_sha256,
                              timeout=timeout, retries=retries, fetcher=fetcher)
     changes, overrides = plan_updates(state, fetched["manifest"], arch=arch)
+    if "orca-ide" in changes:
+        server = changes["orca-ide"]
+        allowed = fetched["manifest"].get("server_rollback", {}).get(server["candidate"]["executable"], [])
+        server["reversible"] = bool(fetched["signed"] or expected_sha256) and server["current"]["executable"] in allowed
     summary = {name: {"from": item["from"], "to": item["to"]} for name, item in changes.items()}
     return dict(
         arch=arch,

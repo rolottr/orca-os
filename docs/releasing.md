@@ -168,6 +168,16 @@ the workflow token: every build and verification job runs with
    not run, then publish the draft release on GitHub. Publishing creates
    the tag at the frozen commit. Finish with step 13 below.
 
+### Orca Server rollback compatibility
+
+By default, users need a stopped backup to undo an Orca Server upgrade.
+Only after verifying that the older server can read state written by the
+new one, add an optional `server_rollback` object to `release/upgrade.json`.
+Map the new server's `executable` SHA-256 to a list of compatible previous
+executable SHA-256 values for that architecture. `tools/update-manifest`
+includes this map in `orcaos-tools.json`. Guests require a verified signature
+or an independently pinned manifest digest to use the exception.
+
 ## Release checklist
 
 Use this manual checklist as the fallback when you are not building through

@@ -36,8 +36,7 @@ MESSAGES = {
     "SPACE": ("There is not enough free disk space for this change. OrcaOS needs about 4 GiB plus "
               "three times the download size.",
               "Free space in the guest, for example remove unused projects or Docker images, then retry."),
-    "CHECKPOINT-REQUIRED": ("This change cannot be undone in place, because packages were removed, "
-                            "downgraded or left half-installed.", BACKUP),
+    "CHECKPOINT-REQUIRED": ("Package state or Orca Server data compatibility prevents safe recovery in place.", BACKUP),
     "RESUME-OR-ROLLBACK": ("An earlier change was interrupted.",
                            "Run sudo orcaos update resume to finish it, or sudo orcaos rollback to undo it."),
     "RESUME-LOCK": ("The interrupted change was planned from other OrcaOS catalog or lock files than "

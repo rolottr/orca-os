@@ -413,6 +413,8 @@ class GuestToolUpdatesAndRecovery(unittest.TestCase):
         self.rescue = self.opt/"rescue"
         for folder in (self.etc, self.state, self.cache, self.opt, self.rescue/"guest"):
             folder.mkdir(parents=True)
+        (self.rescue/"release").mkdir()
+        (self.rescue/"release/VERSION").write_text("0.0.1b\n")
         (self.rescue/"guest/launch").write_text("#!/bin/sh\n")
         (self.rescue/"guest/launch").chmod(0o755)
         self.key = new_key(self.root/"release-key")
@@ -556,7 +558,7 @@ class GuestToolUpdatesAndRecovery(unittest.TestCase):
             raise value
         return value
 
-    def publish_manifest(self, updates_by_tool, *, release_version="0.0.2", signed=True):
+    def publish_manifest(self, updates_by_tool, *, release_version="0.0.2", signed=True, reversible=False):
         """Publish a channel manifest on self.mirror with updated pins for updates_by_tool."""
         manifest = channel.build_manifest(ROOT, revision=COMMIT, release_version=release_version)
         for name in profile.CORE:
@@ -565,6 +567,9 @@ class GuestToolUpdatesAndRecovery(unittest.TestCase):
             pin, data = make_pin(name, new_version, self.arch, **(extra or {}))
             manifest["architectures"][self.arch][name] = pin
             self.blobs[pin["url"]] = data
+        if reversible:
+            target = manifest["architectures"][self.arch]["orca-ide"]["executable"]
+            manifest["server_rollback"] = {target: [self.catalog["orca-ide"]["executable"]]}
         raw = channel.serialize_manifest(manifest)
         digest = hashlib.sha256(raw).hexdigest()
         sums = f"{digest}  {channel.MANIFEST_NAME}\n".encode()
@@ -612,8 +617,18 @@ class GuestToolUpdatesAndRecovery(unittest.TestCase):
         self.assertEqual((self.opt/"current").resolve(), self.opt/self.initial_gen)
         self.assertEqual(self.downloads, [])
 
+    def test_server_rollback_requires_a_reviewed_pair(self):
+        self.publish_manifest({"orca-ide": ("1.4.400", None)})
+        code, out, err = self.run_cli("update", "tools", "--json")
+        self.assertEqual(code, 0, out + err)
+        result = self.json_result(out)
+        self.assertTrue(result["checkpoint_required"])
+        with self.assertRaisesRegex(ValueError, "CHECKPOINT-REQUIRED"):
+            recovery.rollback(self.initial_gen)
+        self.assertEqual((self.opt/"current").resolve(), self.opt/result["generation"])
+
     def test_update_tools_downloads_verifies_activates_and_supports_rollback(self):
-        self.publish_manifest({"claude": ("2.1.400", None), "orca-ide": ("1.4.400", None)})
+        self.publish_manifest({"claude": ("2.1.400", None), "orca-ide": ("1.4.400", None)}, reversible=True)
         code, out, err = self.run_cli("update", "tools", "--json")
         self.assertEqual(code, 0, out + err)
         result = self.json_result(out)

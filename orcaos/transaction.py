@@ -181,7 +181,7 @@ def switch(user, generation, before, after, *, restore_t3=False, refresh_skills=
     health(user)
 
 
-def apply(p, resume=False, overrides=None, expected=None, release=None, fetch_updates=False):
+def apply(p, resume=False, overrides=None, expected=None, release=None, fetch_updates=False, server_rollback=False):
     user = guard()
     with writer(STATE), release_pins.selected(release, resume) as release:
         old = read(CURRENT) if CURRENT.exists() else None
@@ -223,6 +223,8 @@ def apply(p, resume=False, overrides=None, expected=None, release=None, fetch_up
             return old
         previous = old["plan"]["packages"] if old else {}
         orca_changed = old is not None and old["plan"]["vendor"]["orca-ide"] != plan["vendor"]["orca-ide"]
+        rollback_to = interrupted.get("server_rollback") if interrupted else (
+            old["generation"] if orca_changed and fetch_updates and server_rollback and not release else None)
         # Updating coding clients or Developer tools alone stages a new generation
         # for the next start without restarting Orca Server or stopping open sessions.
         restart_server = (not old or plan["groups"] != before
@@ -255,7 +257,7 @@ def apply(p, resume=False, overrides=None, expected=None, release=None, fetch_up
         # the original intent and baseline until recovery actually succeeds.
         if not interrupted:
             atomic(PENDING,dict(plan=plan,overrides=overrides,baseline=baseline,generation=generation,
-                                release=release),0o600)
+                                release=release, server_rollback=rollback_to),0o600)
         record("packages", txn)
         if old and "docker" in plan["groups"] and "docker" not in old["plan"]["groups"]:
             delegate(user)
@@ -296,6 +298,8 @@ def apply(p, resume=False, overrides=None, expected=None, release=None, fetch_up
         except Exception as error:
             record("failed", txn)
             if old:
+                if switching and orca_changed and rollback_to != old["generation"]:
+                    raise ValueError("CHECKPOINT-REQUIRED") from error
                 if switching:
                     switch(user,old["generation"],plan["groups"],before,restore_t3=True,**switch_kw)
                 if (inventory()!=baseline or run("dpkg","--audit") or
@@ -310,6 +314,8 @@ def apply(p, resume=False, overrides=None, expected=None, release=None, fetch_up
         state = dict(generation=generation, plan=plan, packages=changes, owned=sorted(owned),
                      retained_shared=sorted(shared),
                      overrides=overrides, retained="shared dependencies remain installed")
+        if rollback_to:
+            state["server_rollback"] = rollback_to
         if release or (old and old.get("release")):
             state["release"] = release or old["release"]
         save(state,old["generation"] if old else None)
