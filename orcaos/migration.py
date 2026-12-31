@@ -279,6 +279,8 @@ def restore(source):
             swap(staged, home)
             if tail.exists():
                 swap(tail, TAIL)
+            else:
+                folders["tailscale"].rmdir()  # Staged nothing. rmdir removes only an empty folder.
             manager(user.pw_name, "daemon-reload")
             manager(user.pw_name, "enable", "--now", *services)
             from orcaos.transaction import install_skills

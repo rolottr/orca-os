@@ -135,9 +135,13 @@ def session(docker, name, command, state, action=None):
         # Docker forwards the same SIGINT to the launcher, which powers the guest down.
         print(f"Shutting down the VM cleanly (up to {STOP_TIMEOUT} s). Press Ctrl+C again to stop it at once.",
               flush=True)
-        for line in proc.stdout:
-            relay(line)
-        proc.wait()
+        try:
+            for line in proc.stdout:
+                relay(line)
+            proc.wait()
+        except KeyboardInterrupt:
+            sys.exit(f"The VM may still be stopping in Docker container {name}. Wait until "
+                     f"docker ps -q --filter name=^/{name}$ prints nothing, then repeat the same command.")
         sys.exit("The VM was shut down. To start it again, repeat the same command.")
     finally:
         proc.stdout.close()
@@ -482,7 +486,8 @@ def main():
                         help="Guest RAM in GiB for a VM started from a download, for example 12 for Minimal "
                              "with the desktop or Docker. Saved with the VM and used on later starts")
     args = parser.parse_args()
-    require(os.getuid() and sys.stdin.isatty() and sys.stdout.isatty(),
+    # Backups and restores ask nothing, so they may run from a script.
+    require(os.getuid() and (args.backup or args.restore or sys.stdin.isatty() and sys.stdout.isatty()),
             "Use a private interactive terminal as a regular user.")
     require(shutil.which("ssh") and shutil.which("ssh-keygen"), "Install the OpenSSH client first.")
     if args.upgrade:

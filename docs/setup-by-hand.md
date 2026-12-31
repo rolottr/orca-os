@@ -8,7 +8,7 @@ archive on an ARM64 engine. Linux can use KVM. Docker Desktop for Mac
 emulates the guest in software. One ARM64 Developer start took about
 13 minutes. ARM64 Minimal, ISO and Linux KVM boots remain untested.
 
-Follow [qualification](qualification.md) through the offline input build (using `arches=(arm64)` to prepare only ARM64 inputs). For this Apple silicon example, prepare the [native helper](qualification.md#native-arm64) and use the same `SRC`, `LAB`, `ORCAOS_HOME` and `ORCAOS_IMAGES` in both terminals. Use a new VM ID and private output path. The wizard requires a terminal and only saves the profile on the host. Review the plan before creating the VM.
+Follow [qualification](qualification.md) through the offline input build (using `arches=(arm64)` to prepare only ARM64 inputs). This route does not use the Ubuntu live-server ISO that the download block also fetches: only `vm/distribute.py`, for installer ISO builds, reads it. To skip that 2.9 GiB download, leave out the loop's last six lines, from `live = dest/arch` to the ISO `fetch`. For this Apple silicon example, prepare the [native helper](qualification.md#native-arm64) and use the same `SRC`, `LAB`, `ORCAOS_HOME` and `ORCAOS_IMAGES` in both terminals. Use a new VM ID and private output path. The wizard requires a terminal and only saves the profile on the host. Review the plan before creating the VM.
 
 ```bash
 cd "$SRC"

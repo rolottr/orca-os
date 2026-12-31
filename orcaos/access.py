@@ -46,7 +46,7 @@ def management_nic():
         if matches:
             link = matches[0]
             nic = link["ifname"]
-            require(re.fullmatch("en[a-z0-9]+|eth[0-9]+", nic), "MANAGEMENT-NIC")
+            require(re.fullmatch("en(?:P[0-9]+)?[a-z0-9]+|eth[0-9]+", nic), "MANAGEMENT-NIC")
             addresses = [(a["local"], a["prefixlen"]) for a in link.get("addr_info", []) if a["family"] == "inet"]
             if "UP" in link["flags"] and addresses == [(MANAGEMENT_ADDRESS, 24)]:
                 return nic
@@ -76,7 +76,7 @@ def management():
         if info.get("generic"):
             require(wait_dhcp(), "ORCAOS INTERNET UNAVAILABLE dhcp")
             nic = dhcp_route()["dev"]
-            require(re.fullmatch("en[a-z0-9]+|eth[0-9]+", nic), "MANAGEMENT-NIC")
+            require(re.fullmatch("en(?:P[0-9]+)?[a-z0-9]+|eth[0-9]+", nic), "MANAGEMENT-NIC")
             endpoint = "0.0.0.0:22"
             match = f'iifname "{nic}" meta nfproto ipv4'
         else:
