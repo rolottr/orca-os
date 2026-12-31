@@ -413,7 +413,8 @@ def run_backup(state, dest, lock, keep=False):
     else:
         docker, _ = engine()
         folder = backup.backup_docker(docker, state, dest, keep)
-    print(f"Backup saved in {folder}. Keep it private: it holds the VM's SSH key.", flush=True)
+    print(f"Backup of the VM in {state} saved in {folder}. Keep it private: it holds the VM's SSH key.",
+          flush=True)
 
 
 def run_restore(state, source, slot, lock, record, keep=False):

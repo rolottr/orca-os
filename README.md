@@ -139,8 +139,10 @@ download against `SHA256SUMS`, creates the VM’s private SSH key and state in
 private shell at `ORCAOS READY`. **Repeat the same command to reconnect or
 restart.** It then reuses the saved VM. Keep the Docker archive anyway: it
 reloads the VM’s image if a Docker prune removes it. Keep the QCOW2’s VM
-folder: it holds a private copy of the disk. Back up a stopped VM with
-`kit/bin/orcaos-start --backup DIR` and restore it with `--restore DIR`
+folder: it holds a private copy of the disk. Back up a stopped Developer VM
+with `kit/bin/orcaos-start --backup DIR`, a Minimal one with
+`kit/bin/orcaos-start --profile minimal --backup DIR` and a named one with
+`--name NAME --backup DIR`. Restore it with `--restore DIR`
 ([backups and Docker prunes](docs/distribution.md#back-up-and-restore-a-vm)). Add `--name lab` for a second VM and keep using that name.
 Use the kit from the same release as the download. [Details and manual
 commands](docs/distribution.md#start-a-download).
@@ -287,6 +289,7 @@ with `cd ~/projects/hello`.
 
 Preserve the original Docker image and named volume on the same engine.
 The volume holds your projects. Back it up with `bin/orcaos-start --backup DIR`
+(add the same `--profile minimal` or `--name NAME` you start it with)
 while the VM is shut down. A stopped `orcaos-<uuid>-keep` container protects the
 image and volume from `docker image prune -a` and `docker volume prune -a`.
 `docker system prune` removes it: [see Docker prunes](docs/distribution.md#docker-prunes).
