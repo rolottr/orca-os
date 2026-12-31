@@ -4,24 +4,24 @@ import sys
 import uuid
 
 sys.path.insert(0,"/opt/orcaos/rescue")
-from orcaos.common import ETC, STATE, atomic, read, require, run, username
+from orcaos.common import ETC, GUEST_VMS, STATE, atomic, read, require, run, username
 from orcaos.console import retry_or_raise
 from orcaos.transaction import apply
 from orcaos.network import finish
-from vm.keys import firmware_key
+from vm.cloudinit import operator_key
 
 STEP="checking the virtual hardware"
 
 
 def main():
     global STEP
-    require(os.getuid()==0 and sys.stdin.isatty() and run("systemd-detect-virt","--vm") in ("kvm","qemu")
+    require(os.getuid()==0 and sys.stdin.isatty() and run("systemd-detect-virt","--vm") in GUEST_VMS
             and not Path("/etc/t3os").exists(),"GUEST-ONLY")
     intent=read(ETC/"intent.json")
     name=username(intent["user"])
     if not (ETC/"instance.json").exists():
         STEP="enrolling the SSH key"
-        intent["public"]=firmware_key()
+        intent["public"]=operator_key(intent)
         print("OrcaOS enrolling SSH key",flush=True)
         instance="orcaos-"+uuid.uuid4().hex
         meta=Path("/var/lib/cloud/data")

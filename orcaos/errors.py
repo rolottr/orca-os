@@ -141,7 +141,7 @@ MESSAGES = {
     "HW-FLAGS": ("OrcaOS could not read the CPU features.", CPU),
     # First boot.
     "ROOT-DISK": ("The guest did not boot from the expected first disk.",
-                  "Attach the OrcaOS disk as the first virtio disk and start again."),
+                  "Attach one OrcaOS disk with its original cloudimg-rootfs partition and start again."),
     "EXISTING-HOME": ("The disk already has a home folder for the operator, which OrcaOS did not create. "
                       "Setup stops so it never deletes data it did not make.",
                       "Use a fresh disk, or move that folder off this disk, then retry."),
@@ -201,6 +201,8 @@ MESSAGES = {
                    "For downloads, use the host backup instead (docs/distribution.md, Back up and restore a VM)."),
     "PENDING": ("An OrcaOS change is still pending.", "Run sudo orcaos update resume or sudo orcaos rollback first."),
     "DISK-COUNT": ("Snapshots need exactly one guest disk.", "Detach other disks and retry."),
+    "ROOT-IDENTITY": ("The installed root volume does not match the mounted filesystem.",
+                      "Check the VM disk and restore its original storage layout before taking a snapshot."),
     "VOLUME-LAYOUT": ("The disk layout is not the one the installer makes.", "Snapshots are not available on this guest."),
     "SNAPSHOT-RESERVE": ("The volume group lacks free space for a snapshot.", "Free space or use a larger disk."),
     "SNAPSHOT-UNSAFE": ("The snapshot is invalid or almost full.", "Discard it and take a new one."),

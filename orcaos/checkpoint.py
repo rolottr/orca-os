@@ -1,22 +1,28 @@
-"""LVM recovery for installed QEMU test media only. Home, boot and EFI stay separate."""
+"""LVM recovery for guests installed from media. Home, boot and EFI stay separate."""
 from pathlib import Path
 import json
 import re
-from .common import ETC, STATE, atomic, guard, read, require, run, writer
+from .common import ETC, GUEST_VMS, STATE, atomic, guard, read, require, run, writer
 
 RECEIPT=STATE/"snapshot.json"
 
 
 def inspect():
-    require(run("systemd-detect-virt","--vm") in ("qemu","kvm") and
-            Path("/sys/class/block/vda/serial").read_text().strip()=="orcaos-0", "VIRTUAL-TARGET")
+    generic=read(ETC/"instance.json").get("generic")
+    require(run("systemd-detect-virt","--vm") in GUEST_VMS and
+            (generic or Path("/sys/class/block/vda/serial").read_text().strip()=="orcaos-0"), "VIRTUAL-TARGET")
     disks=json.loads(run("lsblk","-dnJ","-o","NAME,TYPE"))["blockdevices"]
-    require([d["name"] for d in disks if d["type"]=="disk"]==["vda"],"DISK-COUNT")
+    targets=[d["name"] for d in disks if d["type"]=="disk"]
+    require(len(targets)==1 and (generic or targets==["vda"]),"DISK-COUNT")
+    part=targets[0]+("p3" if targets[0][-1].isdigit() else "3")
     values=json.loads(run("pvs","--readonly","--reportformat","json","--units","b","--nosuffix",
                           "-o","pv_name,vg_name,vg_uuid,vg_free,vg_size"))["report"][0]["pv"]
-    require(len(values)==1 and values[0]["pv_name"]=="/dev/vda3" and
+    require(len(values)==1 and values[0]["pv_name"]=="/dev/"+part and
             re.fullmatch("orcaos-vg-[a-f0-9]{10}",values[0]["vg_name"]), "PV-MISMATCH")
     vg=values[0]
+    if generic:
+        require(Path("/dev",vg["vg_name"],"root").resolve()==Path(run("findmnt","-no","SOURCE","/")).resolve(),
+                "ROOT-IDENTITY")
     rows=json.loads(run("lvs","--readonly","--reportformat","json","-o",
                         "lv_name,lv_uuid,lv_attr,origin,data_percent",vg["vg_name"]))["report"][0]["lv"]
     volumes={v["lv_name"]:v for v in rows}

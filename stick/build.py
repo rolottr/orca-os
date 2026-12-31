@@ -57,7 +57,8 @@ with tempfile.TemporaryDirectory(dir=out.parent) as temp:
         menu+="serial --speed=115200\nterminal_input console serial\nterminal_output console serial\n"
     # Keep the live installer off external mirrors. Only options after
     # the separator are meant for the installed kernel.
-    for label,mode in [("Read-only diagnostics","inspect"),("Install on blank virtual disk","install")]:
+    for label,mode in [("Read-only diagnostics","inspect"),("Install on blank virtual disk","install"),
+                       ("Install on another hypervisor (blank disk)","generic")]:
         menu+=f"""menuentry "OrcaOS | {label}" {{
  linux /casper/vmlinuz module_blacklist=virtio_net autoinstall orcaos.mode={mode} console={console},115200 ---
  initrd /casper/initrd
