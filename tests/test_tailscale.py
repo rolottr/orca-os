@@ -222,6 +222,12 @@ class Fresh(unittest.TestCase):
         self.model.reboot()
         self.assertOff()
         self.assertIn(("stop", "--no-block", tailscale.UNIT), self.model.log)
+        self.assertFalse(tailscale.check(PIN))
+        self.assertEqual(tailscale.failure(), "TAILSCALE-PREFS: CorpDNS")
+        self.model.reboot()
+        self.assertFalse(tailscale.check(PIN))
+        tailscale.command("up")
+        self.assertIsNone(tailscale.failure())
 
     def test_a_boot_without_first_connect_never_accepts_defaults(self):
         tailscale.UNIT_FILE.write_text(tailscale.SERVICE)

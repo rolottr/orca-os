@@ -211,6 +211,11 @@ def doctor():
     from .modules import check
     for name in plan["profile"]["modules"]:
         probe("module."+name, lambda: check(user,name,plan["vendor"]))
+    if checks.get("module.tailscale") == "unhealthy":
+        from .modules.tailscale import failure
+        reason = failure()
+        if reason:
+            report["tailscale_failure"] = reason
     report["healthy"] = all(v=="ok" for k,v in checks.items() if not (k=="managed_sudo" and v=="unchecked"))
     if any(v != "ok" for v in connectivity.values()):
         report["repair"]="Check guest DHCP, DNS, UTC time and verified HTTPS, then rerun doctor"
@@ -219,6 +224,8 @@ def doctor():
                           "~/.local/state/orcaos/server.log, then rerun doctor")
     elif [k for k, v in checks.items() if v != "ok" and k != "managed_sudo"] == ["skills"]:
         report["repair"]="As the guest operator without sudo, run: "+SKILLS_FIX
+    elif "tailscale_failure" in report:
+        report["repair"]="Run orcaos tailscale up from a private terminal to restore the locked settings"
     elif not report["healthy"]:
         report["repair"]="Inspect pending transaction, verify offline cache and resume or restore a stopped checkpoint"
     elif report["security_updates"].get("restart_required"):

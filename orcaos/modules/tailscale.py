@@ -120,7 +120,20 @@ def drift(cli, prefs=None):
                   [key for key in EMPTY if prefs.get(key)])
 
 
+def failure():
+    """Only preference names can reach doctor. Never include a value or login link."""
+    try:
+        with (STATE/"tailscale-failure").open("rb") as stream:
+            keys = stream.read(256).decode("ascii", "replace").split()
+    except FileNotFoundError:
+        return None
+    names = sorted(set(keys).intersection((*LOCKED, *EMPTY)))
+    return "TAILSCALE-PREFS: "+(", ".join(names) if names else "unreadable preferences")
+
+
 def check(pin):
+    if failure():
+        return False
     cli, _ = binaries(pin)
     if not active(pin):
         # Enabled but not running means it failed to start after a reboot.
@@ -229,14 +242,21 @@ def verify():
         time.sleep(1)
     if wrong:
         try:
-            sp.run([str(cli), SOCKET_ARG, "down"], stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=30, env=CLI_ENV)
-        except (OSError, sp.SubprocessError):
-            pass
+            atomic(STATE/"tailscale-failure", " ".join(wrong)+"\n", 0o600)
         finally:
-            off(stop=False)
-            # A failed start would otherwise be restarted (Restart=on-failure).
-            sp.run(["systemctl", "stop", "--no-block", UNIT], stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=60)
+            disable_after_failure(cli)
         raise ValueError("TAILSCALE-PREFS")
+
+
+def disable_after_failure(cli):
+    try:
+        sp.run([str(cli), SOCKET_ARG, "down"], stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=30, env=CLI_ENV)
+    except (OSError, sp.SubprocessError):
+        pass
+    finally:
+        off(stop=False)
+        # A failed start would otherwise be restarted (Restart=on-failure).
+        sp.run(["systemctl", "stop", "--no-block", UNIT], stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=60)
 
 
 # down and logout show no login link and must always be able to disconnect,
@@ -344,6 +364,7 @@ def up(cli, pin):
         require(not drift(cli), "TAILSCALE-PREFS")
         # Only a verified, locked-down up comes back after a reboot.
         run("systemctl", "enable", "--quiet", UNIT)
+        (STATE/"tailscale-failure").unlink(missing_ok=True)
         done = True
     finally:
         try:
