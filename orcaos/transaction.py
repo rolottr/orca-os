@@ -9,7 +9,7 @@ import uuid
 
 from .artifact import stage
 from . import release as release_pins
-from .common import ARCH, CACHE, ETC, OPT, ROOT, STATE, as_user, atomic, guard, read, require, run, scaled, writer
+from .common import ARCH, CACHE, ETC, OPT, ROOT, STATE, as_user, atomic, guard, progress, read, require, run, scaled, writer
 from .modules import delegate, reconcile
 from .guest import configure, health, manager
 from .network import wait_dhcp
@@ -72,9 +72,12 @@ def fetch_archives(resolved):
     staging.mkdir(mode=0o700, exist_ok=True)
     locks = release_pins.locks(ROOT, ARCH)
     try:
-        for version, filename, digest, size in missing.values():
+        done = 0
+        for count, (version, filename, digest, size) in enumerate(missing.values(), 1):
             fetch(CACHE/digest, sources(locks, filename), digest, size, staging)
             verify(CACHE/digest, digest, size)
+            done += int(size)
+            progress(f"Downloaded {count}/{len(missing)} packages, {done >> 20} MiB", last=count == len(missing))
     except sp.CalledProcessError as error:
         raise ValueError(failure(error)) from error
 

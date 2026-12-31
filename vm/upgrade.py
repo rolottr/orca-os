@@ -13,7 +13,7 @@ import urllib.request
 import uuid
 
 from orcaos import migration, release
-from orcaos.common import ROOT, atomic, read, require, sha, unique
+from orcaos.common import ROOT, atomic, copy_stream, read, require, sha, unique
 from . import backup, downloads
 from .launch import STOP_TIMEOUT
 from .release import available
@@ -175,15 +175,30 @@ def transfer(ssh, work, plan, pins, exporter):
         backup.set_aside(work, [file.name], "an interrupted export")
     with file.open("xb") as out:
         os.fchmod(out.fileno(), 0o600)
-        sp.run(python, input=script+b"\nexport(sys.stdout.buffer, shutdown=True)\n", stdout=out, check=True)
+        command = script+b"\nexport(sys.stdout.buffer, shutdown=True)\n"
+        # The guest reads the whole script before it writes anything, so it can be sent first.
+        proc = sp.Popen(python, stdin=sp.PIPE, stdout=sp.PIPE)
+        proc.stdin.write(command)
+        proc.stdin.close()
+        copy_stream(proc.stdout, out, "Exported")
+        proc.stdout.close()
+        if proc.wait():
+            raise sp.CalledProcessError(proc.returncode, python)
         os.fsync(out.fileno())
         require(out.tell() > 0, "Empty guest export.")
     plan["archive"] = sha(file)
 
 
 def import_guest(ssh, archive):
+    command = [*ssh, "sudo -n /usr/local/bin/orcaos import -"]
     with archive.open("rb") as source:
-        sp.run([*ssh, "sudo -n /usr/local/bin/orcaos import -"], stdin=source, check=True)
+        proc = sp.Popen(command, stdin=sp.PIPE)
+        try:
+            copy_stream(source, proc.stdin, "Imported")
+        finally:
+            proc.stdin.close()
+        if proc.wait():
+            raise sp.CalledProcessError(proc.returncode, command)
 
 
 def volume(record):

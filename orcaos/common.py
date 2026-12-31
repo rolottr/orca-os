@@ -27,6 +27,27 @@ ARCH = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64"}.get(platform.ma
 GUEST_VMS = {"apple", "qemu", "kvm", "amazon", "google", "vmware", "microsoft", "oracle"}
 
 
+def progress(text, last=False):
+    """One updating progress line on stderr, never on stdout. Without a terminal only the last one is shown."""
+    if sys.stderr.isatty():
+        print("\r"+text, end="\n" if last else "", file=sys.stderr, flush=True)
+    elif last:
+        print(text, file=sys.stderr, flush=True)
+
+
+def copy_stream(source, target, verb):
+    """Copy a byte stream in 1 MiB chunks with a progress line such as "Exported 2.1 GiB"."""
+    done = shown = 0
+    for chunk in iter(lambda: source.read(1 << 20), b""):
+        target.write(chunk)
+        done += len(chunk)
+        if done - shown >= 64 << 20:
+            shown = done
+            progress(f"{verb} {done / (1 << 30):.1f} GiB")
+    progress(f"{verb} {done / (1 << 30):.1f} GiB.", last=True)
+    return done
+
+
 def require(test, error):
     if not test:
         raise ValueError(error)
