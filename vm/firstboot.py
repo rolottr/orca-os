@@ -87,6 +87,10 @@ def create_operator(user, owner):
     require(uid_free(), "EXISTING-USER")
     run("useradd", "-u", "1000", "-m", "-s", "/bin/bash", "-G", "sudo", user)
     require(pwd.getpwnam(user).pw_uid == 1000 and user in grp.getgrnam("sudo").gr_mem, "EXISTING-USER")
+    # With an empty ~/.hushlogin, sshd skips Ubuntu's login text, including what PAM collected.
+    # /etc/profile.d/orcaos.sh prints the OrcaOS lines instead.
+    run("install", "-o", user, "-g", user, "-m", "644", "/dev/null",
+        Path(pwd.getpwnam(user).pw_dir)/".hushlogin")
 
 
 def prepare_root(info):
