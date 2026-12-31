@@ -95,7 +95,7 @@ class Upgrade(unittest.TestCase):
         return self.starter.run(*args, prelude=self.prelude+textwrap.dedent(prelude), **kw)
 
     def test_draft_withdrawn_or_missing_release_is_refused(self):
-        for changes in (dict(draft=True), dict(withdrawn=True), dict(published_at=None),
+        for changes in (dict(draft=True), dict(published_at=None),
                         dict(body="**Withdrawn**"), dict(tag_name="another")):
             item = dict(tag_name="tag", draft=False, published_at="today")
             item.update(changes)

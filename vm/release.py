@@ -37,6 +37,8 @@ SIGNER = re.compile(r'orcaos-release namespaces="orcaos-release" (ssh-ed25519 [A
 RELEASE_NAME = re.compile(r"orcaos-.*")
 SUMS_LIMIT = 1 << 20
 SIGNATURE_LIMIT = 64 << 10
+# A maintainer withdraws a release by starting its notes with "Withdrawn", see docs/releasing.md.
+WITHDRAWN = re.compile(r"[#*!\s]*withdrawn\b", re.IGNORECASE)
 PRESETS = ("developer", "minimal")
 PLATFORMS = ("linux/amd64", "linux/arm64")
 ARCHES = ("amd64", "arm64")
@@ -68,6 +70,15 @@ def read_once(path, limit):
         return data
     finally:
         os.close(fd)
+
+
+def available(record):
+    """True for a published, non-draft GitHub release that is not withdrawn. A release is
+    withdrawn when the first non-empty line of its notes starts with Withdrawn."""
+    if not isinstance(record, dict) or record.get("draft") is not False:
+        return False
+    first = next((line for line in str(record.get("body") or "").splitlines() if line.strip()), "")
+    return not WITHDRAWN.match(first)
 
 
 def release_names(revision, preset, platform="linux/amd64", arch="amd64"):

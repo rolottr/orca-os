@@ -157,7 +157,7 @@ Only forward updates for tools already selected by this guest's profile are appl
 
 If an update is interrupted, run `sudo orcaos update tools` again or `sudo orcaos update resume`: verified archives already in `/var/lib/orcaos/cache` are reused, partial downloads in staging are cleaned up, and a pending tool update completes cleanly. To return to a compatible previous tool generation after an update or interruption, run `sudo orcaos rollback GENERATION` with the previous 32-character generation ID (stored in `/var/lib/orcaos/previous`). Rollback switches OrcaOS tool generations only and leaves Ubuntu packages and home directories untouched. A change of Orca Server requires a stopped backup unless the signed or independently digest-pinned channel manifest explicitly marks the two executables as compatible. The command prints a rollback command only when supported.
 
-The default channel is the latest non-draft GitHub release of `rolottr/orca-os` (including prereleases while OrcaOS is in alpha). To inspect or point a guest at a private HTTPS mirror hosting `orcaos-tools.json`, `SHA256SUMS` and optional `SHA256SUMS.sig`:
+The default channel is the newest non-draft GitHub release of `rolottr/orca-os` (including prereleases while OrcaOS is in alpha) that is not [withdrawn](docs/releasing.md#withdraw-a-release) and publishes `orcaos-tools.json`. To inspect or point a guest at a private HTTPS mirror hosting `orcaos-tools.json`, `SHA256SUMS` and optional `SHA256SUMS.sig`:
 
 ```bash
 orcaos update channel
@@ -198,8 +198,9 @@ exporter missing from both older releases. Keep a stopped backup.
    Keep the original kit archive beside the new download, SHA256SUMS and
    any signature. Choose the same profile and guest architecture. Use a
    published release. The starter checks its status and both file digests
-   against GitHub on each attempt. A draft, withdrawal, missing asset or
-   unavailable check stops the upgrade. No guest data goes to GitHub.
+   against GitHub on each attempt. A draft, [withdrawal](docs/releasing.md#withdraw-a-release),
+   missing asset or unavailable check, such as GitHub's hourly API limit,
+   stops the upgrade. No guest data goes to GitHub.
 3. Run the new starter, for example from inside the new kit directory
    with the downloads in its parent. Replace `<rev12>` and the file name.
    Add the original `--name NAME` for a named VM. The file selects the

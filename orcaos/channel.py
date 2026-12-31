@@ -212,8 +212,29 @@ def curl_get(url, limit, *, timeout=60, retries=2, headers=()):
     return data
 
 
+def _release_files(item):
+    """The manifest, sums and signature URLs and tag of one available release, or None
+    when it is a draft, withdrawn or lacks orcaos-tools.json or SHA256SUMS."""
+    if not release.available(item) or not isinstance(item.get("assets"), list):
+        return None
+    assets = {}
+    for asset in item["assets"]:
+        if not isinstance(asset, dict):
+            continue
+        name = asset.get("name")
+        if name in (MANIFEST_NAME, release.SUMS, release.SUMS+".sig"):
+            require(name not in assets, "CHANNEL-FETCH")
+            if asset.get("state", "uploaded") == "uploaded":
+                assets[name] = validate_url(asset.get("browser_download_url", ""), "CHANNEL-FETCH")
+    tag = item.get("tag_name")
+    if MANIFEST_NAME not in assets or release.SUMS not in assets or not (
+            type(tag) is str and tag.strip() and tag.isprintable()):
+        return None
+    return assets[MANIFEST_NAME], assets[release.SUMS], assets.get(release.SUMS+".sig"), tag
+
+
 def _pick_github_release(payload):
-    """Pick the latest non-draft release (prereleases included) from GitHub API JSON."""
+    """Pick the newest available release (prereleases included) with a tools manifest from GitHub API JSON."""
     try:
         parsed = json.loads(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -224,20 +245,9 @@ def _pick_github_release(payload):
         releases = parsed
     else:
         raise ValueError("CHANNEL-FETCH")
-    chosen = next((item for item in releases if isinstance(item, dict) and not item.get("draft")), None)
-    require(chosen is not None and isinstance(chosen.get("assets"), list), "CHANNEL-NO-MANIFEST")
-    assets = {}
-    for asset in chosen["assets"]:
-        if not isinstance(asset, dict):
-            continue
-        name = asset.get("name")
-        if name in (MANIFEST_NAME, release.SUMS, release.SUMS+".sig"):
-            require(name not in assets and asset.get("state", "uploaded") == "uploaded", "CHANNEL-FETCH")
-            assets[name] = validate_url(asset.get("browser_download_url", ""), "CHANNEL-FETCH")
-    require(MANIFEST_NAME in assets and release.SUMS in assets, "CHANNEL-NO-MANIFEST")
-    tag = chosen.get("tag_name")
-    require(type(tag) is str and bool(tag.strip()) and tag.isprintable(), "CHANNEL-NO-MANIFEST")
-    return assets[MANIFEST_NAME], assets[release.SUMS], assets.get(release.SUMS+".sig"), tag
+    chosen = next(filter(None, map(_release_files, releases)), None)
+    require(chosen is not None, "CHANNEL-NO-MANIFEST")
+    return chosen
 
 
 def resolve_channel(url, fetch_bytes):

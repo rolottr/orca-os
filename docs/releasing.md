@@ -178,6 +178,15 @@ executable SHA-256 values for that architecture. `tools/update-manifest`
 includes this map in `orcaos-tools.json`. Guests require a verified signature
 or an independently pinned manifest digest to use the exception.
 
+## Withdraw a release
+
+To withdraw a published release, make the first non-empty line of its
+release notes start with `Withdrawn`, for example `**Withdrawn:** use 0.0.3`.
+Leading `#`, `*`, `!` and spaces are allowed and case does not matter. A
+`Withdrawn` anywhere else in the notes does not count. VM upgrades then
+refuse the release, and guest tool updates skip it and use the newest
+earlier release that is not withdrawn and publishes `orcaos-tools.json`.
+
 ## Release checklist
 
 Use this manual checklist as the fallback when you are not building through

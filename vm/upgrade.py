@@ -5,10 +5,10 @@ import hashlib
 import io
 import json
 import os
-import re
 import subprocess as sp
 import tarfile
 import time
+import urllib.error
 import urllib.request
 import uuid
 
@@ -16,6 +16,7 @@ from orcaos import migration, release
 from orcaos.common import ROOT, atomic, read, require, sha, unique
 from . import backup, downloads
 from .launch import STOP_TIMEOUT
+from .release import available
 from .prebuilt import engine, private, regular
 
 
@@ -29,16 +30,19 @@ def status(version):
     try:
         with urllib.request.urlopen(url, timeout=30) as reply:
             return json.loads(reply.read(2 << 20), object_pairs_hook=unique)
+    except urllib.error.HTTPError as error:
+        if error.code in (403, 429):
+            raise ValueError("GitHub's API rate limit for this address is reached, so the publication of "
+                             f"OrcaOS {version} cannot be confirmed. Retry in an hour.") from None
+        raise ValueError(f"Cannot confirm publication of OrcaOS {version}. Check for withdrawal and retry.") from None
     except (OSError, ValueError):
         raise ValueError(f"Cannot confirm publication of OrcaOS {version}. Check for withdrawal and retry.") from None
 
 
 def published(record, version, files):
     reason = f"OrcaOS {version} is unpublished, withdrawn or its release files changed."
-    require(record.get("tag_name") == version and record.get("draft") is False
-            and record.get("published_at") and not record.get("withdrawn")
-            and not re.search(r"(?i)\bwithdrawn\b", record.get("name") or "")
-            and not re.search(r"(?im)^\s*[#*!\s]*withdrawn\b", record.get("body") or ""), reason)
+    require(record.get("tag_name") == version and record.get("published_at")
+            and available(record), reason)
     for name, digest in files.items():
         found = [item for item in record["assets"] if item["name"] == name]
         require(len(found) == 1 and found[0]["state"] == "uploaded"

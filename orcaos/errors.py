@@ -76,8 +76,11 @@ MESSAGES = {
     "CHANNEL-URL": ("The update channel URL is not valid. Only HTTPS URLs without credentials are accepted.",
                     "Set a valid HTTPS URL with sudo orcaos update channel --url URL, or reset with --reset."),
     "CHANNEL-FETCH": ("OrcaOS could not fetch the update channel metadata or manifest.",
-                      "Check guest Internet access with orcaos doctor and check the channel URL, then retry."),
-    "CHANNEL-NO-MANIFEST": ("The latest release on the update channel does not include a tools update manifest.",
+                      "Check guest Internet access with orcaos doctor and check the channel URL, then retry. "
+                      "GitHub allows 60 API requests an hour per address, so VMs sharing one address may "
+                      "need to retry later."),
+    "CHANNEL-NO-MANIFEST": ("No release on the update channel that is published and not withdrawn includes a "
+                            "tools update manifest.",
                             "Wait for a release that publishes orcaos-tools.json, or set a mirror with sudo orcaos update channel --url URL."),
     "CHANNEL-DIGEST": ("The update manifest did not match SHA256SUMS or the expected digest.",
                        "Do not bypass this check. Retry later or check the release page."),
