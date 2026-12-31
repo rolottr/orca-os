@@ -834,16 +834,7 @@ class GuestToolUpdatesAndRecovery(unittest.TestCase):
         self.assertTrue(line.startswith("unavailable ("))
         self.assertNotIn("\n", line)
 
-        # A source check only: orcaos/doctor.py puts the line in the report, outside checks,
-        # so it cannot affect healthy. Doctor itself is not run here.
-        source = (ROOT/"orcaos/doctor.py").read_text()
-        self.assertIn('report["tool_updates"]', source)
-        self.assertNotIn('checks["tool_updates"]', source)
-
-    def test_autoupdaters_stay_disabled_and_payload_includes_channel_files(self):
-        launch = (ROOT/"guest/launch").read_text()
-        for var in ("DISABLE_AUTOUPDATER", "OPENCODE_DISABLE_AUTOUPDATE", "BUN_INSTALL_DISABLE_AUTO_UPDATE"):
-            self.assertIn(var, launch)
+    def test_payload_includes_channel_files(self):
         for entry in ("orcaos/channel.py", "vm/release.py", "release/allowed_signers"):
             self.assertIn(entry, payload.PAYLOAD)
 

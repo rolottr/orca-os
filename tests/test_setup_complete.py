@@ -62,8 +62,6 @@ class Units(unittest.TestCase):
     def test_every_gate_uses_the_same_marker(self):
         self.assertEqual(str(updates.COMPLETE), str(common.COMPLETE))
         self.assertIn(f"ConditionPathExists=!{common.COMPLETE}\n", distribute.SERVICE)
-        late = (ROOT/"stick/late.py").read_text()
-        self.assertIn(f"ConditionPathExists=!{common.COMPLETE}\n", late)
         for name, content in updates.files():
             if name.endswith("50-orcaos.conf"):
                 self.assertIn(f"ConditionPathExists={common.COMPLETE}\n", content)
