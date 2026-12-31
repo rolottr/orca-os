@@ -189,7 +189,9 @@ def new_folder(path):
     path = path.absolute()
     require(not os.path.lexists(path), f"{path} already exists. Choose a new folder for the backup.")
     require(not any(c in str(path) for c in ",:"), "Use a backup path without commas or colons.")
-    path.mkdir(mode=0o700, parents=False)
+    # A missing parent, such as ~/orcaos-backups on a first backup, is made private too.
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.mkdir(mode=0o700)
     return path
 
 
