@@ -33,13 +33,17 @@ CREATING = "creating.json"
 CREATION_FILES = ("identity", "identity.pub")
 # Docker must outwait the launcher's own clean-shutdown timeout before SIGKILL.
 DOCKER_STOP_TIMEOUT = STOP_TIMEOUT + 30
+# Docker Desktop's Linux VM reports a few percent less memory than its setting,
+# so an engine set to exactly the documented size is accepted.
+SHORTFALL = 0.95
 
 
 def check_engine(docker, cores, limit):
     total, cpus = map(int, output(*docker, "info", "--format", "{{.MemTotal}} {{.NCPU}}").split())
-    if total < (limit + 1) * GIB or cpus < cores:
+    if total < (limit + 1) * GIB * SHORTFALL or cpus < cores:
         sys.exit(f"This guest needs a Linux Docker engine with at least {cores} CPUs and "
-                 f"{limit + 1} GiB of RAM. Check Docker's resource settings.")
+                 f"{limit + 1} GiB of RAM. Docker reports {cpus} CPUs and {total >> 20} MiB. "
+                 "Check Docker's resource settings.")
     return total
 
 
@@ -64,7 +68,7 @@ def check_resources(docker, platform, image, state, cores, limit, name, keep, to
     if memory.get("MemTotal") != total or "MemAvailable" not in memory:
         sys.exit("Cannot verify available memory. Check the local Docker engine and retry.")
     available = memory["MemAvailable"]
-    if available < limit * GIB:
+    if available < limit * GIB * SHORTFALL:
         sys.exit(f"Docker has {available >> 20} MiB available. "
                  f"Retry bin/orcaos-start when at least {limit} GiB is available.")
 

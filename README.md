@@ -145,8 +145,9 @@ commands](docs/distribution.md#start-a-download).
 
 The VM runs in QEMU, which needs about 2 GiB of RAM beyond the guest's own.
 Docker adds at least 1 GiB more in the engine. Raise Docker Desktop's
-resource settings to the engine size below. A computer with 16 GB of RAM can
-run Minimal through Docker, but not Developer.
+resource settings to the engine size below. Docker Desktop reports a few
+percent less memory than its setting, and the starter allows for that. A
+computer with 16 GB of RAM can run Minimal through Docker, but not Developer.
 
 | Format | Profile | CPUs | Memory | Disk |
 | --- | --- | --- | --- | --- |
