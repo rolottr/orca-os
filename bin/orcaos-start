@@ -23,7 +23,7 @@ from vm.launch import GUEST_SIZES, MAX_MEMORY, QEMU_OVERHEAD_GIB, STOP_TIMEOUT, 
 from vm.keys import create_identity, identity, read_public
 from vm.prebuilt import (ARCHES, HOME, IMAGE_ID, engine, load, location, output, private, receipt, regular,
                          same_source, selection, verify_image, version)
-from vm.tunnel import pin_host, ssh
+from vm.tunnel import pin_host, ssh, viewer
 
 GIB = 1 << 30
 # Written before a new Docker VM's first start creates anything in its folder,
@@ -455,6 +455,31 @@ def run_restore(state, source, slot, lock, record, keep=False):
     print(f"Restored into {state}. Start it with: {command}", flush=True)
 
 
+def open_viewer(state, port):
+    """Forward the desktop of an open VM to the same port on this host's loopback, see vm/tunnel.viewer()."""
+    require(os.path.isfile(state/"guest.json"), f"No VM in {state}. Start it first.")
+    require(port in (5920, 5921, 5922), "Use the guest loopback VNC port that orcaos desktop attach printed, "
+            "5920 to 5922.")
+    lock = os.open(state, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        raise ValueError("The VM is not running. Start it, run orcaos desktop attach in an Orca terminal "
+                         "in the guest, then retry.")
+    except BlockingIOError:
+        pass
+    finally:
+        os.close(lock)
+    print("Run orcaos desktop attach in an Orca terminal in the guest, then type its private forward "
+          f"ticket here. Then connect a VNC client to 127.0.0.1:{port} with the viewer password.", flush=True)
+
+    def forward(opts):
+        return viewer(opts, "orca@127.0.0.1", port)
+    if saved_format(state) == "qcow2":
+        return downloads.direct_attach(state, forward)
+    docker, _ = engine()
+    return shell(docker, backup.docker_name(read(regular(state/"guest.json"))), state, forward)
+
+
 def list_vms():
     """Print each VM in this home folder with its start command. Reads only."""
     found = False
@@ -536,6 +561,9 @@ def main():
                         help="Copy the stopped VM (disk, receipts, SSH key and Docker image) into a new folder")
     parser.add_argument("--restore", type=Path, metavar="DIR",
                         help="Recreate a VM from a backup folder. Refuses to replace an existing VM")
+    parser.add_argument("--viewer", type=int, nargs="?", const=5920, metavar="PORT",
+                        help="View the desktop of the open VM: forward the guest VNC port that orcaos desktop "
+                             "attach printed (default 5920) to the same port on this host's loopback")
     parser.add_argument("--list", action="store_true",
                         help="List the VMs in this home folder with their start commands. Changes nothing")
     parser.add_argument("--memory", type=int, metavar="GIB",
@@ -596,6 +624,10 @@ def main():
         slot = "vm-"+args.name
     state = Path.home().resolve()/(".orcaos-"+slot)
     require(not any(c in str(state) for c in ",:"), "Use a home path without commas or colons.")
+    if args.viewer is not None:
+        require(not (args.download or args.upgrade or args.image or args.backup or args.restore or args.memory),
+                "Use --viewer alone, with --name or --profile to choose the VM.")
+        return open_viewer(state, args.viewer)
     if args.memory is not None and (download or profile or not os.path.lexists(state)):
         # Checked before anything is created. A saved VM's own size is checked when its receipt is read.
         preset = download["info"]["preset"] if download else (profile or selection("developer"))["preset"]

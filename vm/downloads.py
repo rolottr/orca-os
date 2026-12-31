@@ -317,12 +317,12 @@ def direct_shell(state, port, action=None):
     return sp.call([*opts, "orca@127.0.0.1"])
 
 
-def direct_attach(state):
-    """Open another shell on a QCOW2 VM that is already running in another terminal."""
+def direct_attach(state, action=None):
+    """Open another shell, or run action, on a QCOW2 VM that is already running in another terminal."""
     session = read(state/"session.json")
     port = session["port"]
     require(type(port) is int and 1024 <= port <= 65535, "Invalid session record.")
-    return direct_shell(state, port)
+    return direct_shell(state, port, action)
 
 
 def prepare_direct(state, path, info, sums=None, journal=None, *, expected=None):
