@@ -148,7 +148,7 @@ because the starter itself requires a terminal.
 # On the Docker host, outside Git, with the state directory outside the downloads.
 image=local/orcaos-qemu:latest
 state="$HOME/orcaos-dev-state"
-install -d -m 700 "$state"
+test -d "$state" || mkdir -m 700 "$state"
 rev12=$(cut -c1-12 kit/REVISION)
 docker run --name orcaos-dev -it --init --stop-timeout 130 --log-driver none \
   --user 1000:1000 --device /dev/kvm --group-add "$(stat -c %g /dev/kvm)" \
@@ -167,10 +167,8 @@ printf 'uname -m\norcaos doctor\n' | ssh -aT docker-host \
 
 # Reattach from the workstation. Use exit to leave it running again.
 ssh -at docker-host 'docker exec -it --user 1000:1000 orcaos-dev /downloads/kit/bin/orcaos-start --name lab'
-# To stop cleanly, run this inside the guest shell instead of exit.
-sudo poweroff
-# After the container stops, restart the same VM from the Docker host.
-docker start -ai orcaos-dev
+# To stop cleanly, type sudo poweroff inside the guest shell instead of exit.
+# Later, on the Docker host, restart the stopped VM with docker start -ai orcaos-dev.
 ```
 
 If you replace the container, mount the same state at `/state` again.

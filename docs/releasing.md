@@ -164,8 +164,8 @@ the workflow token: every build and verification job runs with
 4. **Review and publish by hand.** Inspect the workflow run and the draft
    prerelease. Confirm that the Minimal amd64 KVM boot passed and start
    the staged Developer amd64 QCOW2 once on a Linux KVM host as described
-   in step 10 below. Record the results and update the draft release notes so they state plainly what was and was
-   not run, then publish the draft release on GitHub. Publishing creates
+   in step 10 below. Record the results and say what was and was not run
+   in the draft notes. Publish the draft release on GitHub. Publishing creates
    the tag at the frozen commit. Finish with step 13 below.
 
 ### Orca Server rollback compatibility

@@ -1,6 +1,12 @@
 # Set up a private VM (native Apple silicon with Apple Virtualization)
 
-For Linux ARM64 hosts (with KVM) or Docker Desktop on Apple silicon (using QEMU software emulation because macOS Docker Desktop has no `/dev/kvm` in its Linux engine VM), you can also use the ARM64 release files directly (`orcaos-<rev12>-arm64[-minimal].qcow2` or `orcaos-<rev12>-arm64[-minimal].docker.tar.gz`) via `bin/orcaos-start --download` or `bin/orcaos-build --arch arm64`. This guide covers the separate by-hand route using Apple's native Virtualization framework (`vm/boot.swift` and `bin/orcaos-vm`) for hardware-accelerated ARM64 guests on Apple silicon macOS.
+This guide uses Apple's Virtualization framework (`vm/boot.swift` and
+`bin/orcaos-vm`) for hardware-accelerated ARM64 guests on Apple silicon.
+For the [ARM64 downloads](distribution.md#start-a-download), use
+`bin/orcaos-start --download` with the QCOW2 on ARM64 Linux or the Docker
+archive on an ARM64 engine. Linux can use KVM. Docker Desktop for Mac
+emulates the guest in software. One ARM64 Developer start took about
+13 minutes. ARM64 Minimal, ISO and Linux KVM boots remain untested.
 
 Follow [qualification](qualification.md) through the offline input build (using `arches=(arm64)` to prepare only ARM64 inputs). For this Apple silicon example, prepare the [native helper](qualification.md#native-arm64) and use the same `SRC`, `LAB`, `ORCAOS_HOME` and `ORCAOS_IMAGES` in both terminals. Use a new VM ID and private output path. The wizard requires a terminal and only saves the profile on the host. Review the plan before creating the VM.
 
