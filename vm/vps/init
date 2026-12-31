@@ -1,0 +1,224 @@
+#!/bin/busybox sh
+# OrcaOS VPS writer. Runs as PID 1 from the small ISO's initrd. It writes
+# the unbooted OrcaOS disk to one disk the operator names, saves the SSH
+# key they confirm and restarts. It never writes before the typed
+# confirmation, and nothing it starts listens on the network.
+/bin/busybox mkdir -p /proc /sys /dev /tmp /media /target /usr/bin /usr/sbin /sbin
+/bin/busybox --install -s
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+exec </dev/console >/dev/console 2>&1
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+. /orcaos.env
+
+say() { echo "OrcaOS: $*"; }
+stop() {
+    echo
+    echo "ORCAOS WRITER STOPPED: $*"
+    echo "Press Enter to restart the VPS."
+    read -r _
+    sync
+    reboot -f
+}
+ask() {
+    printf '%s ' "$1"
+    read -r REPLY || REPLY=
+}
+
+echo
+echo "ORCAOS WRITER STARTED $ORCAOS_REVISION"
+console=$(tr ' ' '\n' </proc/cmdline | sed -n 's/^console=\([a-zA-Z0-9]*\).*/\1/p' | tail -n 1)
+[ "$console" = ttyS0 ] || console=tty1
+say "this console is $console. OrcaOS will use it after the restart."
+
+say "loading drivers"
+for round in 1 2 3; do
+    find /sys/devices -name modalias -exec cat {} + 2>/dev/null | sort -u |
+        while read -r alias; do modprobe -q "$alias" 2>/dev/null; done
+    for name in isofs sr_mod sd_mod virtio_blk virtio_scsi nvme ahci ata_piix; do modprobe -q "$name" 2>/dev/null; done
+    sleep 2
+done
+
+media=
+for try in $(seq 1 30); do
+    for dev in /dev/sr* /dev/vd? /dev/sd? /dev/xvd? /dev/hd?; do
+        [ -b "$dev" ] || continue
+        if mount -t iso9660 -o ro "$dev" /media 2>/dev/null; then
+            if [ -f /media/orcaos/disk.raw.gz ]; then media=${dev#/dev/}; break 2; fi
+            umount /media
+        fi
+    done
+    sleep 1
+done
+[ -n "$media" ] || stop "the ISO itself was not found. Attach it as a CD and try again."
+say "found the OrcaOS ISO on $media"
+
+echo "ORCAOS WRITER CHECKS"
+[ "$(uname -m)" = x86_64 ] || stop "this ISO is for x86-64 (amd64) machines."
+grep -qw sse4_2 /proc/cpuinfo || stop "the virtual CPU lacks SSE4.2, which OrcaOS needs. Ask your provider for a host CPU model."
+cpus=$(grep -c '^processor' /proc/cpuinfo)
+memory=$(sed -n 's/^MemTotal: *\([0-9]*\) kB/\1/p' /proc/meminfo)
+profiles=
+# Providers report a little less memory than the plan size.
+[ "$cpus" -ge 2 ] && [ "$memory" -ge 7340032 ] && profiles=minimal
+[ "$cpus" -ge 4 ] && [ "$memory" -ge 14680064 ] && profiles="minimal developer"
+say "$cpus vCPUs and $((memory / 1024)) MiB of memory"
+[ -n "$profiles" ] || stop "OrcaOS needs at least 2 vCPUs and 8 GiB of memory (Minimal) or 4 vCPUs and 16 GiB (Developer)."
+
+nic=
+for path in /sys/class/net/*; do
+    name=${path##*/}
+    [ "$name" = lo ] && continue
+    ip link set "$name" up
+    if udhcpc -i "$name" -n -q -t 6 -T 3 -s /udhcpc.sh >/dev/null 2>&1; then nic=$name; break; fi
+done
+[ -n "$nic" ] || stop "no network address from DHCP. OrcaOS needs DHCP. Static addresses are not supported yet."
+say "network: DHCP on $nic, address $(ip -4 -o addr show dev "$nic" | awk '{print $4}')"
+nslookup github.com >/dev/null 2>&1 || say "warning: name lookup failed. The key download may not work."
+
+echo "ORCAOS WRITER DISKS"
+mediadisk=$(basename "$(readlink -f "/sys/class/block/$media/..")" 2>/dev/null)
+candidates=
+for path in /sys/block/*; do
+    name=${path##*/}
+    case $name in loop*|ram*|sr*|zram*|dm-*|md*|fd*) continue ;; esac
+    [ "$name" = "$media" ] || [ "$name" = "$mediadisk" ] && continue
+    [ "$(cat "$path/ro")" = 0 ] || continue
+    bytes=$(($(cat "$path/size") * 512))
+    model=$(cat "$path/device/model" 2>/dev/null | tr -s ' ')
+    parts=$(ls -d "$path/$name"* 2>/dev/null | wc -l)
+    labels=$(for part in "$path/$name"*; do [ -e "$part" ] && blkid "/dev/${part##*/}"; done 2>/dev/null |
+             sed -n 's/.*LABEL="\([^"]*\)".*/\1/p' | tr '\n' ' ')
+    gib=$((bytes / 1073741824))
+    if [ "$bytes" -lt "$ORCAOS_MIN_DISK" ]; then
+        echo "  $name  $gib GiB  $model  (too small, OrcaOS needs 16 GiB or more)"
+        continue
+    fi
+    echo "  $name  $gib GiB  $model  partitions: $parts ${labels:+ labels: $labels}"
+    candidates="$candidates $name"
+done
+[ -n "$candidates" ] || stop "no disk of 16 GiB or more was found."
+
+profile=minimal
+if [ "$profiles" != minimal ]; then
+    while :; do
+        ask "Profile: type minimal or developer and press Enter:"
+        case $REPLY in minimal|developer) profile=$REPLY; break ;; esac
+    done
+else
+    say "this VPS fits the Minimal profile (2 vCPUs, 8 GiB)."
+fi
+
+echo
+echo "Everything on the disk you choose will be erased."
+target=
+while [ -z "$target" ]; do
+    ask "Type the disk name followed by ERASE (for example: ${candidates# } ERASE), or press Enter alone to stop:"
+    [ -n "$REPLY" ] || stop "cancelled. Nothing was written."
+    for name in $candidates; do
+        [ "$REPLY" = "$name ERASE" ] && target=$name
+    done
+    [ -n "$target" ] || say "that does not match. Nothing was written."
+done
+echo "ORCAOS WRITER CONFIRMED $target $profile"
+
+disk=/dev/$target
+bytes=$(($(cat "/sys/block/$target/size") * 512))
+blkdiscard "$disk" >/dev/null 2>&1 || true
+dd if=/dev/zero of="$disk" bs=1048576 seek=$((bytes / 1048576 - 1)) count=1 conv=fsync 2>/dev/null
+say "writing $((ORCAOS_RAW_SIZE / 1048576)) MiB to $target"
+start=$(cut -d' ' -f7 "/sys/block/$target/stat" 2>/dev/null || echo 0)
+(
+    while sleep 30; do
+        now=$(awk '{print $7}' "/sys/block/$target/stat")
+        say "written $(((now - start) / 2048)) MiB"
+    done
+) &
+watcher=$!
+zcat /media/orcaos/disk.raw.gz | dd of="$disk" bs=4194304 conv=fsync 2>/dev/null ||
+    { kill "$watcher"; stop "writing to $target failed."; }
+kill "$watcher" 2>/dev/null
+# One digest of what the disk now holds checks both the image on the ISO and the write.
+say "checking what was written"
+readback=$(head -c "$ORCAOS_RAW_SIZE" "$disk" | sha256sum | cut -d' ' -f1)
+[ "$readback" = "$ORCAOS_RAW_SHA256" ] || stop "the disk does not hold the OrcaOS image (digest $readback). Check the ISO's checksum."
+echo "ORCAOS WRITER WRITTEN $ORCAOS_RAW_SHA256"
+
+blockdev --rereadpt "$disk"
+sleep 2
+case $target in *[0-9]) part=${target}p ;; *) part=$target ;; esac
+mount -t ext4 "/dev/${part}1" /target || stop "the new root file system did not mount."
+mount -t ext4 "/dev/${part}13" /target/boot || stop "the new boot file system did not mount."
+mount --bind /dev /target/dev
+mount -t proc proc /target/proc
+mount -t sysfs sysfs /target/sys
+mount -t tmpfs -o mode=0755 tmpfs /target/run
+mkdir -p /target/run/systemd/resolve /target/run/orcaos
+cp /etc/resolv.conf /target/run/systemd/resolve/stub-resolv.conf
+in_target() { chroot /target /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/nonexistent LC_ALL=C "$@"; }
+
+echo
+echo "OrcaOS logs in with SSH keys only. Give one Ed25519 public key."
+key=
+while [ -z "$key" ]; do
+    ask "Type your GitHub user name, an https:// address that lists your keys, or a whole ssh-ed25519 key line:"
+    : >/target/run/orcaos/keys
+    case $REPLY in
+        "ssh-ed25519 "*) printf '%s\n' "$REPLY" >/target/run/orcaos/keys ;;
+        https://*) url=$REPLY ;;
+        *) if printf '%s' "$REPLY" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,38})$'; then
+               url=https://github.com/$REPLY.keys
+           else
+               say "that is not a GitHub user name, an https:// address or an ssh-ed25519 key."
+               continue
+           fi ;;
+    esac
+    case $REPLY in "ssh-ed25519 "*) ;; *)
+        say "downloading $url"
+        in_target curl -q --proto =https --proto-redir =https --tlsv1.2 -fsSL --max-time 60 \
+            --max-filesize 65536 -o /run/orcaos/keys "$url" || { say "the download failed."; continue; } ;;
+    esac
+    grep -E '^ssh-ed25519[[:space:]]+[A-Za-z0-9+/]{68}([[:space:]].*)?$' /target/run/orcaos/keys |
+        head -n 20 >/target/run/orcaos/ed25519
+    count=0
+    while read -r line; do
+        count=$((count + 1))
+        printf '%s\n' "$line" >"/target/run/orcaos/key$count"
+        printf '  %s) %s\n' "$count" "$(in_target ssh-keygen -lf "/run/orcaos/key$count" 2>/dev/null || echo 'not a valid key')"
+    done </target/run/orcaos/ed25519
+    if [ "$count" = 0 ]; then
+        say "no Ed25519 key was found there. Add one, or type another source."
+        continue
+    fi
+    echo "Compare with ssh-keygen -lf ~/.ssh/id_ed25519.pub on your own computer."
+    ask "Type the number of your key and press Enter, or press Enter alone to choose another source:"
+    case $REPLY in ''|*[!0-9]*) continue ;; esac
+    [ "$REPLY" -ge 1 ] && [ "$REPLY" -le "$count" ] || continue
+    if in_target ssh-keygen -lf "/run/orcaos/key$REPLY" >/dev/null 2>&1; then
+        key=$(awk '{print $1" "$2}' "/target/run/orcaos/key$REPLY")
+    fi
+done
+printf '%s\n' "$key" >/target/etc/orcaos/operator.pub
+chown 0:0 /target/etc/orcaos/operator.pub
+chmod 644 /target/etc/orcaos/operator.pub
+echo "ORCAOS WRITER KEY $(in_target ssh-keygen -lf /etc/orcaos/operator.pub | cut -d' ' -f2)"
+
+if [ "$profile" = developer ]; then
+    cat /media/orcaos/developer.json >/target/etc/orcaos/distribution.json
+fi
+if [ "$console" = ttyS0 ]; then order="console=tty1 console=ttyS0,115200"; else order="console=ttyS0,115200 console=tty1"; fi
+printf 'GRUB_CMDLINE_LINUX_DEFAULT="%s"\n' "$order" >/target/etc/default/grub.d/91-orcaos-console.cfg
+sed -i "s/console=tty1 console=ttyS0/$order/" /target/boot/grub/grub.cfg
+grep -q "$order" /target/boot/grub/grub.cfg || stop "the boot menu on the new disk could not be updated."
+# The first boot reads its answers from this console. A login prompt must not take it over.
+[ "$console" = tty1 ] && ln -sf /dev/null /target/etc/systemd/system/getty@tty1.service
+
+for folder in run sys proc dev boot ""; do umount "/target/$folder"; done
+umount /media
+sync
+echo "ORCAOS WRITER DONE"
+say "OrcaOS is on $target. The VPS restarts in 10 seconds and sets itself up."
+say "You can detach the ISO in your provider's panel now or later. Its menu boots this disk by default."
+sleep 10
+reboot -f
