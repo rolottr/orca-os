@@ -123,6 +123,7 @@ def start(lease):
     for folder in ("tmp","cache","browser"):
         (d/folder).mkdir(exist_ok=True,mode=0o700)
     atomic(d/"owned",BOOT,0o600)
+    atomic(d/"input-target",secrets.token_hex(12),0o600)
     for name in ("auth","rfb","viewer","ticket","bus"):
         (d/name).unlink(missing_ok=True)
     params = env(lease)
@@ -157,15 +158,16 @@ def openbox_env(directory, defaults=Path("/etc/xdg/openbox/rc.xml")):
     keyboard = tree.find("{*}keyboard")
     if keyboard is None:
         return None
-    original = len(keyboard)
+    rebind = keyboard.find("{*}rebindOnMappingNotify")
+    if rebind is None:
+        rebind = ET.SubElement(keyboard,keyboard.tag.replace("keyboard","rebindOnMappingNotify"))
+    rebind.text = "no"
     for binding in keyboard.findall("{*}keybind"):
         if binding.get("key") not in ("Print","A-Print","W-e"):
             continue
         command = binding.findtext("{*}action/{*}command","").split()
         if command and command[0] in ("scrot","kfmclient") and not shutil.which(command[0]):
             keyboard.remove(binding)
-    if len(keyboard)==original:
-        return None
     if keyboard.tag.startswith("{"):
         ET.register_namespace("",keyboard.tag[1:].split("}")[0])
     config = directory/"openbox"
@@ -201,6 +203,7 @@ def display():
 def stop(lease, clean=True):
     require(re.fullmatch("[0-9a-f]{24}",lease["id"]),"LEASE-ID")
     (BASE/lease["id"]/"ticket").unlink(missing_ok=True)
+    (BASE/lease["id"]/"input-target").unlink(missing_ok=True)
     name = unit(lease)
     for suffix in (".service", ".slice"):
         sp.run(["systemctl","--user","stop",name+suffix],capture_output=True,timeout=30)
@@ -329,7 +332,7 @@ def serve():
                     owner = identify(pid)
                     key = owner["handle"]
                     action = peer.recv(64).decode()
-                    require(action in ("start","exec","stop","attach","screenshot"), "ACTION")
+                    require(action in ("start","exec","stop","attach","screenshot","input"), "ACTION")
                     if key not in leases:
                         require(action=="start","NO-LEASE")
                         allocate(leases,owner)
@@ -388,6 +391,7 @@ def require_desktop():
 
 
 def main(args):
+    from . import controls
     require_desktop()
     action, *argv = args
     if action=="mcp":
@@ -400,6 +404,18 @@ def main(args):
         return serve()
     if action=="display":
         return display()
+    if action in controls.TOOLS:
+        try:
+            values = controls.arguments(action,argv,cli=True)
+            lease = request("input")
+            if lease.get("replaced"):
+                print(REPLACED,file=sys.stderr)
+            print(controls.perform(lease,action,values))
+        except ValueError as error:
+            sys.exit(str(error))
+        except (OSError,sp.SubprocessError):
+            sys.exit("Desktop input failed. Check orcaos desktop windows before retrying.")
+        return
     if action=="attach":
         require(sys.stdout.isatty(),"PRIVATE-TTY")
     lease = request(action)

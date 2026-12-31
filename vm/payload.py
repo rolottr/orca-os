@@ -31,6 +31,7 @@ guest/systemd/user/orcaos-desktop.service guest/systemd/user/orcaos-docker.servi
 guest/systemd/user/orcaos-server.service guest/systemd/user/orcaos-t3.service
 orcaos/__init__.py orcaos/access.py orcaos/artifact.py orcaos/channel.py orcaos/checkpoint.py orcaos/cli.py
 orcaos/common.py orcaos/console.py orcaos/errors.py orcaos/desktop/__init__.py orcaos/desktop/adapter.py orcaos/doctor.py orcaos/guest.py
+orcaos/desktop/controls.py orcaos/desktop/x11.py
 orcaos/modules/__init__.py orcaos/modules/tailscale.py orcaos/network.py orcaos/packages.py orcaos/preinstall.py orcaos/profile.py orcaos/recovery.py orcaos/terminal.py orcaos/updates.py
 orcaos/release.py orcaos/migration.py
 orcaos/transaction.py orcaos/wizard.py vm/__init__.py vm/acquire.py vm/keys.py vm/cloudinit.py
