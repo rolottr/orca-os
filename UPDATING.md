@@ -127,11 +127,11 @@ dependencies follow signed indexes. Stop if a pin is unavailable.
 
 ## Existing guests
 
-Every guest now boots with Internet access. Old offline profiles and saved VM configurations require fresh provisioning. Export trusted projects separately and recreate the profile with `bin/orcaos install`. Keep the old disk offline. A stopped checkpoint of a connected guest also restores its credentials and network identity. Revoke stale grants before booting a clone.
+Every guest now boots with Internet access. For older connected installations see [Upgrade to a new version](#upgrade-to-a-new-version). A stopped checkpoint of a connected guest also restores its credentials and network identity. Revoke stale grants before booting a clone.
 
 Before a change, close other sessions. Shut down the guest from its private SSH shell. After first install use `bin/orcaos-vm detach-seed ID`. Make a stopped checkpoint with `bin/orcaos-vm snapshot ID --to previous`. Keep a separate backup of projects and grants.
 
-For reversible client changes obtain an independently reviewed resolved.json and SHA-256. Stage matching digest-named immutable blobs in /var/lib/orcaos/cache as guest root. Use `sudo orcaos update plan --manifest resolved.json --sha256 HASH` then `sudo orcaos update apply --manifest resolved.json --sha256 HASH --confirm HASH`. The reviewed hash is a trust input. A hash copied from an untrusted package cannot authenticate it. Only forward updates using the existing archive layout are eligible. Server schema, catalog and base OS changes require fresh provisioning. Every guest installs Ubuntu security updates automatically from the security pocket and never reboots by itself. See [security updates](docs/daily-use.md#security-updates) to see what was installed, run it by hand or turn it off. Keep a persistent VM rather than replacing it to get updates. `orcaos doctor` accepts packages newer than their pins and lists them under `updated_packages`. A missing package or one older than its pin still fails. `orcaos add`, `orcaos remove` and `orcaos rollback` keep packages that are newer than their pins. Rollback switches OrcaOS tool generations only and never changes APT packages.
+For reversible client changes obtain an independently reviewed resolved.json and SHA-256. Stage matching digest-named immutable blobs in /var/lib/orcaos/cache as guest root. Use `sudo orcaos update plan --manifest resolved.json --sha256 HASH` then `sudo orcaos update apply --manifest resolved.json --sha256 HASH --confirm HASH`. The reviewed hash is a trust input. A hash copied from an untrusted package cannot authenticate it. Only forward updates using the existing archive layout are eligible. For server schema, catalog or base changes use the release upgrade below. Every guest installs Ubuntu security updates automatically from the security pocket and never reboots by itself. See [security updates](docs/daily-use.md#security-updates) to see what was installed, run it by hand or turn it off. Keep a persistent VM rather than replacing it to get updates. `orcaos doctor` accepts packages newer than their pins and lists them under `updated_packages`. A missing package or one older than its pin still fails. `orcaos add`, `orcaos remove` and `orcaos rollback` keep packages that are newer than their pins. Rollback switches OrcaOS tool generations only and never changes APT packages.
 
 Use a regular UTF-8 JSON file of at most 1 MiB with unique keys and integer numeric fields. Plan and apply each read one snapshot, verify its exact bytes against the supplied SHA-256 and parse those same bytes. Even a whitespace change between commands requires a new digest. Independently verify the publisher and withdrawal status before approving an update. The CLI does not authenticate a signature.
 
@@ -143,20 +143,94 @@ Resume a known, verified incomplete transaction with `sudo orcaos update resume`
 
 If package or data compatibility is uncertain, disconnect management and restore to a fresh VM ID with `bin/orcaos-vm restore previous --to recovered`. This clones the disk, EFI and public SSH records. The private key stays outside the checkpoint. Reconnect with `bin/orcaos-vm ssh recovered --identity "$ORCAOS_HOME/ID/identity"` using the original VM ID or the corresponding external key path. Preserve the newer disk, reconcile user data and revoke revived grants before starting the restored guest. Never run two copies sharing identity on a management network. Discard a damaged synthetic guest if initial setup failed.
 
-## Moving an older installation
+## Upgrade to a new version
 
-Keep the original checkout, exact base image, overlay or named volume, EFI
-and receipts together. Never point a new build at the old storage or reuse
-a cache across lock changes. On a separate host or in a distinct private
-state directory, provision a fresh VM with the matching architecture,
-profile, tool versions and a new per-install public key. Verify key-only
-access, guest health and a seedless restart with test data first.
+### Starter-managed Docker and QCOW2 VMs
 
-Before any cutover, stop writers and take a verified, restorable backup.
-Use an application-supported export of projects, configuration and
-persistent data. Validate schema compatibility on a copy, restore into
-the new guest and compare records and service health. Keep old system
-files, identities and credentials out of the import. Reauthorize only
-the required services. Run a single writer after cutover and keep the
-old VM stopped for rollback. Reconcile any subsequent writes before
-switching back.
+1. Close managed terminals and desktops, stop project writers, exit other
+   shells to flush their history, then run `sudo poweroff`. Keep a stopped
+   [backup](docs/distribution.md#back-up-and-restore-a-vm). Leave space for
+   the new disk, a local uncompressed copy of your data and a staged home.
+2. [Verify and unpack the new installer kit](README.md#install-the-alpha).
+   Keep the original kit archive beside the new download, SHA256SUMS and
+   any signature. Choose the same profile and guest architecture. Use a
+   published release. The starter checks its status and both file digests
+   against GitHub on each attempt. A draft, withdrawal, missing asset or
+   unavailable check stops the upgrade. No guest data goes to GitHub.
+3. Run the new starter, for example from inside the new kit directory
+   with the downloads in its parent. Replace `<rev12>` and the file name.
+   Add the original `--name NAME` for a named VM. The file selects the
+   default Developer or Minimal slot otherwise.
+
+   ```sh
+   bin/orcaos-start --upgrade ../orcaos-<rev12>-amd64-minimal.qcow2
+   bin/orcaos-start --profile minimal
+   ```
+
+The starter boots the original guest, checks its version over pinned SSH,
+then either updates pins in place or streams an export to the host and
+shuts down the guest. The latter path works with the released 0.0.1a and
+0.0.1b revisions too. The new kit supplies their missing exporter. After
+shutdown the starter sets the old folder aside, creates a new VM in its
+place, imports over the new SSH connection and shuts down again.
+
+Start it with the original name or profile, without `--download`. Check
+`orcaos --version`, `orcaos doctor`, projects, client logins and
+`orca-ide pair devices`. An account provider can require a fresh sign-in.
+If you used Tailscale, check the restored identity and explicitly run
+`orcaos tailscale up` when ready. Keep the old guest stopped. The two
+copies can share live credentials, grants and network identity.
+
+### Interruption and rollback
+
+Repeat the exact upgrade command. It identifies the stopped upgrade,
+original files, replacement and any Docker volume. It keeps interrupted
+exports and reuses a completed export. The private sibling folder
+`~/.orcaos-SLOT.upgrading` becomes `~/.orcaos-SLOT.previous-ID` on
+success. SLOT is `minimal`, `developer` or `vm-NAME`. Keep this folder
+private. Its `state.tar` holds secrets in clear text. The old VM is in
+`fallback/.orcaos-SLOT` with its SSH keys and original disk or Docker
+volume receipt. The original Docker volume keeps its UUID and image.
+
+To revert a migration, stop the replacement, save any later work separately,
+move its whole VM folder to a new unused path, then move the fallback
+folder back to the **exact original path**. QCOW2 backing paths and Docker
+ownership labels depend on that path. If abandoning an unfinished upgrade,
+also move the remaining `.upgrading` folder aside. Use the original kit to
+start the old VM. Never boot both copies together. Retain the old storage,
+archive and Docker keeper until you have verified the move. For in-place
+changes, recover from the stopped backup if necessary.
+
+### Moving a guest by hand
+
+Use private SSH sessions on trusted guests. With applications closed,
+run `sudo orcaos export /var/tmp/work.tar` in the old guest. On 0.0.1a or
+0.0.1b, copy `orcaos/migration.py` from the checked new kit over SSH first
+and run `sudo python3 -I migration.py /var/tmp/work.tar` instead. Shut
+down the old VM before using the restored accounts. Transfer the archive
+privately to a newly set-up guest and run `sudo orcaos import /var/tmp/work.tar`.
+Keep the same operator name, UID, GID, preset and architecture.
+
+The 0600 archive carries the operator home, projects, history, client
+settings, Orca Server data and pairing state, optional module and language
+choices, and installed Tailscale state. It skips rebuildable caches, runtime
+sockets, the managed Blood toolchain and system tools. Files outside those
+trees need their own backup. SHA-256 checksums detect damage. Import only
+your own trusted archive. Its contents can run code as the operator.
+Import stages files privately, rejects downgrades and incompatible guests,
+installs modules with the destination pins and sets the previous directories
+aside at the printed paths. It preserves numeric ownership, modes and
+symlinks. The destination keeps its own SSH enrollment and machine ID.
+
+### Release policy
+
+The new kit's `release/upgrade.json` defaults to `"compatibility": "migrate"`.
+For a release changing only tool pins and Ubuntu locks, set compatibility
+to `in-place` and list the exact eligible full source commits under `from`.
+Only include versions that already support `orcaos update release`.
+Review base, server schema, catalog and rescue code compatibility before
+doing so. Other revisions use migration. The starter reads the new policy
+and pins only from the verified new kit archive. The guest checks base
+and catalog hashes, then applies the new locks through the ordinary update
+transaction. An interrupted transaction keeps its proposed locks for
+`sudo orcaos update resume`. The original rescue payload stays intact.

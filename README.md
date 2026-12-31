@@ -324,6 +324,25 @@ host connection, Docker bridge and clock first. After setup succeeds,
 `sudo cat /var/lib/orcaos/setup-failures.log` lists earlier failures.
 [See first boot and recovery](docs/distribution.md#first-boot-and-reuse).
 
+## Upgrade to a new version
+
+Save your work, close managed sessions and run `sudo poweroff` inside the VM.
+Keep a [stopped backup](docs/distribution.md#back-up-and-restore-a-vm).
+Follow [Install the alpha](#install-the-alpha) to check and unpack the new
+kit. Keep its archive, checksums and matching profile download together.
+From the new kit, run the following command with the actual download name.
+
+```sh
+bin/orcaos-start --upgrade ../orcaos-<rev12>-amd64.docker.tar.gz
+```
+
+Use the QCOW2 file for a direct VM. Include your usual `--name NAME` if
+you use one. The starter applies compatible pins in place. Otherwise it
+moves your work into a new VM and keeps the previous VM and a **private
+archive containing credentials** on this host. Repeat the command if
+interrupted. Start the upgraded VM as usual without a download argument.
+See [upgrade and recovery](UPDATING.md#upgrade-to-a-new-version).
+
 ## Fix common problems
 
 Every OrcaOS error has a short code, such as `STALE-PLAN`, followed by what
