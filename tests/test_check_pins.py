@@ -100,5 +100,58 @@ class SizeFromServer(unittest.TestCase):
         self.assertNotIn("signed `SHA256SUMS` still", text)
 
 
+class RunnerPins(unittest.TestCase):
+    def test_runner_dockerfile_pins_every_package_and_snapshot(self):
+        snapshot_url, runner_pins = pins.runner_spec()
+        self.assertRegex(snapshot_url, r"\Ahttps://snapshot\.ubuntu\.com/ubuntu/20[0-9]{6}T[0-9]{6}Z/\Z")
+        names = {pkg for pkg, _ in runner_pins}
+        self.assertTrue({"python3", "curl", "ca-certificates", "qemu-system-x86", "ovmf", "xorriso"} <= names)
+        self.assertGreaterEqual(len(runner_pins), 17)
+        for pkg, ver in runner_pins:
+            self.assertTrue(pkg and ver)
+
+    def test_unpinned_runner_package_is_refused(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as work:
+            bad = Path(work)/"runner.Dockerfile"
+            bad.write_text(
+                "FROM ubuntu@sha256:" + "0"*64 + "\n"
+                "RUN snapshot=https://snapshot.ubuntu.com/ubuntu/20261228T205536Z/ && \\\n"
+                "    apt-get install -y --no-install-recommends python3=3.14.3-0ubuntu2 git\n"
+            )
+            with self.assertRaisesRegex(ValueError, "Unpinned runner package.*git"):
+                pins.runner_spec(bad)
+
+    def test_runner_check_verifies_indexes_and_deb_sizes(self):
+        snap = "https://snapshot.ubuntu.com/ubuntu/20261228T205536Z/"
+        wanted = [("python3", "3.14.3-0ubuntu2"), ("git", "1:2.53.0-1ubuntu1.2")]
+        checked_sizes = []
+
+        def fake_scan(url, need):
+            found = {}
+            if ("python3", "3.14.3-0ubuntu2") in need and "/resolute/main/" in url:
+                found[("python3", "3.14.3-0ubuntu2")] = ("pool/main/p/python3_3.14.3-0ubuntu2_amd64.deb", "22938")
+            if ("git", "1:2.53.0-1ubuntu1.2") in need and "/resolute-updates/main/" in url:
+                found[("git", "1:2.53.0-1ubuntu1.2")] = ("pool/main/g/git_1:2.53.0-1ubuntu1.2_amd64.deb", "4235072")
+            return found
+
+        with mock.patch.object(pins, "request", lambda url, **_: (100, b"")), \
+                mock.patch.object(pins, "scan_packages_gz", fake_scan), \
+                mock.patch.object(pins, "sized", lambda url, size: checked_sizes.append((url, size))):
+            pins.runner("amd64", snap, wanted)
+        self.assertEqual(checked_sizes, [
+            (snap + "pool/main/p/python3_3.14.3-0ubuntu2_amd64.deb", "22938"),
+            (snap + "pool/main/g/git_1:2.53.0-1ubuntu1.2_amd64.deb", "4235072"),
+        ])
+
+    def test_runner_check_reports_missing_pinned_version(self):
+        snap = "https://snapshot.ubuntu.com/ubuntu/20261228T205536Z/"
+        with mock.patch.object(pins, "request", lambda url, **_: (100, b"")), \
+                mock.patch.object(pins, "scan_packages_gz", lambda url, need: {}):
+            with self.assertRaisesRegex(pins.Missing, "missing pinned runner packages: python3=3.14.3-0ubuntu2"):
+                pins.runner("amd64", snap, [("python3", "3.14.3-0ubuntu2")])
+
+
 if __name__ == "__main__":
     unittest.main()

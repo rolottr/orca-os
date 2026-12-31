@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-"""Check that every pinned download in locks/ can still be fetched.
+"""Check that every pinned download in locks/ and vm/runner.Dockerfile can still be fetched.
 
 This checks availability, not authenticity. APT archives pass when the live
 pool or the dated snapshot reports the locked size. Vendor and Tailscale
 files pass when their URL reports the locked size. A missing or unknown size
 fails. Cloud images and installer media pass when the SHA256SUMS next to
 them still lists the pinned digest and SHA256SUMS.gpg and the file can be
-fetched. The signature is not verified here. Nothing is installed, and only
-the first byte of large files is requested. Builds verify signatures and
-digests when they download: APT against the signed indexes, the image build
-with gpgv, and every file against its locked SHA-256.
+fetched. Runner image packages pass when the dated snapshot in
+vm/runner.Dockerfile still lists every pinned version in its indexes and each
+.deb reports the indexed size. The signature is not verified here. Nothing is
+installed, and only the first byte of large files is requested. Builds verify
+signatures and digests when they download: APT against the signed indexes,
+the image build with gpgv, and every file against its locked SHA-256.
 
 Exit 0 when every pin is downloadable, 1 when any is not.
 """
 import argparse
 import concurrent.futures
+import gzip
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -31,6 +35,8 @@ AGENT = "orcaos-check-pins"
 RETRY = {429, 500, 502, 503, 504}
 MEDIA = {"amd64": "ubuntu-26.04.1-live-server-amd64.iso",
          "arm64": "ubuntu-26.04.1-live-server-arm64.iso"}
+RUNNER_SUITES = ("resolute", "resolute-updates", "resolute-security")
+RUNNER_COMPONENTS = ("main", "universe")
 
 
 class Missing(Exception):
@@ -105,7 +111,92 @@ def listed(base, name, pin):
         request(base+path)
 
 
+def runner_spec(dockerfile=ROOT/"vm/runner.Dockerfile"):
+    """Return (snapshot_url, [(package, version), ...]) from vm/runner.Dockerfile."""
+    text = dockerfile.read_text()
+    snap = re.search(r"snapshot=(https://snapshot\.ubuntu\.com/ubuntu/20[0-9]{6}T[0-9]{6}Z/)", text)
+    if not snap:
+        raise ValueError(f"Missing dated Ubuntu snapshot URL in {dockerfile}")
+    joined = re.sub(r"\\\n\s*", " ", text)
+    match = re.search(r"apt-get\b[^&;]*\binstall\s+-y\s+--no-install-recommends\s+([^&;]+)", joined)
+    if not match:
+        raise ValueError(f"Missing apt-get install list in {dockerfile}")
+    tokens = match.group(1).split()
+    if not tokens:
+        raise ValueError(f"Empty apt-get install list in {dockerfile}")
+    pins = []
+    for token in tokens:
+        if "=" not in token:
+            raise ValueError(f"Unpinned runner package in {dockerfile}: {token}")
+        pkg, version = token.split("=", 1)
+        if not pkg or not version:
+            raise ValueError(f"Invalid runner package pin in {dockerfile}: {token}")
+        pins.append((pkg, version))
+    return snap.group(1), pins
+
+
+def scan_packages_gz(url, wanted, *, attempts=5, pause=2.0):
+    """Stream a Packages.gz index and return {(pkg, version): (filename, size)} for wanted pins."""
+    headers = {"User-Agent": AGENT}
+    for attempt in range(attempts):
+        try:
+            found = {}
+            with OPEN.open(urllib.request.Request(url, headers=headers), timeout=120) as reply:
+                with gzip.GzipFile(fileobj=reply) as stream:
+                    fields = {}
+                    for raw in stream:
+                        line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                        if not line:
+                            key = (fields.get("Package"), fields.get("Version"))
+                            if key in wanted and "Filename" in fields and "Size" in fields:
+                                found[key] = (fields["Filename"], fields["Size"])
+                            fields = {}
+                        elif not line.startswith(" ") and ": " in line:
+                            k, v = line.split(": ", 1)
+                            if k in ("Package", "Version", "Filename", "Size"):
+                                fields[k] = v
+                    if fields:
+                        key = (fields.get("Package"), fields.get("Version"))
+                        if key in wanted and "Filename" in fields and "Size" in fields:
+                            found[key] = (fields["Filename"], fields["Size"])
+            return found
+        except urllib.error.HTTPError as error:
+            if error.code not in RETRY or attempt == attempts - 1:
+                raise Missing(f"{url}: HTTP {error.code}") from None
+        except (urllib.error.URLError, OSError) as error:
+            if attempt == attempts - 1:
+                raise Missing(f"{url}: network error {getattr(error, 'reason', error)}") from None
+        time.sleep(pause * 2 ** attempt)
+    raise Missing(f"{url}: no answer")
+
+
+def runner(arch, snapshot_url, pins):
+    """Verify the runner snapshot's indexes list every pinned package and each .deb is downloadable."""
+    wanted = set(pins)
+    found = {}
+    for suite in RUNNER_SUITES:
+        request(f"{snapshot_url}dists/{suite}/InRelease")
+        for component in RUNNER_COMPONENTS:
+            if wanted <= found.keys():
+                break
+            url = f"{snapshot_url}dists/{suite}/{component}/binary-{arch}/Packages.gz"
+            found.update(scan_packages_gz(url, wanted - found.keys()))
+    missing = sorted(f"{pkg}={ver}" for pkg, ver in wanted - found.keys())
+    if missing:
+        raise Missing(f"{snapshot_url} ({arch}) is missing pinned runner packages: " + ", ".join(missing))
+    errors = []
+    for pkg, ver in pins:
+        filename, size = found[(pkg, ver)]
+        try:
+            sized(snapshot_url + filename, size)
+        except Missing as error:
+            errors.append(f"{pkg}={ver} ({snapshot_url + filename}): {error}")
+    if errors:
+        raise Missing("; ".join(errors))
+
+
 def checks(arches, kinds):
+    runner_info = runner_spec() if "runner" in kinds else None
     for arch in arches:
         locks = ROOT/"locks"/arch
         if "apt" in kinds:
@@ -124,10 +215,13 @@ def checks(arches, kinds):
         if "media" in kinds:
             base, pin = json.loads((ROOT/"locks/media.json").read_text())[arch]
             yield f"installer media {arch}", listed, (base, MEDIA[arch], pin)
+        if "runner" in kinds:
+            snapshot_url, pins = runner_info
+            yield f"runner {arch} ({len(pins)} packages)", runner, (arch, snapshot_url, pins)
 
 
 def main(argv=None):
-    kinds = ["apt", "vendor", "tailscale", "images", "media"]
+    kinds = ["apt", "vendor", "tailscale", "images", "media", "runner"]
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--arch", action="append", choices=["amd64", "arm64"])
     parser.add_argument("--only", action="append", choices=kinds)

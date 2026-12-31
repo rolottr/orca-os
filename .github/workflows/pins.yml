@@ -1,7 +1,7 @@
-# Weekly check that every pinned download in locks/ can still be fetched,
-# APT archives from the live pool or the dated snapshot. It reads public
-# URLs only, needs no secrets and publishes nothing. A failure means a pin
-# has gone and the locks need a refresh (see UPDATING.md).
+# Weekly check that every pinned download in locks/ and vm/runner.Dockerfile
+# can still be fetched, APT archives from the live pool or the dated snapshot.
+# It reads public URLs only, needs no secrets and publishes nothing. A failure
+# means a pin has gone and the locks or runner pins need a refresh (see UPDATING.md).
 name: Pins downloadable
 
 on:
