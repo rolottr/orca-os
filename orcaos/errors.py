@@ -38,8 +38,8 @@ MESSAGES = {
               "Free space in the guest, for example remove unused projects or Docker images, then retry."),
     "CHECKPOINT-REQUIRED": ("Package state or Orca Server data compatibility prevents safe recovery in place.", BACKUP),
     "RESUME-OR-ROLLBACK": ("An earlier change was interrupted.",
-                           "Run sudo orcaos update resume to finish it, or sudo orcaos rollback ID to undo it. Saved versions "
-                           "are the *.json files named by ID in /var/lib/orcaos."),
+                           "Run sudo orcaos update resume to finish it, or undo it with sudo orcaos rollback ID, "
+                           "where ID is the one sudo cat /var/lib/orcaos/previous prints."),
     "RESUME-LOCK": ("The interrupted change was planned from other OrcaOS catalog or lock files than "
                     "the ones in /opt/orcaos now, so resuming it would install a different plan.",
                     "Do not edit /opt/orcaos. Put back the OrcaOS files of the release that started the change, "
@@ -195,7 +195,9 @@ MESSAGES = {
     "CLOSE-MANAGED-TERMINALS": ("Orca managed terminals are still open, so this command cannot run.",
                                 "Close them (orca-ide terminal list shows them), then retry from the private SSH shell."),
     "STOP-DESKTOPS": ("A desktop is still running, so this command cannot run.",
-                      "Run orcaos desktop stop in the terminal that started it, then retry."),
+                      "Run orcaos desktop stop in the Orca terminal that started it, then retry. If that "
+                      "terminal is already closed, wait up to 30 minutes for the desktop to stop by itself, "
+                      "or run sudo reboot."),
     "RPC-UNREACHABLE": ("Orca Server did not answer on guest loopback.", "Wait a minute and retry. "+DOCTOR),
     "ENABLE-DESKTOP": ("The desktop module is not installed.", "Run sudo orcaos add desktop first."),
     "MANAGED-PTY-ONLY": ("Desktop commands run only in an Orca managed terminal.",

@@ -10,6 +10,7 @@ import subprocess as sp
 import sys
 import time
 import xml.etree.ElementTree as ET
+from .. import errors
 from ..common import ETC, OPT, STATE, atomic, read, require, run, sha
 
 BASE = Path("/run/user")/str(os.getuid())/"orcaos"
@@ -391,10 +392,26 @@ def require_desktop():
     require("desktop" in read(STATE/"state.json")["plan"]["groups"], "ENABLE-DESKTOP")
 
 
+# Actions that take no arguments of their own.
+PLAIN = ("start","stop","attach","mcp","broker","display")
+USAGE = ("Use orcaos desktop start, stop, attach, exec COMMAND, screenshot FILE or one of the "
+         "desktop controls such as windows.")
+
+
 def main(args):
+    try:
+        return dispatch(args)
+    except ValueError as error:
+        sys.exit(errors.text(error))
+
+
+def dispatch(args):
     from . import controls
-    require_desktop()
+    require(args and args[0] in (*PLAIN,"forward","exec","screenshot",*controls.TOOLS), USAGE)
     action, *argv = args
+    require(action not in PLAIN or not argv, f"orcaos desktop {action} takes no arguments.")
+    require(action!="forward" or len(argv)==1, "Use orcaos desktop forward PORT.")
+    require_desktop()
     if action=="mcp":
         from .adapter import mcp
         return mcp()
@@ -413,7 +430,7 @@ def main(args):
                 print(REPLACED,file=sys.stderr)
             print(controls.perform(lease,action,values))
         except ValueError as error:
-            sys.exit(str(error))
+            sys.exit(errors.text(error))
         except (OSError,sp.SubprocessError):
             sys.exit("Desktop input failed. Check orcaos desktop windows before retrying.")
         return
