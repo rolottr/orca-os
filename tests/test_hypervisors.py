@@ -22,6 +22,27 @@ class Enrollment(unittest.TestCase):
         patcher = mock.patch.object(keys, "Path", return_value=self.serial)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.local = self.root/"operator.pub"
+        patcher = mock.patch.object(cloudinit, "LOCAL", self.local)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_writer_key_file_enrolls_one_ed25519_key_and_refuses_anything_else(self):
+        with mock.patch.object(cloudinit, "seed_key") as seed:
+            self.local.write_text(KEY+" operator\n")
+            self.local.chmod(0o644)
+            info = {}
+            self.assertEqual(cloudinit.operator_key(info), KEY)
+            self.assertTrue(info["generic"])
+            for text in ("", "ssh-rsa AAAAB3NzaC1yc2E", KEY+"\n"+KEY+"\n", "command=x "+KEY):
+                self.local.write_text(text)
+                with self.assertRaises(ValueError):
+                    cloudinit.operator_key({})
+            self.local.write_text(KEY+"\n")
+            self.local.chmod(0o666)
+            with self.assertRaisesRegex(ValueError, "operator.pub"):
+                cloudinit.operator_key({})
+            seed.assert_not_called()
 
     def test_launcher_wins_and_a_broken_launcher_key_cannot_fall_back(self):
         with mock.patch.object(cloudinit, "seed_key") as seed:
