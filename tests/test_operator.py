@@ -14,6 +14,22 @@ from orcaos.modules import tailscale
 UID = 1000
 
 
+class TerminalType(unittest.TestCase):
+    def test_ssh_login_uses_the_most_specific_available_terminfo(self):
+        from orcaos import guest
+        script = 'infocmp() { [ "$1" = "$known" ]; }\n'+guest.SSH_TERM+'echo "$TERM"'
+        for tty, term, known, expected in (
+                ("yes", "xterm-ghostty", "xterm-ghostty", "xterm-ghostty"),
+                ("yes", "xterm-kitty", "kitty", "kitty"),
+                ("yes", "xterm-ghostty", "", "xterm-256color"),
+                ("yes", "vt100", "", "vt100"),
+                ("", "xterm-kitty", "", "xterm-kitty")):
+            with self.subTest(term=term, known=known, tty=tty):
+                result = sp.check_output(["/bin/sh", "-uc", script], text=True,
+                                         env=dict(TERM=term, SSH_TTY=tty, known=known))
+                self.assertEqual(result.strip(), expected)
+
+
 def terminal(test, *, environ):
     """Present fds 0-2 as one private SSH terminal owned by the operator."""
     for patcher in (mock.patch.object(cli.os, "getuid", return_value=UID),

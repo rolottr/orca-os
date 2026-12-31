@@ -23,6 +23,21 @@ def check_sudo_rules():
             "INHERITED-SUDOERS")
 
 
+# SSH passes the client's TERM even when the image lacks its terminfo entry.
+SSH_TERM = """case "${SSH_TTY:+ssh}:${TERM-}" in
+    ssh:xterm-ghostty|ssh:xterm-kitty)
+        if ! infocmp "$TERM" >/dev/null 2>&1; then
+            if infocmp "${TERM#xterm-}" >/dev/null 2>&1; then
+                export TERM="${TERM#xterm-}"
+            else
+                export TERM=xterm-256color
+            fi
+        fi
+        ;;
+esac
+"""
+
+
 # The operator's environment, and a notice while the skills install is incomplete.
 PROFILE = """if [ "$(id -u)" = {uid} ]; then
 set -a
@@ -53,7 +68,7 @@ def configure(user):
                ORCA_USER_DATA_PATH=pw.pw_dir+"/.local/share/orcaos/orca",
                ORCA_INSTANCE_ID=info["instance"])
     atomic(ETC/"environment", "".join(f"{k}={v}\n" for k,v in env.items()))
-    atomic(Path("/etc/profile.d/orcaos.sh"), PROFILE.format(uid=pw.pw_uid))
+    atomic(Path("/etc/profile.d/orcaos.sh"), PROFILE.format(uid=pw.pw_uid)+SSH_TERM)
     Path("/etc/environment.d").mkdir(exist_ok=True)
     Path("/etc/systemd/user").mkdir(exist_ok=True)
     atomic(Path("/etc/environment.d/90-orcaos.conf"), "PATH="+PATH+"\n")
