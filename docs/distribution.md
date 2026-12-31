@@ -125,6 +125,57 @@ named volume on the same engine.
 Keep the downloaded Docker archive too, or a backup: it reloads the image
 after a Docker prune.
 
+## Start a QCOW2 download from inside a container
+
+Use this when the Linux amd64 login can run Docker but cannot open KVM.
+Use a trusted local Linux amd64 image with Python 3.9+, OpenSSH client,
+QEMU for x86-64, `qemu-img`, OVMF and a passwd entry for UID 1000. Allow
+4 CPUs and 18 GiB free for Developer. On the host, start in the download
+folder with the verified kit unpacked in `kit/`, the QCOW2 and `SHA256SUMS`
+readable by UID 1000. The example uses a login with UID and GID 1000.
+Otherwise have the host owner prepare the private state directory for
+1000:1000. Substitute your image and SSH host alias below.
+
+Your workstation key authenticates only to the Docker host. The starter
+creates its own Ed25519 keypair in `/state/.orcaos-vm-lab/qemu/guest/`
+and enrolls its public key. It pins the host key from the private console
+in `known` there before opening SSH. Keep the whole state folder private.
+The commands use the saved key and pin, with no published ports or agent
+forwarding. The noninteractive example calls the kit's attachment helper
+because the starter itself requires a terminal.
+
+```sh
+# On the Docker host, outside Git, with the state directory outside the downloads.
+image=local/orcaos-qemu:latest
+state="$HOME/orcaos-dev-state"
+install -d -m 700 "$state"
+rev12=$(cut -c1-12 kit/REVISION)
+docker run --name orcaos-dev -it --init --stop-timeout 130 --log-driver none \
+  --user 1000:1000 --device /dev/kvm --group-add "$(stat -c %g /dev/kvm)" \
+  --network bridge --env HOME=/state --workdir /downloads/kit \
+  --mount "type=bind,src=$state,dst=/state" \
+  --mount "type=bind,src=$PWD,dst=/downloads,readonly" \
+  --entrypoint /downloads/kit/bin/orcaos-start "$image" \
+  --name lab --download "/downloads/orcaos-$rev12-amd64.qcow2"
+# Watch for "OrcaOS using KVM hardware acceleration" and "ORCAOS READY".
+# In the guest type exit. At "Waiting for shutdown or reboot", press Ctrl-P
+# then Ctrl-Q to detach and leave the VM running.
+
+# From the workstation, send commands to guest SSH over standard input/output.
+printf 'uname -m\norcaos doctor\n' | ssh -aT docker-host \
+  'docker exec -i --user 1000:1000 --workdir /downloads/kit orcaos-dev python3 -B -c "import sys; from pathlib import Path; from vm.downloads import direct_attach; sys.exit(direct_attach(Path(sys.argv[1])))" /state/.orcaos-vm-lab'
+
+# Reattach from the workstation. Use exit to leave it running again.
+ssh -at docker-host 'docker exec -it --user 1000:1000 orcaos-dev /downloads/kit/bin/orcaos-start --name lab'
+# To stop cleanly, run this inside the guest shell instead of exit.
+sudo poweroff
+# After the container stops, restart the same VM from the Docker host.
+docker start -ai orcaos-dev
+```
+
+If you replace the container, mount the same state at `/state` again.
+Keep the kit and download folder in place for the commands above.
+
 ## Back up and restore a VM
 
 Shut the VM down first with `sudo poweroff` in the guest. Then, on the host,
