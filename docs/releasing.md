@@ -187,13 +187,18 @@ fix it on `main`, then start again from step 1.
    only about building: users never run the x86-64 container under
    emulation.
 
-   A complete release has these nine files and no others:
+   Generate the guest tool-update manifest from the frozen commit's pins with
+   `tools/update-manifest "$lab/out/orcaos-tools.json"` (check it with
+   `tools/update-manifest --verify "$lab/out/orcaos-tools.json"`).
+
+   A complete release has these ten files and no others:
    - one kit, `orcaos-<rev12>-amd64.builder.tar.gz`;
+   - one tool update manifest, `orcaos-tools.json`;
    - for each of the bases `orcaos-<rev12>-amd64` (Developer) and
      `orcaos-<rev12>-amd64-minimal` (Minimal): `.qcow2`, `.iso`,
      `.docker.tar.gz` and `.runner-arm64.docker.tar.gz`.
 
-   Copy those nine files, and nothing else, into a private originals
+   Copy those ten files, and nothing else, into a private originals
    folder. Keep personal profiles, the private cache, receipts, keys and
    lab state out of it. The originals are never changed after this step.
 6. **Check the originals.** For each file, check the facts below. The
@@ -277,7 +282,7 @@ fix it on `main`, then start again from step 1.
      and `base matches True`. Do not compare `docker image inspect` sizes:
      Docker Desktop reports the compressed size for an image of another
      platform and the unpacked size for a native one.
-7. **Prepare the upload folder.** Copy the nine originals into a new,
+7. **Prepare the upload folder.** Copy the ten originals into a new,
    empty private staging folder. `tools/release-files` splits each ISO in
    the staging folder and removes the whole ISO there, so the originals
    stay in their own folder. Run `tools/release-files STAGING`. It refuses
@@ -297,7 +302,7 @@ fix it on `main`, then start again from step 1.
 
    This maintainer check takes the revision from the clone or kit (or
    `--revision REV`). It fails unless `SHA256SUMS` lists exactly the
-   files of that revision, which are the kit, both disks, the four Docker
+   files of that revision, which are the kit, `orcaos-tools.json`, both disks, the four Docker
    archives, each ISO's `.sha256` and its parts from `part-aa` on in order;
    every listed file is present and matches, so none is skipped; the parts
    of each ISO join to its `.sha256` digest; and the folder holds nothing

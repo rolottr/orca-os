@@ -129,17 +129,53 @@ dependencies follow signed indexes. Stop if a pin is unavailable.
 
 Every guest now boots with Internet access. For older connected installations see [Upgrade to a new version](#upgrade-to-a-new-version). A stopped checkpoint of a connected guest also restores its credentials and network identity. Revoke stale grants before booting a clone.
 
-Before a change, close other sessions. Shut down the guest from its private SSH shell. After first install use `bin/orcaos-vm detach-seed ID`. Make a stopped checkpoint with `bin/orcaos-vm snapshot ID --to previous`. Keep a separate backup of projects and grants.
+Before a change, close other managed terminals and desktops, and run updates from the private SSH shell. For major changes or before an update you want a host copy of, shut down the guest and take a host backup or checkpoint (`bin/orcaos-vm detach-seed ID` after first install, then `bin/orcaos-vm snapshot ID --to previous`, or the host backup steps in [distribution](docs/distribution.md)). Keep a separate backup of projects and grants.
 
-For reversible client changes obtain an independently reviewed resolved.json and SHA-256. Stage matching digest-named immutable blobs in /var/lib/orcaos/cache as guest root. Use `sudo orcaos update plan --manifest resolved.json --sha256 HASH` then `sudo orcaos update apply --manifest resolved.json --sha256 HASH --confirm HASH`. The reviewed hash is a trust input. A hash copied from an untrusted package cannot authenticate it. Only forward updates using the existing archive layout are eligible. For server schema, catalog or base changes use the release upgrade below. Every guest installs Ubuntu security updates automatically from the security pocket and never reboots by itself. See [security updates](docs/daily-use.md#security-updates) to see what was installed, run it by hand or turn it off. Keep a persistent VM rather than replacing it to get updates. `orcaos doctor` accepts packages newer than their pins and lists them under `updated_packages`. A missing package or one older than its pin still fails. `orcaos add`, `orcaos remove` and `orcaos rollback` keep packages that are newer than their pins. Rollback switches OrcaOS tool generations only and never changes APT packages.
+### Updating coding clients, Orca Server and Developer tools
 
-Use a regular UTF-8 JSON file of at most 1 MiB with unique keys and integer numeric fields. Plan and apply each read one snapshot, verify its exact bytes against the supplied SHA-256 and parse those same bytes. Even a whitespace change between commands requires a new digest. Independently verify the publisher and withdrawal status before approving an update. The CLI does not authenticate a signature.
+Coding clients run with their own self-updaters turned off, and tool updates never run automatically. Ubuntu security updates still install automatically from the security pocket and never reboot by themselves (see [security updates](docs/daily-use.md#security-updates)).
 
-The update proposal carries the current lock as its base and the requested vendor entries. On success the active receipt stores the reviewed overrides and a recomputed lock. Profile export includes the effective vendor catalog. Subsequent changes keep those pins. Only the current and previous verified generation are kept. Close all managed terminals and desktops from inside them, then run changes from the private SSH shell.
+To see which installed tools have a newer version on the release channel, run without sudo:
 
-After a failure inspect `orcaos doctor`, /var/lib/orcaos/journal and `sudo dpkg --audit`. An offline preflight refreshes the private package index and simulates the change. A refusal before a new transaction leaves the active generation in place. If no change is pending, correct the cause and retry the original operation.
+```bash
+orcaos update check
+```
 
-Resume a known, verified incomplete transaction with `sudo orcaos update resume`. A failed resume preserves the pending intent. A reversible generation may be selected with `sudo orcaos rollback GENERATION`. Restoring an interrupted T3 removal can restart its managed service. Other listeners still block startup. The rescue CLI is independent of the current symlink. Neither action rewinds home or package history.
+`orcaos doctor` also reports available tool updates in one informational line under `tool_updates` without marking the guest unhealthy.
+
+To download, verify and install every newer tool in one step, run:
+
+```bash
+sudo orcaos update tools
+```
+
+Use `--dry-run` to preview without changing the guest, or `--json` for machine-readable output. The command fetches `orcaos-tools.json` and `SHA256SUMS` from the configured channel (and `SHA256SUMS.sig` whenever `release/allowed_signers` holds a release key; unsigned alpha releases verify `orcaos-tools.json` against `SHA256SUMS` and say so, and `--sha256 HASH` can pin an expected manifest digest). It prints what will change, takes the same writer lock as `orcaos add`, `remove`, `rollback`, `snapshot` and automatic Ubuntu security updates, downloads each newer archive over HTTPS into `/var/lib/orcaos/cache`, verifies its exact size and SHA-256, unpacks it into a new generation under `/opt/orcaos`, checks each executable's SHA-256 and ELF ABI, switches `/opt/orcaos/current`, and checks each updated tool's `--version`. When only coding clients or Developer tools change, Orca Server is not restarted and open client sessions keep running on the previous version; start a new session to use the updated tools. When Orca Server itself changes, managed terminals and desktops must be closed first so Orca Server can restart and refresh bundled Orca skills.
+
+Only forward updates for tools already selected by this guest's profile are applied: Claude Code, Codex, Antigravity, Grok, OpenCode and Orca Server on both profiles, plus Bun, Node.js, pnpm and uv when selected. The previous generation stays untouched until the new one passes every check, so a failed download, digest mismatch, bad binary or server health failure leaves the working tools in place. On success the active state records the overrides and recomputed lock, and `orcaos profile export` includes the effective vendor catalog. Only the current and previous verified generations are kept.
+
+If an update is interrupted, run `sudo orcaos update tools` again or `sudo orcaos update resume`: verified archives already in `/var/lib/orcaos/cache` are reused, partial downloads in staging are cleaned up, and a pending tool update completes cleanly. To return to the previous tool generation after an update or interruption, run `sudo orcaos rollback GENERATION` with the previous 32-character generation ID (printed by `sudo orcaos update tools` and stored in `/var/lib/orcaos/previous`). Rollback switches OrcaOS tool generations only and leaves Ubuntu packages and home directories untouched.
+
+The default channel is the latest non-draft GitHub release of `rolottr/orca-os` (including prereleases while OrcaOS is in alpha). To inspect or point a guest at a private HTTPS mirror hosting `orcaos-tools.json`, `SHA256SUMS` and optional `SHA256SUMS.sig`:
+
+```bash
+orcaos update channel
+sudo orcaos update channel --url https://mirror.example.com/orcaos/current/
+sudo orcaos update channel --reset
+```
+
+The setting is stored in `/etc/orcaos/channel.json`. `--channel URL` also overrides the channel for a single `check` or `tools` run.
+
+### Manual manifest route (fallback)
+
+If you prefer not to fetch from a channel, you can still stage reviewed blobs manually: obtain an independently reviewed `resolved.json` (a regular UTF-8 JSON file of at most 1 MiB with unique keys and integer numeric fields, carrying the current lock as base) and its SHA-256, stage matching digest-named files in `/var/lib/orcaos/cache` as guest root, then run `sudo orcaos update plan --manifest resolved.json --sha256 HASH` followed by `sudo orcaos update apply --manifest resolved.json --sha256 HASH --confirm HASH`. Plan and apply each read one snapshot and verify its exact bytes against the supplied SHA-256 before parsing. Verify the publisher and digest independently. Only forward updates using the existing archive layout are eligible. For base OS, catalog or server schema changes, follow [Upgrade to a new version](#upgrade-to-a-new-version).
+
+### Packages and recovery
+
+Keep a persistent VM rather than replacing it to get updates. `orcaos doctor` accepts Ubuntu packages newer than their pins and lists them under `updated_packages`; a missing package or one older than its pin still fails. `orcaos add`, `orcaos remove` and `orcaos rollback` keep packages that are newer than their pins.
+
+After a failure inspect `orcaos doctor`, `/var/lib/orcaos/journal` and `sudo dpkg --audit`. An offline preflight refreshes the private package index and simulates package changes. A refusal before a new transaction leaves the active generation in place. If no change is pending, correct the cause and retry the original operation.
+
+Resume a known, verified incomplete transaction with `sudo orcaos update resume`. A failed resume preserves the pending intent. A reversible generation may be selected with `sudo orcaos rollback GENERATION`. Restoring an interrupted T3 removal can restart its managed service; other listeners still block startup. The rescue CLI is independent of the current symlink. Neither action rewinds home or package history.
 
 If package or data compatibility is uncertain, disconnect management and restore to a fresh VM ID with `bin/orcaos-vm restore previous --to recovered`. This clones the disk, EFI and public SSH records. The private key stays outside the checkpoint. Reconnect with `bin/orcaos-vm ssh recovered --identity "$ORCAOS_HOME/ID/identity"` using the original VM ID or the corresponding external key path. Preserve the newer disk, reconcile user data and revoke revived grants before starting the restored guest. Never run two copies sharing identity on a management network. Discard a damaged synthetic guest if initial setup failed.
 
