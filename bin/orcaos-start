@@ -35,11 +35,17 @@ CREATION_FILES = ("identity", "identity.pub")
 DOCKER_STOP_TIMEOUT = STOP_TIMEOUT + 30
 
 
-def check_resources(docker, platform, image, state, cores, limit):
+def check_engine(docker, cores, limit):
     total, cpus = map(int, output(*docker, "info", "--format", "{{.MemTotal}} {{.NCPU}}").split())
     if total < (limit + 1) * GIB or cpus < cores:
         sys.exit(f"This guest needs a Linux Docker engine with at least {cores} CPUs and "
                  f"{limit + 1} GiB of RAM. Check Docker's resource settings.")
+    return total
+
+
+def check_resources(docker, platform, image, state, cores, limit, total=None):
+    if total is None:
+        total = check_engine(docker, cores, limit)
 
     # On Docker Desktop the Linux engine and the host have different memory budgets.
     with tempfile.TemporaryDirectory(dir=state) as config:
@@ -185,10 +191,11 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         journal = backup.Journal(state, CREATING)
         journal.save()
         if download is not None:
+            cores, memory = GUEST_SIZES[download["info"]["preset"]]
+            total = check_engine(docker, cores, memory + QEMU_OVERHEAD_GIB)
             image, source = downloads.load(docker, download["path"], download["info"], platform, download["sums"],
                                            staging=state, journal=journal)
             kind = "download"
-            cores, memory = GUEST_SIZES[source["preset"]]
         else:
             if requested is None:
                 build = version(profile or selection("developer"), platform)
@@ -198,10 +205,11 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
                 requested = receipt(path, platform, build["profile"], source=False)
             # A new VM still needs the clean checkout that matches the build.
             same_source(requested, profile)
+            cores, memory = guest_size(requested["build"]["profile"])
+            total = check_engine(docker, cores, memory + QEMU_OVERHEAD_GIB)
             image = load(docker, path, requested)
             kind, source = "prebuilt", requested
-            cores, memory = guest_size(requested["build"]["profile"])
-        check_resources(docker, platform, image, state, cores, memory + QEMU_OVERHEAD_GIB)
+        check_resources(docker, platform, image, state, cores, memory + QEMU_OVERHEAD_GIB, total)
         # A retry of the same image reuses the tag the interrupted start made for it.
         machine = (retried["tag"][len("orcaos-"):] if retried and retried.get("tag") and retried.get("image") == image
                    else str(uuid.uuid4()))
@@ -260,7 +268,7 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         options = []
     limit = memory + QEMU_OVERHEAD_GIB
     require(saved == expected and IMAGE_ID.fullmatch(image), recover)
-    reload_image(docker, platform, name, saved, download, state, path)
+    reload_image(docker, platform, name, saved, download, state, cores, limit, path)
     if "prebuilt" in saved:
         # After a reload, so a pruned image is brought back before it is checked.
         verify_image(docker, saved["prebuilt"], image)
@@ -307,7 +315,7 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
                                f"--cpus={cores}", "-e", f"ORCAOS_GUEST=resume:{machine}", image, *options], state)
 
 
-def reload_image(docker, platform, name, saved, download, state, image_dir=None):
+def reload_image(docker, platform, name, saved, download, state, cores, limit, image_dir=None):
     """Bring back a VM's image after a prune, from the same verified source. The volume is unchanged.
 
     A download is checked against the name and digest the VM recorded, so an
@@ -325,9 +333,11 @@ def reload_image(docker, platform, name, saved, download, state, image_dir=None)
     print("The Docker image of this VM is missing, for example after docker image prune -a. "
           "Your work is in the VM's volume, which is unchanged. Reloading the image.", flush=True)
     if "download" in saved and download is not None:
+        check_engine(docker, cores, limit)
         loaded, _ = downloads.load(docker, download["path"], download["info"], platform, download["sums"],
                                    staging=state, receipt=saved["download"])
     elif "prebuilt" in saved and (image_dir or location(saved["prebuilt"]["build"])).is_dir():
+        check_engine(docker, cores, limit)
         folder = image_dir or location(saved["prebuilt"]["build"])
         require(receipt(folder, platform, source=False) == saved["prebuilt"],
                 f"{folder} holds another build than this VM's.")

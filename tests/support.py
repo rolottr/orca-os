@@ -166,7 +166,7 @@ if args[:2] == ["image", "rm"]:
 if args[:2] == ["version", "--format"]:
     done(state["platform"])
 if args[0] == "info":
-    done(str(64 << 30)+" 8")
+    done(state.get("resources", str(64 << 30)+" 8"))
 if args[:2] == ["volume", "create"]:
     # Like Docker, an existing volume of the same name is returned unchanged.
     if args[-1] not in state["volumes"]:

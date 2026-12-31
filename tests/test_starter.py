@@ -102,6 +102,15 @@ class Downloads(unittest.TestCase):
     def test_minimal_qcow2(self):
         self.check_qcow2("minimal")
 
+    def test_small_engine_is_refused_before_reading_the_archive(self):
+        starter, file, _ = self.fixture("minimal", "linux/amd64")
+        file.unlink()
+        for resources in (f"{8 << 30} 8", f"{64 << 30} 1"):
+            starter.docker.edit(lambda data: data.update(resources=resources))
+            code, out = starter.run("--download", str(file))
+            self.assertNotEqual(code, 0)
+            self.assertIn("Docker's resource settings", out)
+
     def test_wrong_engine_is_refused_before_import(self):
         starter, file, _ = self.fixture("minimal", "linux/arm64")
         data = starter.docker.data()
