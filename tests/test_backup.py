@@ -426,7 +426,7 @@ class InterruptedFirstStart(VMs):
         return self.STOPS[step]
 
     def start_over(self):
-        shutil.rmtree(self.state)
+        shutil.rmtree(self.state, ignore_errors=True)
         self.docker.edit(lambda d: (d["volumes"].clear(), d["contents"].clear(), d["containers"].clear(),
                                     d["runs"].clear(), [d["images"].pop(t) for t in list(d["images"])
                                                         if t.startswith("orcaos-")]))
@@ -435,24 +435,27 @@ class InterruptedFirstStart(VMs):
         args = ("--download", str(self.release/DOCKER))
         for step in self.STOPS:
             with self.subTest(step):
-                code, out = self.starter.run(*args, prelude=self.stop_after(step))
-                self.assertEqual(code, 91, out)
-                self.assertFalse((self.state/"guest.json").exists())
-                left = sorted(p.name for p in self.state.iterdir())
-                out = self.ok(*args)
-                aside = set_aside(self.state)
-                self.assertIn(f"They are now in {aside}, unchanged. Nothing was deleted.", " ".join(out.split()))
-                # Everything the interrupted start left, and only that, was set aside.
-                self.assertEqual(sorted(p.name for p in aside.iterdir()), left)
-                self.assertEqual(aside.stat().st_mode & 0o777, 0o700)
-                self.assertEqual(sorted(p.name for p in self.state.iterdir()),
-                                 sorted(["guest.json", "identity", "identity.pub", "known", aside.name]))
-                machine = json.loads((self.state/"guest.json").read_text())["machine"]
-                # One tag: a tag the interrupted start made for the same image is reused.
-                tags = sorted(t for t in self.docker.data()["images"] if t.startswith("orcaos-"))
-                self.assertEqual(tags, ["orcaos-"+machine])
-                self.assertEqual(len(self.docker.data()["runs"]), 1)
-                self.start_over()
+                try:
+                    code, out = self.starter.run(*args, prelude=self.stop_after(step))
+                    self.assertEqual(code, 91, out)
+                    self.assertFalse((self.state/"guest.json").exists())
+                    left = sorted(p.name for p in self.state.iterdir())
+                    out = self.ok(*args)
+                    aside = set_aside(self.state)
+                    self.assertIn(f"They are now in {aside}, unchanged. Nothing was deleted.", " ".join(out.split()))
+                    # Everything the interrupted start left, and only that, was set aside.
+                    self.assertEqual(sorted(p.name for p in aside.iterdir()), left)
+                    self.assertEqual(aside.stat().st_mode & 0o777, 0o700)
+                    self.assertEqual(sorted(p.name for p in self.state.iterdir()),
+                                     sorted(["guest.json", "identity", "identity.pub", "known", aside.name]))
+                    machine = json.loads((self.state/"guest.json").read_text())["machine"]
+                    # One tag: a tag the interrupted start made for the same image is reused.
+                    tags = sorted(t for t in self.docker.data()["images"] if t.startswith("orcaos-"))
+                    self.assertEqual(tags, ["orcaos-"+machine])
+                    self.assertEqual(len(self.docker.data()["runs"]), 1)
+                finally:
+                    # The next step starts from an empty folder, also after a failed one.
+                    self.start_over()
 
     def test_a_start_that_fails_cleanly_leaves_nothing_to_set_aside(self):
         damaged = self.root/"damaged"

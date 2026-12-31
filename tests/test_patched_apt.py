@@ -32,11 +32,18 @@ class PatchedSystem(unittest.TestCase):
         self.addCleanup(work.cleanup)
         self.root = Path(work.name)
         self.arch = sp.check_output(["dpkg", "--print-architecture"], text=True).strip()
-        for name in ("src/locks/"+self.arch, "state", "cache", "admin/info", "admin/updates", "debs"):
+        for name in ("src/locks/"+self.arch, "state", "cache", "admin/info", "admin/updates", "debs",
+                     "etc/apt.conf.d", "etc/preferences.d"):
             (self.root/name).mkdir(parents=True)
         (self.root/"admin/status").write_text("")
         config = self.root/"apt.conf"
+        # APT reads this file first, then the configuration and preferences named here, so
+        # the host's own, such as APT::Get::Assume-Yes on CI runners, never apply.
         config.write_text(textwrap.dedent(f"""\
+            Dir::Etc::main "{self.root}/etc/apt.conf";
+            Dir::Etc::parts "{self.root}/etc/apt.conf.d";
+            Dir::Etc::preferences "{self.root}/etc/preferences";
+            Dir::Etc::preferencesparts "{self.root}/etc/preferences.d";
             Dir::State::status "{self.root}/admin/status";
             Dir::Log "{self.root}/state";
             Debug::NoLocking "true";

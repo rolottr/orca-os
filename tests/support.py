@@ -223,6 +223,13 @@ if args[0] == "run" and "--entrypoint" in args and args[args.index("--entrypoint
     done()
 if args[0] == "run":
     joined = " ".join(args)
+    if "--entrypoint=/usr/bin/python3" in args and "/dev/kvm" in args[-1]:
+        # bin/orcaos-start probes KVM on an x86-64 Linux host that has /dev/kvm. This
+        # engine answers like one that cannot open it, unless a test sets "kvm".
+        state.setdefault("kvm_probes", []).append(args)
+        if state.get("kvm") and "--device=/dev/kvm" in args:
+            done(state["kvm"])
+        done(code=1, error="Traceback (most recent call last):\nPermissionError: [Errno 13] Permission denied: '/dev/kvm'")
     if "--entrypoint=/usr/bin/grep" in args:
         done(f"MemTotal: {(64 << 30) >> 10} kB\nMemAvailable: {(60 << 30) >> 10} kB")
     match = re.search(r"ORCAOS_GUEST=prepare:(\S+)", joined)

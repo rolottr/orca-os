@@ -251,3 +251,28 @@ class Acceleration(unittest.TestCase):
         with patch.object(starter.sp, "run") as run:
             self.assertEqual(starter.kvm_options(["docker"], "linux/arm64", "img", Path("/tmp")), [])
             run.assert_not_called()
+
+    def test_docker_kvm_probe_on_an_x86_64_linux_host(self):
+        """The branch that runs on an x86-64 Linux host with /dev/kvm, checked on any host."""
+        starter = load_script("orcaos-start")
+        real_exists, real_stat = os.path.exists, os.stat
+        device = os.stat_result((0o20666, 0, 0, 1, 0, 108, 0, 0, 0, 0))
+        options = ["--device=/dev/kvm", "--group-add=108"]
+        with tempfile.TemporaryDirectory() as state:
+            for code, out, expected in ((0, "12\n", options), (1, "", []), (0, "0\n", [])):
+                with self.subTest(code=code, out=out), \
+                        patch.object(starter.sys, "platform", "linux"), \
+                        patch.object(starter.os.path, "exists", lambda p: p == "/dev/kvm" or real_exists(p)), \
+                        patch.object(starter.os, "stat",
+                                     lambda p, *a, **k: device if p == "/dev/kvm" else real_stat(p, *a, **k)), \
+                        patch.object(starter.sp, "run",
+                                     return_value=starter.sp.CompletedProcess([], code, out, "")) as run:
+                    self.assertEqual(starter.kvm_options(["docker"], "linux/amd64", "img", Path(state)), expected)
+                    probe, = run.call_args.args
+                    self.assertEqual(probe[:2], ["docker", "--config"])
+                    for flag in ("--pull=never", "--network=none", "--cap-drop=ALL", "--read-only", *options,
+                                 "--entrypoint=/usr/bin/python3"):
+                        self.assertIn(flag, probe)
+                    self.assertEqual(probe[-4:], ["img", "-I", "-c", starter.KVM_PROBE])
+            # The probe's private Docker config folder is gone.
+            self.assertEqual(os.listdir(state), [])
