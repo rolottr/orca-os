@@ -153,7 +153,7 @@ Run `orcaos desktop windows` first. Use the ID from the first line as `TARGET` i
 | `drag TARGET 120 80 300 90` | `drag(target, x1, y1, x2, y2)` | Drag with the left button. |
 | `cancel` | `cancel()` | Stop typing and invalidate queued input. |
 
-Press Escape in the viewer or use `key TARGET Escape` to interrupt typing. MCP clients can also send `notifications/cancelled` with the request ID. A short batch of keystrokes may already be in flight. After a stop or display replacement, inspect the screen and run `windows` again for a fresh target. Avoid typing secrets into command arguments or recorded sessions.
+Press Escape in the viewer or use `key TARGET Escape` to interrupt typing. `key TARGET Escape` always resets the input target, even when nothing is being typed, and says so; run `windows` again before the next action. MCP clients can also send `notifications/cancelled` with the request ID. A short batch of keystrokes may already be in flight. After a stop or display replacement, inspect the screen and run `windows` again for a fresh target. Avoid typing secrets into command arguments or recorded sessions.
 
 `sudo orcaos add browser` enables Chrome for Testing through `orcaos-browser script.cjs`. Use `const open = require(process.env.ORCAOS_BROWSER)` and pass a private profile directory to open. Use the desktop exec command for headed runs. No browser sandbox override is supported.
 

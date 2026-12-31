@@ -183,7 +183,8 @@ def display():
     try:
         procs.append(sp.Popen(["Xtigervnc",number,"-geometry","1440x900","-depth","24",
             "-localhost","yes","-nolisten","tcp","-auth",d/"auth","-SecurityTypes","VncAuth",
-            "-PasswordFile",d/"rfb","-AcceptCutText=0","-SendCutText=0","-AlwaysShared=0"]))
+            "-PasswordFile",d/"rfb","-AcceptCutText=0","-SendCutText=0","-AlwaysShared=0",
+            "-AcceptSetDesktopSize=0"]))
         for _ in range(900):
             if sp.run(["xdpyinfo"],capture_output=True).returncode == 0:
                 break

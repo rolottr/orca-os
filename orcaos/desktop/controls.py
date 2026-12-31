@@ -187,4 +187,6 @@ def perform(lease, name, args, cancelled=None):
         else:
             pointer(run,name,args)
         check()
+        if name=="key" and args["keys"].lower()=="escape":
+            return "ok. Escape also reset the input target. Run windows again."
         return "ok"
