@@ -38,7 +38,8 @@ MESSAGES = {
               "Free space in the guest, for example remove unused projects or Docker images, then retry."),
     "CHECKPOINT-REQUIRED": ("Package state or Orca Server data compatibility prevents safe recovery in place.", BACKUP),
     "RESUME-OR-ROLLBACK": ("An earlier change was interrupted.",
-                           "Run sudo orcaos update resume to finish it, or sudo orcaos rollback to undo it."),
+                           "Run sudo orcaos update resume to finish it, or sudo orcaos rollback ID to undo it. Saved versions "
+                           "are the *.json files named by ID in /var/lib/orcaos."),
     "RESUME-LOCK": ("The interrupted change was planned from other OrcaOS catalog or lock files than "
                     "the ones in /opt/orcaos now, so resuming it would install a different plan.",
                     "Do not edit /opt/orcaos. Put back the OrcaOS files of the release that started the change, "
@@ -178,16 +179,25 @@ MESSAGES = {
     "MANAGEMENT-ADDRESS": ("The guest management address is not the expected one.", "Start the VM with the command in the docs."),
     "PASSWORD-NOT-LOCKED": ("An account has a usable password. OrcaOS only allows SSH keys.",
                             "Start a fresh guest. Do not set passwords in the guest."),
-    "SSH-SOCKET": ("The SSH service is not listening as expected.", "Run sudo systemctl status ssh.socket. "+DOCTOR),
+    "SSH-SOCKET": ("The SSH service is not listening as expected.", "Run sudo systemctl status orcaos-ssh.socket. "+DOCTOR),
     "SSH-GENERATOR": ("The SSH socket setup is not the one OrcaOS installs.", DOCTOR),
     # Optional modules.
     "DOCKER-DELEGATION-REBOOT": ("Docker needs a reboot so the user manager gets cgroup delegation.",
                                  "Reboot the guest, then run sudo orcaos update resume."),
     "DOCKER-CGROUP": ("Rootless Docker cannot use cgroup v2 in this guest.", "Reboot the guest and retry. "+DOCTOR),
-    "DOCKER-ROOTLESS": ("Rootless Docker did not start.", "Run systemctl --user status docker as the operator. "+DOCTOR),
+    "DOCKER-ROOTLESS": ("Rootless Docker did not start.", "Run systemctl --user status orcaos-docker.service as the operator. "+DOCTOR),
     "DOCKER-SUBIDS": ("The operator account lacks subordinate user IDs for rootless Docker.", REPORT),
     "BROWSER-USERNS": ("The browser sandbox cannot use user namespaces.", DOCTOR),
     "BROWSER-APPARMOR": ("The browser AppArmor profile is missing.", "Run sudo orcaos update resume. "+DOCTOR),
+    "CLOSE-MANAGED-TERMINALS": ("Orca managed terminals are still open, so this command cannot run.",
+                                "Close them (orca-ide terminal list shows them), then retry from the private SSH shell."),
+    "STOP-DESKTOPS": ("A desktop is still running, so this command cannot run.",
+                      "Run orcaos desktop stop in the terminal that started it, then retry."),
+    "RPC-UNREACHABLE": ("Orca Server did not answer on guest loopback.", "Wait a minute and retry. "+DOCTOR),
+    "ENABLE-DESKTOP": ("The desktop module is not installed.", "Run sudo orcaos add desktop first."),
+    "MANAGED-PTY-ONLY": ("Desktop commands run only in an Orca managed terminal.",
+                         "Run the command from an Orca terminal in this guest, not from a plain SSH shell."),
+    "NO-LEASE": ("This terminal has no desktop yet.", "Run orcaos desktop start in this terminal first."),
     "T3-PORT-IN-USE": ("Port 3773, which T3 Code needs, is already in use.",
                        "Stop the program using it (ss -lntp sport = :3773), then retry."),
     # Tailscale.
