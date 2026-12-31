@@ -74,9 +74,14 @@ ExecStart=/usr/bin/python3 -I {HOOK} daily {mode}
 """
 
 
-NOTICE = """# OrcaOS: say when installed security updates need a restart.
+PAUSED = ("An OrcaOS change is unfinished, so Ubuntu security updates are paused until it finishes. "
+          "Finish it with: sudo orcaos update resume")
+NOTICE = f"""# OrcaOS: say when installed security updates need a restart, or are paused.
 if [ -s /run/orcaos/restart-required ] || [ -e /run/reboot-required ]; then
     echo "OrcaOS: security updates were installed that need a restart. Save your work, then run: sudo reboot"
+fi
+if [ -e {PENDING} ]; then
+    echo "OrcaOS: {PAUSED}"
 fi
 """
 

@@ -246,6 +246,8 @@ def doctor():
     report["healthy"] = all(v=="ok" for k,v in checks.items() if not (k=="managed_sudo" and v=="unchecked"))
     if any(v != "ok" for v in connectivity.values()):
         report["repair"]="Check guest DHCP, DNS, UTC time and verified HTTPS, then rerun doctor"
+    elif checks.get("pending")!="ok":
+        report["repair"]=updates.PAUSED
     elif checks["unit"]!="ok" or checks["rpc_loopback"]!="ok":
         report["repair"]=("Check systemctl --user status orcaos-server.service and the redacted server log "
                           "~/.local/state/orcaos/server.log, then rerun doctor")
