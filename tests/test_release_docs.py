@@ -132,5 +132,38 @@ class Allowlists(unittest.TestCase):
         self.assertEqual({entry for entry in export if entry.startswith("tools/")}, tools)
 
 
+class ReleaseWorkflow(unittest.TestCase):
+    def test_release_workflow_trigger_permissions_pins_and_draft_safety(self):
+        workflow = ROOT/".github/workflows/release.yml"
+        if not workflow.is_file():
+            self.skipTest(".github/workflows/release.yml is not in the exported kit")
+        text = workflow.read_text()
+        # Triggered only by workflow_dispatch, never push/pull_request/tag.
+        on_block = text[text.index("\non:\n"):text.index("\npermissions:\n")]
+        self.assertIn("workflow_dispatch:", on_block)
+        for forbidden in ("push:", "pull_request:", "pull_request_target:", "tags:"):
+            self.assertNotIn(forbidden, on_block)
+        # Top-level permissions are read-only; write permissions appear only on draft-release.
+        perms = re.findall(r"^\s*contents:\s*(\w+)", text, re.M)
+        self.assertEqual(perms, ["read", "write"])
+        before_draft = text[:text.index("\n  draft-release:\n")]
+        self.assertNotIn("contents: write", before_draft)
+        self.assertNotIn("attestations: write", before_draft)
+        # Every third-party action is pinned by full 40-hex commit SHA.
+        uses = re.findall(r"uses:\s*([^\s#]+)", text)
+        self.assertGreaterEqual(len(uses), 5)
+        for ref in uses:
+            self.assertRegex(ref, r"@[0-9a-f]{40}\Z", ref)
+        # Draft prerelease only, with provenance attestation, tag-existence guard,
+        # and verified upload list checked against vm.release and uploaded assets.
+        self.assertIn("actions/attest-build-provenance@", text)
+        self.assertIn("--draft", text)
+        self.assertIn("--prerelease", text)
+        self.assertIn("git/ref/tags/", text)
+        self.assertIn("release.release_uploads(", text)
+        self.assertIn("verified-files.txt", text)
+        self.assertIn("uploaded-files.txt", text)
+
+
 if __name__ == "__main__":
     unittest.main()

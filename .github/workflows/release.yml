@@ -1,0 +1,820 @@
+# Build OrcaOS release files reproducibly and prepare a draft prerelease.
+#
+# Triggered only by hand (workflow_dispatch) on a frozen commit whose
+# release/VERSION matches the requested version. It never runs on a pull
+# request or tag push, never moves or deletes a tag, and never publishes on
+# its own: a maintainer reviews and publishes the draft.
+#
+# Third-party actions are pinned by full commit SHA; the comment names the
+# release it came from. Only the final draft-release job requests write
+# permissions; every earlier job runs with contents: read.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version to build (must match release/VERSION, e.g. 0.0.1b)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare and export kit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      rev: ${{ steps.freeze.outputs.rev }}
+      rev12: ${{ steps.freeze.outputs.rev12 }}
+      version: ${{ steps.freeze.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Validate version and freeze commit
+        id: freeze
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-z]?$ ]]; then
+            echo "Invalid version format: $RELEASE_VERSION" >&2
+            exit 1
+          fi
+          repo_version=$(cat release/VERSION)
+          if [ "$RELEASE_VERSION" != "$repo_version" ]; then
+            echo "Input version ($RELEASE_VERSION) does not match release/VERSION ($repo_version)" >&2
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "Checkout is not clean" >&2
+            exit 1
+          fi
+          python3 -B -m unittest tests.test_release_docs -v
+          rev=$(git rev-parse --verify HEAD)
+          rev12=${rev:0:12}
+          {
+            echo "rev=$rev"
+            echo "rev12=$rev12"
+            echo "version=$RELEASE_VERSION"
+          } >> "$GITHUB_OUTPUT"
+      - name: Export twice, compare bytes, and test inside the extracted kit
+        env:
+          REV: ${{ steps.freeze.outputs.rev }}
+          REV12: ${{ steps.freeze.outputs.rev12 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          kit="orcaos-${REV12}-amd64.builder.tar.gz"
+          mkdir -m 700 "$RUNNER_TEMP/one" "$RUNNER_TEMP/two"
+          tools/export "$RUNNER_TEMP/one/$kit"
+          sleep 2
+          git ls-files -z | xargs -0 touch
+          git status --porcelain --untracked-files=no | (! grep .)
+          umask 022
+          tools/export "$RUNNER_TEMP/two/$kit"
+          cmp "$RUNNER_TEMP/one/$kit" "$RUNNER_TEMP/two/$kit"
+          umask 077
+          mkdir -m 700 "$RUNNER_TEMP/kit"
+          tar -xzf "$RUNNER_TEMP/one/$kit" -C "$RUNNER_TEMP/kit"
+          test "$(cat "$RUNNER_TEMP/kit/REVISION")" = "$REV"
+          test ! -e "$RUNNER_TEMP/kit/.git"
+          (
+            cd "$RUNNER_TEMP/kit"
+            python3 -B -m unittest discover -t . -s tests -v
+            python3 -IB bin/orcaos plan --arch amd64 --profile profiles/developer.json
+            python3 -IB bin/orcaos plan --arch amd64 --profile profiles/minimal.json
+          )
+      - name: Upload installer kit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kit-amd64
+          path: ${{ runner.temp }}/one/orcaos-${{ steps.freeze.outputs.rev12 }}-amd64.builder.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  check-pins:
+    name: Check pins (${{ matrix.arch }})
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: true
+      matrix:
+        # Architecture parameter: amd64 only until arm64 release builds land.
+        arch: [amd64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.rev }}
+          persist-credentials: false
+      - name: Check pinned downloads for the frozen commit
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: python3 -B tools/check-pins --arch "$ARCH" --jobs 4
+
+  build-profile:
+    name: Build ${{ matrix.preset }} (${{ matrix.arch }})
+    needs: [prepare, check-pins]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64]
+        preset: [developer, minimal]
+    steps:
+      - name: Free runner disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / "$RUNNER_TEMP"
+      - name: Download installer kit
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kit-${{ matrix.arch }}
+          path: ${{ runner.temp }}/kit-archive
+      - name: Build QCOW2, ISO, and native Docker archive
+        env:
+          REV: ${{ needs.prepare.outputs.rev }}
+          REV12: ${{ needs.prepare.outputs.rev12 }}
+          ARCH: ${{ matrix.arch }}
+          PRESET: ${{ matrix.preset }}
+        run: |
+          set -euo pipefail
+          umask 077
+          lab="$RUNNER_TEMP/lab"
+          mkdir -m 700 "$lab"
+          mkdir -m 700 "$lab/src" "$lab/out" "$lab/inputs" "$lab/context"
+          kit="orcaos-${REV12}-${ARCH}.builder.tar.gz"
+          tar -xzf "$RUNNER_TEMP/kit-archive/$kit" -C "$lab/src"
+          cd "$lab/src"
+          test "$(cat REVISION)" = "$REV"
+
+          platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
+          test "$platform" = "linux/$ARCH"
+          names=$(python3 -B -m vm.release names "$REV" "$PRESET" "$platform")
+          read -r name _ archive tag <<< "$names"
+
+          docker build --platform "$platform" --iidfile "$lab/tool.id" - < vm/runner.Dockerfile
+          tool=$(cat "$lab/tool.id")
+          box=(docker run --rm --platform "$platform" --pull=never --cap-drop ALL
+               --security-opt no-new-privileges --user "$(id -u):$(id -g)"
+               -v "$lab/src:/src:ro")
+          fetch() {
+            "${box[@]}" -v "$lab/inputs:/inputs" "$tool" python3 -m vm.distribute "$@"
+          }
+          offline() {
+            "${box[@]}" --network none -v "$lab/inputs:/inputs:ro" -v "$lab/out:/out" "$tool" "$@"
+          }
+
+          fetch download
+          offline cat /usr/share/orcaos-tools.tsv > "$lab/packages.tsv"
+          offline python3 -m vm.distribute iso --profile "profiles/$PRESET.json"
+          offline python3 -m vm.distribute disk --profile "profiles/$PRESET.json"
+          offline qemu-img check -f qcow2 "/out/$name.qcow2"
+          # Free the source Ubuntu media once ISO and disk assembly are complete.
+          rm -rf "$lab/inputs"
+
+          cp vm/launch.py vm/keys.py vm/diskcheck.py "$lab/context/"
+          cp "$lab/out/$name.qcow2" "$lab/context/base.qcow2"
+          cat vm/runner.Dockerfile vm/runtime.Dockerfile | \
+            docker build --provenance=false --platform "$platform" -t "$tag" -f - "$lab/context"
+          docker save "$tag" | gzip -n > "$lab/out/$archive"
+          docker rmi "$tag" >/dev/null
+          rm -rf "$lab/context"
+      - name: Check QCOW2, ISO, and native Docker archive originals
+        env:
+          REV: ${{ needs.prepare.outputs.rev }}
+          ARCH: ${{ matrix.arch }}
+          PRESET: ${{ matrix.preset }}
+        run: |
+          set -euo pipefail
+          umask 077
+          lab="$RUNNER_TEMP/lab"
+          cd "$lab/src"
+          platform="linux/$ARCH"
+          names=$(python3 -B -m vm.release names "$REV" "$PRESET" "$platform")
+          read -r name _ archive tag <<< "$names"
+          tool=$(cat "$lab/tool.id")
+          check=(docker run --rm -i --platform "$platform" --network none --pull=never
+                 --cap-drop ALL --security-opt no-new-privileges
+                 --user "$(id -u):$(id -g)" -v "$lab/out:/out:ro" "$tool")
+
+          expected_snap=$(python3 -B - "$PRESET" <<'PY'
+          import json, sys
+          from pathlib import Path
+          from vm.launch import size_mark
+          print(size_mark(json.loads(Path(f"profiles/{sys.argv[1]}.json").read_text())))
+          PY
+          )
+
+          "${check[@]}" qemu-img check -f qcow2 "/out/$name.qcow2"
+          "${check[@]}" python3 - "$name" "$expected_snap" <<'PY'
+          import json, subprocess as sp, sys
+          name, expected = sys.argv[1:]
+          info = json.loads(sp.check_output(
+              ["qemu-img", "info", "-U", "-f", "qcow2", "--output=json", f"/out/{name}.qcow2"],
+              text=True,
+          ))
+          snaps = [s.get("name") for s in info.get("snapshots", ())]
+          assert snaps == [expected], f"Expected snapshot {[expected]}, got {snaps}"
+          PY
+
+          "${check[@]}" sh -s "$name" "$REV" "$PRESET" <<'SH'
+          set -eu
+          name=$1
+          rev=$2
+          preset=$3
+          cd /tmp
+          qemu-img dd -f qcow2 -O raw bs=1M count=4096 if="/out/$name.qcow2" of=head.raw
+          off=$(python3 -c 'import struct
+          e = open("head.raw", "rb").read(1152)[1024:]
+          assert e[56:].decode("utf-16le").rstrip("\0") == "cloudimg-rootfs"
+          print(struct.unpack_from("<Q", e, 32)[0]*512)')
+          img="head.raw?offset=$off"
+          debugfs -R "cat /etc/orcaos/distribution.json" "$img" 2>/dev/null | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)
+          assert d["commit"] == sys.argv[1], d
+          assert d["profile"]["preset"] == sys.argv[2], d
+          ' "$rev" "$preset"
+          size=$(debugfs -R "stat /etc/machine-id" "$img" 2>/dev/null | grep -m1 -o "Size: [0-9]*")
+          test "$size" = "Size: 0"
+          host_keys=$(debugfs -R "ls /etc/ssh" "$img" 2>/dev/null | grep -c ssh_host_ || true)
+          test "$host_keys" -eq 0
+          instance=$(debugfs -R "ls /etc/orcaos" "$img" 2>/dev/null | grep -c instance.json || true)
+          test "$instance" -eq 0
+          home_entries=$(debugfs -R "ls -p /home" "$img" 2>/dev/null | awk -F/ 'NF >= 7 {print $6}' | sort)
+          test "$home_entries" = "$(printf '.\n..')"
+          rm -f head.raw
+          SH
+
+          "${check[@]}" sh -s "$name" > "$lab/intent.json" <<'SH'
+          set -eu
+          xorriso -osirrox on -indev "/out/$1.iso" -extract /orcaos/intent.json /tmp/intent.json >/dev/null 2>&1
+          cat /tmp/intent.json
+          SH
+          python3 -B - "$lab/intent.json" "$REV" "profiles/$PRESET.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          intent = json.loads(Path(sys.argv[1]).read_text())
+          assert intent["commit"] == sys.argv[2], intent
+          assert intent["profile"] == json.loads(Path(sys.argv[3]).read_text()), intent
+          PY
+          rm -f "$lab/intent.json"
+
+          python3 -I - "$lab/out/$archive" "$lab/out/$name.qcow2" "$tag" "$platform" <<'PY'
+          import hashlib, json, sys, tarfile
+          archive, disk, expected_tag, expected_platform = sys.argv[1:]
+          def sha(stream):
+              h = hashlib.sha256()
+              for chunk in iter(lambda: stream.read(1 << 20), b""):
+                  h.update(chunk)
+              return h.hexdigest()
+          with tarfile.open(archive) as t:
+              manifest, = json.load(t.extractfile("manifest.json"))
+              config = json.load(t.extractfile(manifest["Config"]))
+              assert manifest["RepoTags"] == [expected_tag], manifest["RepoTags"]
+              actual_platform = config["os"] + "/" + config["architecture"]
+              assert actual_platform == expected_platform, actual_platform
+              matched = False
+              with tarfile.open(fileobj=t.extractfile(manifest["Layers"][-1]), mode="r|*") as layer:
+                  for member in layer:
+                      if member.name == "opt/base.qcow2":
+                          with open(disk, "rb") as disk_file:
+                              matched = sha(layer.extractfile(member)) == sha(disk_file)
+                          break
+              assert matched, "opt/base.qcow2 inside Docker archive does not match QCOW2 original"
+          PY
+
+          mkdir -m 700 "$RUNNER_TEMP/upload-qcow2" "$RUNNER_TEMP/upload-extras"
+          ln "$lab/out/$name.qcow2" "$RUNNER_TEMP/upload-qcow2/$name.qcow2"
+          ln "$lab/out/$name.iso" "$RUNNER_TEMP/upload-extras/$name.iso"
+          ln "$lab/out/$archive" "$RUNNER_TEMP/upload-extras/$archive"
+      - name: Upload QCOW2 disk
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qcow2-${{ matrix.arch }}-${{ matrix.preset }}
+          path: ${{ runner.temp }}/upload-qcow2
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload ISO and native Docker archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: profile-extras-${{ matrix.arch }}-${{ matrix.preset }}
+          path: ${{ runner.temp }}/upload-extras
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  build-runner-arm64:
+    name: Build arm64 Docker runner for ${{ matrix.preset }} (${{ matrix.arch }})
+    needs: [prepare, build-profile]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64]
+        preset: [developer, minimal]
+    steps:
+      - name: Download installer kit
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kit-${{ matrix.arch }}
+          path: ${{ runner.temp }}/kit-archive
+      - name: Download QCOW2 disk
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qcow2-${{ matrix.arch }}-${{ matrix.preset }}
+          path: ${{ runner.temp }}/qcow2
+      - name: Build and check native linux/arm64 Docker archive
+        env:
+          REV: ${{ needs.prepare.outputs.rev }}
+          REV12: ${{ needs.prepare.outputs.rev12 }}
+          ARCH: ${{ matrix.arch }}
+          PRESET: ${{ matrix.preset }}
+        run: |
+          set -euo pipefail
+          umask 077
+          lab="$RUNNER_TEMP/lab"
+          mkdir -m 700 "$lab"
+          mkdir -m 700 "$lab/src" "$lab/out" "$lab/context"
+          kit="orcaos-${REV12}-${ARCH}.builder.tar.gz"
+          tar -xzf "$RUNNER_TEMP/kit-archive/$kit" -C "$lab/src"
+          cd "$lab/src"
+          test "$(cat REVISION)" = "$REV"
+
+          platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
+          test "$platform" = "linux/arm64"
+          names=$(python3 -B -m vm.release names "$REV" "$PRESET" "$platform")
+          read -r name _ archive tag <<< "$names"
+
+          cp vm/launch.py vm/keys.py vm/diskcheck.py "$lab/context/"
+          cp "$RUNNER_TEMP/qcow2/$name.qcow2" "$lab/context/base.qcow2"
+          cat vm/runner.Dockerfile vm/runtime.Dockerfile | \
+            docker build --provenance=false --platform "$platform" -t "$tag" -f - "$lab/context"
+          docker save "$tag" | gzip -n > "$lab/out/$archive"
+          docker rmi "$tag" >/dev/null
+          rm -rf "$lab/context"
+
+          python3 -I - "$lab/out/$archive" "$RUNNER_TEMP/qcow2/$name.qcow2" "$tag" "$platform" <<'PY'
+          import hashlib, json, sys, tarfile
+          archive, disk, expected_tag, expected_platform = sys.argv[1:]
+          def sha(stream):
+              h = hashlib.sha256()
+              for chunk in iter(lambda: stream.read(1 << 20), b""):
+                  h.update(chunk)
+              return h.hexdigest()
+          with tarfile.open(archive) as t:
+              manifest, = json.load(t.extractfile("manifest.json"))
+              config = json.load(t.extractfile(manifest["Config"]))
+              assert manifest["RepoTags"] == [expected_tag], manifest["RepoTags"]
+              actual_platform = config["os"] + "/" + config["architecture"]
+              assert actual_platform == expected_platform, actual_platform
+              matched = False
+              with tarfile.open(fileobj=t.extractfile(manifest["Layers"][-1]), mode="r|*") as layer:
+                  for member in layer:
+                      if member.name == "opt/base.qcow2":
+                          with open(disk, "rb") as disk_file:
+                              matched = sha(layer.extractfile(member)) == sha(disk_file)
+                          break
+              assert matched, "opt/base.qcow2 inside arm64 Docker archive does not match QCOW2 original"
+          PY
+
+          mkdir -m 700 "$RUNNER_TEMP/upload-runner"
+          ln "$lab/out/$archive" "$RUNNER_TEMP/upload-runner/$archive"
+      - name: Upload arm64 Docker archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-arm64-${{ matrix.arch }}-${{ matrix.preset }}
+          path: ${{ runner.temp }}/upload-runner
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  stage:
+    name: Stage and verify release (${{ matrix.arch }})
+    needs: [prepare, build-profile, build-runner-arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: true
+      matrix:
+        arch: [amd64]
+    steps:
+      - name: Free runner disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          mkdir -m 700 "$RUNNER_TEMP/originals"
+          df -h / "$RUNNER_TEMP"
+      - name: Download installer kit
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kit-${{ matrix.arch }}
+          path: ${{ runner.temp }}/originals
+      - name: Download Developer QCOW2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qcow2-${{ matrix.arch }}-developer
+          path: ${{ runner.temp }}/originals
+      - name: Download Minimal QCOW2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qcow2-${{ matrix.arch }}-minimal
+          path: ${{ runner.temp }}/originals
+      - name: Download Developer ISO and native Docker archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: profile-extras-${{ matrix.arch }}-developer
+          path: ${{ runner.temp }}/originals
+      - name: Download Minimal ISO and native Docker archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: profile-extras-${{ matrix.arch }}-minimal
+          path: ${{ runner.temp }}/originals
+      - name: Download Developer arm64 Docker archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runner-arm64-${{ matrix.arch }}-developer
+          path: ${{ runner.temp }}/originals
+      - name: Download Minimal arm64 Docker archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runner-arm64-${{ matrix.arch }}-minimal
+          path: ${{ runner.temp }}/originals
+      - name: Prepare staging folder, run strict check, and verify ISO reassembly
+        env:
+          REV: ${{ needs.prepare.outputs.rev }}
+          REV12: ${{ needs.prepare.outputs.rev12 }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          umask 077
+          originals="$RUNNER_TEMP/originals"
+          staging="$RUNNER_TEMP/staging"
+          kit_dir="$RUNNER_TEMP/kit"
+          joined="$RUNNER_TEMP/joined"
+          chmod 700 "$originals"
+          mkdir -m 700 "$staging" "$kit_dir" "$joined"
+
+          kit="orcaos-${REV12}-${ARCH}.builder.tar.gz"
+          tar -xzf "$originals/$kit" -C "$kit_dir"
+          test "$(cat "$kit_dir/REVISION")" = "$REV"
+
+          python3 -B - "$kit_dir" "$originals" "$REV" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, sys.argv[1])
+          from vm import release
+          actual = sorted(p.name for p in Path(sys.argv[2]).iterdir() if p.is_file() and not p.is_symlink())
+          expected = sorted(release.published(sys.argv[3]))
+          assert actual == expected, f"Originals mismatch: actual={actual}, expected={expected}"
+          PY
+
+          cp "$originals/"* "$staging/"
+          python3 -B "$kit_dir/tools/release-files" "$staging"
+          python3 -B "$kit_dir/tools/verify-release" --strict --revision "$REV" "$staging"
+          (cd "$staging" && sha256sum -c SHA256SUMS)
+
+          for preset in developer minimal; do
+            names=$(cd "$kit_dir" && python3 -B -m vm.release names "$REV" "$preset" "linux/$ARCH")
+            read -r name _ _ _ <<< "$names"
+            cat "$staging/$name.iso.part-"* > "$joined/$name.iso"
+            (cd "$joined" && sha256sum -c "$staging/$name.iso.sha256")
+            cmp "$joined/$name.iso" "$originals/$name.iso"
+            rm -f "$joined/$name.iso"
+          done
+      - name: Upload staging folder
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-staging-${{ matrix.arch }}
+          path: ${{ runner.temp }}/staging
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  smoke-boot:
+    name: Boot smoke check (Minimal QCOW2, ${{ matrix.arch }})
+    needs: [prepare, stage]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        arch: [amd64]
+    steps:
+      - name: Install QEMU and OVMF and enable KVM
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod 660 /dev/kvm
+          python3 -c 'import fcntl, os; assert fcntl.ioctl(os.open("/dev/kvm", os.O_RDWR), 0xAE00) == 12'
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf
+      - name: Download staged release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-staging-${{ matrix.arch }}
+          path: ${{ runner.temp }}/staging
+      - name: Boot Minimal QCOW2 once with bin/orcaos-start --download
+        env:
+          REV: ${{ needs.prepare.outputs.rev }}
+          REV12: ${{ needs.prepare.outputs.rev12 }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          umask 077
+          staging="$RUNNER_TEMP/staging"
+          kit_dir="$RUNNER_TEMP/kit"
+          download_dir="$RUNNER_TEMP/download"
+          smoke_home="$RUNNER_TEMP/home"
+          mkdir -m 700 "$kit_dir" "$download_dir" "$smoke_home"
+
+          kit="orcaos-${REV12}-${ARCH}.builder.tar.gz"
+          qcow2="orcaos-${REV12}-${ARCH}-minimal.qcow2"
+          tar -xzf "$staging/$kit" -C "$kit_dir"
+          test "$(cat "$kit_dir/REVISION")" = "$REV"
+          # Boot copies of the staged files in a separate folder, never from staging.
+          cp "$staging/SHA256SUMS" "$staging/$qcow2" "$download_dir/"
+
+          HOME="$smoke_home" python3 - "$kit_dir/bin/orcaos-start" "$download_dir/$qcow2" <<'PY'
+          import os, pty, select, signal, subprocess as sp, sys, time
+
+          starter, image = sys.argv[1:]
+          boot_deadline = time.monotonic() + 1200  # 20-minute hard cap for first boot under KVM
+          master, slave = pty.openpty()
+          proc = sp.Popen(
+              [starter, "--download", image, "--name", "smoke"],
+              stdin=slave,
+              stdout=slave,
+              stderr=slave,
+              close_fds=True,
+          )
+          os.close(slave)
+
+          buf = ""
+          saw_kvm = False
+          saw_ready = False
+          saw_shell = False
+          shell_at = None
+          sent_poweroff = False
+          shutdown_deadline = None
+          failed_line = None
+
+          def drain_line(line):
+              global saw_kvm, saw_ready, saw_shell, shell_at, failed_line
+              print(line, flush=True)
+              if "OrcaOS using KVM hardware acceleration" in line:
+                  saw_kvm = True
+              if "ORCAOS READY" in line:
+                  saw_ready = True
+              if "Opening the private guest shell." in line:
+                  saw_shell = True
+                  if shell_at is None:
+                      shell_at = time.monotonic()
+              if "ORCAOS SETUP FAILED" in line:
+                  failed_line = line
+
+          try:
+              while True:
+                  now = time.monotonic()
+                  if failed_line and shutdown_deadline is None:
+                      proc.send_signal(signal.SIGTERM)
+                      shutdown_deadline = now + 120
+                  if not saw_ready and now >= boot_deadline:
+                      print("Timed out waiting for ORCAOS READY", file=sys.stderr, flush=True)
+                      if shutdown_deadline is None:
+                          proc.send_signal(signal.SIGTERM)
+                          shutdown_deadline = now + 120
+                  if saw_ready and saw_shell and not sent_poweroff:
+                      if "orca@orcaos" in buf or (shell_at is not None and now - shell_at >= 8):
+                          os.write(master, b"sudo poweroff\n")
+                          sent_poweroff = True
+                          shutdown_deadline = now + 120
+                  if saw_ready and not saw_shell and shutdown_deadline is None:
+                      # If READY printed without the shell opening promptly, shut down cleanly.
+                      if now >= boot_deadline:
+                          proc.send_signal(signal.SIGTERM)
+                          shutdown_deadline = now + 120
+                  if shutdown_deadline is not None and now >= shutdown_deadline:
+                      if proc.poll() is None:
+                          proc.send_signal(signal.SIGTERM)
+                          try:
+                              proc.wait(timeout=30)
+                          except sp.TimeoutExpired:
+                              proc.kill()
+                              proc.wait()
+                      break
+
+                  ready, _, _ = select.select([master], [], [], 1.0)
+                  if ready:
+                      try:
+                          chunk = os.read(master, 4096)
+                      except OSError:
+                          chunk = b""
+                      if not chunk:
+                          break
+                      text = chunk.decode("utf-8", "replace")
+                      buf += text
+                      while "\n" in buf:
+                          line, buf = buf.split("\n", 1)
+                          drain_line(line.rstrip("\r"))
+                  elif proc.poll() is not None:
+                      break
+              if buf.strip():
+                  drain_line(buf.rstrip("\r"))
+          finally:
+              os.close(master)
+              if proc.poll() is None:
+                  proc.send_signal(signal.SIGTERM)
+                  try:
+                      proc.wait(timeout=120)
+                  except sp.TimeoutExpired:
+                      proc.kill()
+                      proc.wait()
+
+          code = proc.returncode
+          if failed_line:
+              sys.exit(f"Guest setup failed: {failed_line}")
+          if not saw_kvm:
+              sys.exit("Expected KVM acceleration during smoke boot, but did not see it.")
+          if not saw_ready:
+              sys.exit(f"Guest did not reach ORCAOS READY (starter exit {code}).")
+          if sent_poweroff and code != 0:
+              sys.exit(f"Starter exited with {code} after ORCAOS READY and sudo poweroff.")
+          print("Smoke boot succeeded: KVM active, ORCAOS READY reached, guest powered off cleanly.")
+          PY
+
+  draft-release:
+    name: Create draft prerelease
+    needs: [prepare, stage, smoke-boot]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Free runner disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / "$RUNNER_TEMP"
+      - name: Download staging folder
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-staging-amd64
+          path: ${{ runner.temp }}/staging
+      - name: Check tag absence and reverify staging folder
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          REV: ${{ needs.prepare.outputs.rev }}
+          REV12: ${{ needs.prepare.outputs.rev12 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_VERSION" >/dev/null 2>&1; then
+            echo "Tag $RELEASE_VERSION already exists. Refusing to move or replace it." >&2
+            exit 1
+          fi
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq "[.[] | select(.tag_name == \"$RELEASE_VERSION\")] | length")
+          if [ "$existing" -ne 0 ]; then
+            echo "A release (draft or published) for $RELEASE_VERSION already exists. Refusing to modify it." >&2
+            exit 1
+          fi
+
+          staging="$RUNNER_TEMP/staging"
+          kit_dir="$RUNNER_TEMP/kit"
+          mkdir -m 700 "$kit_dir"
+          tar -xzf "$staging/orcaos-${REV12}-amd64.builder.tar.gz" -C "$kit_dir"
+          test "$(cat "$kit_dir/REVISION")" = "$REV"
+          python3 -B "$kit_dir/tools/verify-release" --strict --revision "$REV" "$staging"
+          (cd "$staging" && sha256sum -c SHA256SUMS)
+          # Record the exact verified upload set from vm.release so nothing is added or dropped before upload.
+          python3 -B - "$kit_dir" "$staging" "$REV" > "$RUNNER_TEMP/verified-files.txt" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, sys.argv[1])
+          from vm import release
+          staging = Path(sys.argv[2])
+          sums_data = release.read_once(staging/release.SUMS, release.SUMS_LIMIT)
+          uploads, _ = release.release_uploads(sys.argv[3], release.entries(sums_data))
+          expected = sorted(uploads | {release.SUMS})
+          actual = sorted(p.name for p in staging.iterdir())
+          assert actual == expected, f"Staging mismatch: actual={actual}, expected={expected}"
+          for name in expected:
+              print(name)
+          PY
+      - name: Attest build provenance for release files
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/staging/*
+      - name: Create draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          REV: ${{ needs.prepare.outputs.rev }}
+          REV12: ${{ needs.prepare.outputs.rev12 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          staging="$RUNNER_TEMP/staging"
+          kit_dir="$RUNNER_TEMP/kit"
+          # Recheck staging right before upload and ensure the file set matches the verified list.
+          python3 -B "$kit_dir/tools/verify-release" --strict --revision "$REV" "$staging"
+          python3 -B - "$staging" > "$RUNNER_TEMP/current-files.txt" <<'PY'
+          import sys
+          from pathlib import Path
+          for name in sorted(p.name for p in Path(sys.argv[1]).iterdir()):
+              print(name)
+          PY
+          cmp "$RUNNER_TEMP/verified-files.txt" "$RUNNER_TEMP/current-files.txt"
+          mapfile -t verified_names < "$RUNNER_TEMP/verified-files.txt"
+          upload_paths=()
+          for name in "${verified_names[@]}"; do
+            upload_paths+=("$staging/$name")
+          done
+
+          notes="$RUNNER_TEMP/notes.md"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          dev_amd64=$(cd "$kit_dir" && python3 -B -m vm.release names "$REV" developer linux/amd64 | awk '{print $4}')
+          dev_arm64=$(cd "$kit_dir" && python3 -B -m vm.release names "$REV" developer linux/arm64 | awk '{print $4}')
+          min_amd64=$(cd "$kit_dir" && python3 -B -m vm.release names "$REV" minimal linux/amd64 | awk '{print $4}')
+          min_arm64=$(cd "$kit_dir" && python3 -B -m vm.release names "$REV" minimal linux/arm64 | awk '{print $4}')
+
+          {
+            echo "Draft prerelease built by GitHub Actions from commit \`$REV\`."
+            echo "Workflow run: $run_url"
+            echo ""
+            echo "## Verification"
+            echo ""
+            echo "This release is **unsigned** in OrcaOS's own sense (\`release/allowed_signers\` has no key, so there is no \`SHA256SUMS.sig\`)."
+            echo "Every staged file has a GitHub build provenance attestation; verify any downloaded file with:"
+            echo ""
+            echo '```sh'
+            echo "gh attestation verify FILE --repo $GITHUB_REPOSITORY"
+            echo '```'
+            echo ""
+            echo "## Docker tags"
+            echo ""
+            echo "- \`$dev_amd64\`"
+            echo "- \`$dev_arm64\`"
+            echo "- \`$min_amd64\`"
+            echo "- \`$min_arm64\`"
+            echo ""
+            echo "## What was checked in CI"
+            echo ""
+            echo "- Pinned downloads (\`tools/check-pins --arch amd64\`, including runner packages)"
+            echo "- Reproducible kit export (exported twice, compared byte-for-byte) and unit tests inside the extracted kit"
+            echo "- Original QCOW2, ISO, and native amd64 + arm64 Docker archive checks"
+            echo "- \`tools/release-files\`, \`tools/verify-release --strict\`, \`sha256sum -c SHA256SUMS\`, and ISO part reassembly"
+            echo "- One KVM boot smoke check of the Minimal QCOW2 disk via \`bin/orcaos-start --download\` to \`ORCAOS READY\` and clean poweroff"
+            echo ""
+            echo "## Not yet run by the workflow (review and update before publishing)"
+            echo ""
+            echo "- Developer QCOW2 boot, amd64 Docker archive boots, ISO install boots, and planned \`sudo reboot\` checks"
+            echo "- \`runner-arm64\` Docker archive boots on an ARM64 engine"
+            echo "- Additional qualification items (backup/restore, private cache, NoCloud, Tailscale, etc.)"
+            echo ""
+            echo "## SHA256SUMS"
+            echo ""
+            echo '```text'
+            cat "$staging/SHA256SUMS"
+            echo '```'
+          } > "$notes"
+
+          gh release create "$RELEASE_VERSION" \
+            --draft \
+            --prerelease \
+            --target "$REV" \
+            --title "OrcaOS $RELEASE_VERSION" \
+            --notes-file "$notes" \
+            "${upload_paths[@]}"
+
+          # Confirm the draft release holds the exact verified asset set.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq "[.[] | select(.draft == true and .tag_name == \"$RELEASE_VERSION\")][0].assets[].name" | \
+            LC_ALL=C sort > "$RUNNER_TEMP/uploaded-files.txt"
+          LC_ALL=C sort "$RUNNER_TEMP/verified-files.txt" > "$RUNNER_TEMP/expected-files.txt"
+          cmp "$RUNNER_TEMP/expected-files.txt" "$RUNNER_TEMP/uploaded-files.txt"
