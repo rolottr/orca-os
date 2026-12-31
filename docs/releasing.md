@@ -7,9 +7,9 @@ The version being prepared is in [release/VERSION](../release/VERSION). The
 README and the distribution guide link to that release, and a test fails
 if any link, `--branch` or download label names another version.
 
-## Release 0.0.3 is unsigned
+## Release 0.0.4 is unsigned
 
-Like 0.0.1a, 0.0.1b and 0.0.2, OrcaOS 0.0.3 has no release signing key and no
+Like 0.0.1a, 0.0.1b, 0.0.2 and 0.0.3, OrcaOS 0.0.4 has no release signing key and no
 `SHA256SUMS.sig`. The workflow publishes checksums and GitHub build
 attestations. [release/allowed_signers](../release/allowed_signers) has
 no key, so the starter and `tools/verify-release` check files against
@@ -64,7 +64,7 @@ refuses a key that is not in `release/allowed_signers`, writes
 
 ## Check a release
 
-An unsigned release such as 0.0.3 has no `SHA256SUMS.sig`. Check its files
+An unsigned release such as 0.0.4 has no `SHA256SUMS.sig`. Check its files
 with `tools/verify-release FOLDER` from the kit, or with `shasum -a 256 -c`,
 against `SHA256SUMS` from the release page, and compare that file with the
 checksums in the release notes.
@@ -205,7 +205,7 @@ fix it on `main`, then start again from step 1.
      label to it. Label notes and measurements about earlier releases with
      their version. `python3 -B -m unittest tests.test_release_docs` checks
      the links.
-   - Decide on signing. For 0.0.3, leave `release/allowed_signers` without
+   - Decide on signing. For 0.0.4, leave `release/allowed_signers` without
      a key. For a signed release, commit the key now (see above).
 2. **Freeze.** The tip of `main` after step 1 is the release commit. Note
    its full hash as `REV`. Start from a clean checkout of it: `git status`
@@ -363,7 +363,7 @@ fix it on `main`, then start again from step 1.
    into 1 GiB `NAME.iso.part-*` files and checks that they join to the
    same digest. Then it writes `SHA256SUMS` for every file and checks the
    folder as step 9 does. The staging folder is the upload folder.
-8. **Sign, only for a signed release.** Not for 0.0.3. Run
+8. **Sign, only for a signed release.** Not for 0.0.4. Run
    `tools/release-sign STAGING --key ~/.ssh/orcaos-release`.
 9. **Check the upload folder.** From a separate clean clone of the release
    commit or a fresh extract of the kit (either works), run
@@ -379,7 +379,7 @@ fix it on `main`, then start again from step 1.
    every listed file is present and matches, so none is skipped; the parts
    of each ISO join to its `.sha256` digest; and the folder holds nothing
    else: no joined ISO, hidden file or notes, and `SHA256SUMS.sig` only for
-   a signed release. It ends with `COMPLETE` and, for 0.0.3, `UNSIGNED`.
+   a signed release. It ends with `COMPLETE` and, for 0.0.4, `UNSIGNED`.
    Without `--strict` the tool is the permissive check for users, which
    skips files they did not download.
 
@@ -395,7 +395,7 @@ fix it on `main`, then start again from step 1.
     the upload folder. Write down the result of each check for the release
     notes.
 
-    **Required before tagging.** OrcaOS 0.0.3 has two required boots.
+    **Required before tagging.** OrcaOS 0.0.4 has two required boots.
 
     1. Confirm the workflow's **Minimal amd64 QCOW2** smoke boot under
        KVM passed, including `ORCAOS READY` and clean poweroff. For a
@@ -407,7 +407,7 @@ fix it on `main`, then start again from step 1.
        and leave this VM running.
 
     **Additional qualification, when time allows.** Nothing here is
-    required for 0.0.3. The release notes claim only what was run and
+    required for 0.0.4. The release notes claim only what was run and
     passed, and name what was not run.
 
     - ARM64 Linux KVM boots, native Docker archives and installs from the
@@ -478,7 +478,7 @@ fix it on `main`, then start again from step 1.
     tag. Create the GitHub release for that tag and upload every file from
     the staging folder, including `SHA256SUMS` (and `SHA256SUMS.sig` for a
     signed release). Upload no private cache, no joined ISO, and for
-    0.0.3 no signature. In the notes, say whether the release is signed,
+    0.0.4 no signature. In the notes, say whether the release is signed,
     paste the contents of `SHA256SUMS`, list the Docker tags, list the
     additional qualification items that were run and passed, and name
     explicitly what was not run: at least the two runner-arm64 Docker
