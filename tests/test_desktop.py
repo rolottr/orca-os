@@ -1,8 +1,10 @@
 import io
 import json
 from pathlib import Path
+import tempfile
 import unittest
 from unittest import mock
+import xml.etree.ElementTree as ET
 
 with mock.patch.object(Path, "read_text", return_value="guest-boot"):
     from orcaos import desktop
@@ -10,6 +12,22 @@ with mock.patch.object(Path, "read_text", return_value="guest-boot"):
 
 
 class DesktopRecovery(unittest.TestCase):
+    def test_only_shortcuts_for_missing_programs_are_removed(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            source = root/"rc.xml"
+            source.write_text('<openbox_config xmlns="urn:openbox"><keyboard>'
+                              '<keybind key="Print"><action><command>scrot</command></action></keybind>'
+                              '<keybind key="A-Print"><action><command>custom</command></action></keybind>'
+                              '<keybind key="W-e"><action><command>kfmclient openProfile</command></action></keybind>'
+                              '</keyboard></openbox_config>')
+            with mock.patch.object(desktop.shutil, "which", side_effect=lambda name:name=="kfmclient"):
+                env = desktop.openbox_env(root, source)
+            self.assertEqual(env["XDG_CONFIG_DIRS"].split(":")[0], str(root))
+            keys = ET.parse(root/"openbox/rc.xml").findall(".//{*}keybind")
+            self.assertEqual([key.get("key") for key in keys], ["A-Print", "W-e"])
+            self.assertIn("scrot", source.read_text())
+
     def test_slow_broker_reconnects_without_replaying_an_action(self):
         with mock.patch.object(desktop, "run"), mock.patch.object(desktop.socket, "socket") as socket, \
                 mock.patch.object(desktop.time, "sleep"):

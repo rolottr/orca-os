@@ -9,6 +9,7 @@ import struct
 import subprocess as sp
 import sys
 import time
+import xml.etree.ElementTree as ET
 from ..common import ETC, OPT, STATE, atomic, read, require, run, sha
 
 BASE = Path("/run/user")/str(os.getuid())/"orcaos"
@@ -147,6 +148,32 @@ def start(lease):
     raise RuntimeError("DISPLAY-UNHEALTHY")
 
 
+def openbox_env(directory, defaults=Path("/etc/xdg/openbox/rc.xml")):
+    """Provide a fallback below the user's own Openbox settings."""
+    try:
+        tree = ET.parse(defaults)
+    except (OSError, ET.ParseError):
+        return None
+    keyboard = tree.find("{*}keyboard")
+    if keyboard is None:
+        return None
+    original = len(keyboard)
+    for binding in keyboard.findall("{*}keybind"):
+        if binding.get("key") not in ("Print","A-Print","W-e"):
+            continue
+        command = binding.findtext("{*}action/{*}command","").split()
+        if command and command[0] in ("scrot","kfmclient") and not shutil.which(command[0]):
+            keyboard.remove(binding)
+    if len(keyboard)==original:
+        return None
+    if keyboard.tag.startswith("{"):
+        ET.register_namespace("",keyboard.tag[1:].split("}")[0])
+    config = directory/"openbox"
+    config.mkdir(exist_ok=True,mode=0o700)
+    tree.write(config/"rc.xml",encoding="utf-8")
+    return dict(os.environ,XDG_CONFIG_DIRS=str(directory)+":"+(os.getenv("XDG_CONFIG_DIRS") or "/etc/xdg"))
+
+
 def display():
     d = Path(os.environ["ORCAOS_DESKTOP_DIR"])
     number = os.environ["DISPLAY"]
@@ -162,7 +189,7 @@ def display():
         else:
             raise RuntimeError("X11")
         procs.append(sp.Popen(["dbus-daemon","--session","--nofork","--address="+os.environ["DBUS_SESSION_BUS_ADDRESS"]]))
-        procs.append(sp.Popen(["openbox","--sm-disable"]))
+        procs.append(sp.Popen(["openbox","--sm-disable"],env=openbox_env(d)))
         while all(p.poll() is None for p in procs):
             time.sleep(1)
     finally:
