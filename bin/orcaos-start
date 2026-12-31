@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from orcaos.common import atomic, read, require
 from orcaos.errors import text
 from vm import backup, downloads, upgrade
-from vm.launch import GUEST_SIZES, QEMU_OVERHEAD_GIB, STOP_TIMEOUT, guest_size
+from vm.launch import GUEST_SIZES, MAX_MEMORY, QEMU_OVERHEAD_GIB, STOP_TIMEOUT, guest_size
 from vm.keys import create_identity, identity, read_public
 from vm.prebuilt import (ARCHES, HOME, IMAGE_ID, engine, load, location, output, private, receipt, regular,
                          same_source, selection, verify_image, version)
@@ -38,18 +38,18 @@ DOCKER_STOP_TIMEOUT = STOP_TIMEOUT + 30
 SHORTFALL = 0.95
 
 
-def check_engine(docker, cores, limit):
+def check_engine(docker, cores, limit, hint=""):
     total, cpus = map(int, output(*docker, "info", "--format", "{{.MemTotal}} {{.NCPU}}").split())
     if total < (limit + 1) * GIB * SHORTFALL or cpus < cores:
         sys.exit(f"This guest needs a Linux Docker engine with at least {cores} CPUs and "
                  f"{limit + 1} GiB of RAM. Docker reports {cpus} CPUs and {total >> 20} MiB. "
-                 "Check Docker's resource settings.")
+                 "Check Docker's resource settings."+hint)
     return total
 
 
-def check_resources(docker, platform, image, state, cores, limit, name, keep, total=None, journal=None):
+def check_resources(docker, platform, image, state, cores, limit, name, keep, total=None, journal=None, hint=""):
     if total is None:
-        total = check_engine(docker, cores, limit)
+        total = check_engine(docker, cores, limit, hint)
 
     # On Docker Desktop the Linux engine and the host have different memory budgets.
     config = state/(".docker-config-"+uuid.uuid4().hex)
@@ -70,7 +70,7 @@ def check_resources(docker, platform, image, state, cores, limit, name, keep, to
     available = memory["MemAvailable"]
     if available < limit * GIB * SHORTFALL:
         sys.exit(f"Docker has {available >> 20} MiB available. "
-                 f"Retry bin/orcaos-start when at least {limit} GiB is available.")
+                 f"Retry bin/orcaos-start when at least {limit} GiB is available."+hint)
 
 
 KVM_PROBE = "import fcntl, os; print(fcntl.ioctl(os.open('/dev/kvm', os.O_RDWR), 0xAE00))"
@@ -213,15 +213,17 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
     recover = f"Restore {receipt_file} and its original Docker image and volume on the same engine."
     label = f"org.orcaos.{slot}.uid"
     owner = f"{label}={os.getuid()}"
+    asked = memory
     if fresh:
         require(set(output(*docker, "volume", "ls", "-q", "--filter", "label="+owner).split()) <= set(fallbacks),
                 "A guest volume already exists. "+recover)
         journal = backup.Journal(state, CREATING)
         journal.save()
         if download is not None:
-            cores = GUEST_SIZES[download["info"]["preset"]][0]
-            ram = downloads.guest_memory(state, download["info"]["preset"], memory, save=False)
-            total = check_engine(docker, cores, ram + QEMU_OVERHEAD_GIB)
+            cores, default = GUEST_SIZES[download["info"]["preset"]]
+            ram = downloads.guest_memory(state, download["info"]["preset"], memory)
+            hint = downloads.way_back(ram, default)
+            total = check_engine(docker, cores, ram + QEMU_OVERHEAD_GIB, hint)
             image, source = downloads.load(docker, download["path"], download["info"], platform, download["sums"],
                                            staging=state, journal=journal, receipt=download.get("verified"))
             kind = "download"
@@ -235,8 +237,10 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
                 requested = receipt(path, platform, build["profile"], source=False, arch=guest_arch)
             # A new VM still needs the clean checkout that matches the build.
             same_source(requested, profile)
-            cores, ram = guest_size(requested["build"]["profile"])
-            total = check_engine(docker, cores, ram + QEMU_OVERHEAD_GIB)
+            cores, default = guest_size(requested["build"]["profile"])
+            ram = downloads.guest_memory(state, requested["build"]["profile"]["preset"], memory, default)
+            hint = downloads.way_back(ram, default)
+            total = check_engine(docker, cores, ram + QEMU_OVERHEAD_GIB, hint)
             image = load(docker, path, requested)
             kind, source = "prebuilt", requested
         # A retry of the same image reuses the tag the interrupted start made for it.
@@ -246,7 +250,8 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         name = "orcaos-"+(slot if slot.startswith("vm-") else machine)
         if slot.startswith("vm-") and fallbacks:
             name += ".upgrade-"+source["revision"][:12]
-        check_resources(docker, platform, image, state, cores, ram + QEMU_OVERHEAD_GIB, name, keep, total, journal)
+        check_resources(docker, platform, image, state, cores, ram + QEMU_OVERHEAD_GIB, name, keep, total, journal,
+                        hint)
         require(backup.volume_info(docker, name) is None, f"Docker volume {name} already exists. Use another --name.")
         journal.record.update(tag=name, image=image)
         journal.save()
@@ -272,7 +277,6 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         expected["docker_name"] = name
     if "volume" in saved:
         expected["volume"] = disk
-    require(memory is None or "download" in saved, "--memory applies only to a VM started from a download.")
     if "prebuilt" in saved:
         record = saved["prebuilt"]
         build = record["build"]
@@ -284,7 +288,9 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
                 "or use --name for a new VM.")
         expected["prebuilt"] = record
         profile = build["profile"]
-        cores, memory = guest_size(profile)
+        # Never below the build profile's size, which counts the desktop and Docker it was built with.
+        cores, default = guest_size(profile)
+        memory = downloads.guest_memory(state, profile["preset"], asked, default)
         options = (["--arch", guest_arch] if guest_arch != "amd64" else []) + [
             "--size", profile["preset"], "--memory", str(memory * 1024)]
     elif "download" in saved:
@@ -300,8 +306,8 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         require(arch is None or arch == guest_arch, f"This VM uses the {guest_arch} architecture.")
         expected["download"] = record
         profile = dict(preset=record["preset"])
-        cores = GUEST_SIZES[record["preset"]][0]
-        memory = downloads.guest_memory(state, record["preset"], memory)
+        cores, default = GUEST_SIZES[record["preset"]]
+        memory = downloads.guest_memory(state, record["preset"], asked)
         options = (["--arch", guest_arch] if guest_arch != "amd64" else []) + [
             "--size", record["preset"], "--memory", str(memory * 1024)]
     else:
@@ -310,12 +316,15 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         require(download is None, "This VM was not started from a download. Use --name for another VM.")
         require(slot != "minimal" and requested is None and profile is None and arch in (None, "amd64"),
                 "Existing source-built VM. Use its original checkout or choose a fresh --name.")
+        require(asked is None, "--memory does not apply to this source-built VM from an earlier OrcaOS.")
         print("Resuming the original source-built Developer guest.", flush=True)
         guest_arch = "amd64"
         profile = selection("developer")
         cores, memory = guest_size(profile)
+        default = memory
         options = []
     limit = memory + QEMU_OVERHEAD_GIB
+    hint = downloads.way_back(memory, default)
     require(saved == expected and IMAGE_ID.fullmatch(image), recover)
     reload_image(docker, platform, name, saved, download, state, cores, limit, path)
     if "prebuilt" in saved:
@@ -325,7 +334,7 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
     require(actual == image+" "+platform, "Image or platform mismatch. "+recover)
     if create_volume:
         if not fresh:
-            check_resources(docker, platform, image, state, cores, limit, name, keep)
+            check_resources(docker, platform, image, state, cores, limit, name, keep, hint=hint)
         output(*docker, "volume", "create", "--label", owner, "--label", "org.orcaos.image="+image, name)
     try:
         volume, = json.loads(output(*docker, "volume", "inspect", disk, stderr=sp.DEVNULL))
@@ -338,13 +347,17 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         container, = json.loads(output(*docker, "container", "inspect", name))
         require(same_image(container, saved) and any(m.get("Name") == disk and m["Destination"] == "/state"
                 for m in container["Mounts"]), recover)
+        require(asked is None, downloads.MEMORY_OPEN)
         if action:
             return upgrade.attach(docker, name, shell, state, action)
         sys.exit(shell(docker, name, state))
     require(lock is not None, "Another launch is in progress.")
     backup.keep(docker, name, image, disk)
     if not create_volume:
-        check_resources(docker, platform, image, state, cores, limit, name, keep)
+        check_resources(docker, platform, image, state, cores, limit, name, keep, hint=hint)
+    if asked is not None:
+        # Kept only once the size fits, and under the VM's lock.
+        downloads.save_memory(state, memory)
     if create_volume:
         # Once initialization may have started, a missing volume must never be recreated.
         atomic(pending_file, saved, 0o600)
@@ -483,8 +496,8 @@ def main():
     parser.add_argument("--restore", type=Path, metavar="DIR",
                         help="Recreate a VM from a backup folder. Refuses to replace an existing VM")
     parser.add_argument("--memory", type=int, metavar="GIB",
-                        help="Guest RAM in GiB for a VM started from a download, for example 12 for Minimal "
-                             "with the desktop or Docker. Saved with the VM and used on later starts")
+                        help="Guest RAM in GiB, for example 12 for Minimal with the desktop or Docker. "
+                             "Saved with the VM once it fits and used on later starts")
     args = parser.parse_args()
     # Backups and restores ask nothing, so they may run from a script.
     require(os.getuid() and (args.backup or args.restore or sys.stdin.isatty() and sys.stdout.isatty()),
@@ -496,8 +509,8 @@ def main():
         args.download = args.upgrade
     require(not (args.download and args.image), "Use either --download or --image, not both.")
     require(args.download or not args.sums, "--sums applies only to --download or --upgrade.")
-    require(args.memory is None or not (args.upgrade or args.image or args.backup or args.restore),
-            "Use --memory on a normal start of a VM from a download.")
+    require(args.memory is None or not (args.upgrade or args.backup or args.restore),
+            "Use --memory on a normal start of a VM.")
     require(not (args.backup or args.restore) or not (args.backup and args.restore or args.download or args.image),
             "Use --backup or --restore alone, with --name or --profile to choose the VM.")
     os.umask(0o077)
@@ -537,6 +550,12 @@ def main():
         slot = "vm-"+args.name
     state = Path.home().resolve()/(".orcaos-"+slot)
     require(not any(c in str(state) for c in ",:"), "Use a home path without commas or colons.")
+    if args.memory is not None and (download or profile or not os.path.lexists(state)):
+        # Checked before anything is created. A saved VM's own size is checked when its receipt is read.
+        preset = download["info"]["preset"] if download else (profile or selection("developer"))["preset"]
+        floor = GUEST_SIZES[preset][1] if download else guest_size(profile or selection("developer"))[1]
+        require(floor <= args.memory <= MAX_MEMORY >> 10,
+                f"--memory must be between {floor} and {MAX_MEMORY >> 10} GiB for {preset}.")
     try:
         state.mkdir()
         fresh = True
@@ -597,6 +616,7 @@ def direct(state, download, lock, action=None, memory=None):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         require((state/"session.json").exists(), "Another launch of this VM is starting. Wait and retry.")
+        require(memory is None, downloads.MEMORY_OPEN)
         sys.exit(downloads.direct_attach(state))
     receipt_file = state/"guest.json"
     if not os.path.lexists(receipt_file):

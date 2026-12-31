@@ -236,20 +236,20 @@ def memory_available():
     raise ValueError("Cannot read the available host memory.")
 
 
-def check_host(cores, memory):
+def check_host(cores, memory, hint=""):
     cpus = os.cpu_count() or 0
     available = memory_available()
     require(cpus >= cores, f"This VM needs {cores} CPUs and the host has {cpus}.")
     require(available >= (memory + 1) * GIB,
             f"This VM needs {memory + 1} GiB of free memory and the host has {available >> 20} MiB available. "
-            "Close other programs and retry.")
+            "Close other programs and retry."+hint)
 
 
-def guest_memory(state, preset, requested=None, save=True):
-    """Guest RAM in GiB for a VM started from a download: --memory when given,
-    then the size saved with the VM, then the profile default. A given value is
-    saved for later starts when save is true."""
-    default = GUEST_SIZES[preset][1]
+def guest_memory(state, preset, requested=None, floor=None):
+    """Guest RAM in GiB: --memory when given, then the size saved with the VM,
+    then the profile default (floor, for a local build). Nothing is saved here:
+    save_memory() keeps a given value once the VM's resources were checked."""
+    default = floor or GUEST_SIZES[preset][1]
     path = state/MEMORY_FILE
     if requested is None and os.path.lexists(path):
         requested = read(path).get("memory") if path.is_file() and not path.is_symlink() else None
@@ -260,9 +260,22 @@ def guest_memory(state, preset, requested=None, save=True):
         return default
     require(default <= requested <= MAX_MEMORY >> 10,
             f"--memory must be between {default} and {MAX_MEMORY >> 10} GiB for {preset}.")
-    if save:
-        atomic(path, dict(memory=requested), 0o600)
     return requested
+
+
+def save_memory(state, memory):
+    """Keep a --memory value for later starts. Call it under the VM lock, after the resource checks."""
+    atomic(state/MEMORY_FILE, dict(memory=memory), 0o600)
+
+
+def way_back(memory, default):
+    """The part of a resource refusal that names the smaller, default size."""
+    return (f" To start with the default {default} GiB instead, repeat the command with --memory {default}."
+            if memory > default else "")
+
+
+MEMORY_OPEN = ("The VM is open, so --memory cannot change its size now. Shut it down with sudo poweroff "
+               "in the guest, then repeat the command with --memory.")
 
 
 def free_port():
@@ -322,9 +335,11 @@ def run_direct(state, launcher=ROOT/"vm/launch.py", *, action=None, memory=None)
     require(record["format"] == "qcow2" and record["preset"] in GUEST_SIZES, "Invalid VM receipt.")
     arch = record.get("arch", "amd64")
     host_ready(arch)
-    cores = GUEST_SIZES[record["preset"]][0]
-    memory = guest_memory(state, record["preset"], memory)
-    check_host(cores, memory)
+    cores, default = GUEST_SIZES[record["preset"]]
+    asked, memory = memory, guest_memory(state, record["preset"], memory)
+    check_host(cores, memory, way_back(memory, default))
+    if asked is not None:
+        save_memory(state, memory)
     port = free_port()
     # Replaces only a port file a killed run left: under the VM lock nothing else writes it.
     write_own(state/"session.json", json.dumps(dict(port=port), sort_keys=True)+"\n", replace=True)

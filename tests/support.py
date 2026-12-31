@@ -325,7 +325,7 @@ print("ORCAOS SSH orca " + os.environ["FAKE_HOST_KEY"], flush=True)
 # the Linux, QEMU and firmware check, the memory check and vm/launch.py.
 QCOW2_PRELUDE = """from vm import downloads
 downloads.host_ready = lambda *a, **k: None
-downloads.check_host = lambda cores, memory: None
+downloads.check_host = lambda cores, memory, hint="": None
 downloads.run_direct.__defaults__ = (downloads.Path(sys.argv.pop(1)),)
 """
 

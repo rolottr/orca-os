@@ -62,11 +62,13 @@ For example, run `sudo orcaos add rust` to install Rust and Cargo.
 | Local T3 Code service | `t3` |
 | [Tailscale](#use-tailscale-optional) for outbound access, disconnected until you run `orcaos tailscale up` | `tailscale` |
 
-Minimal needs **12 GiB** with the desktop or Docker installed. For a Minimal
-VM from a download, shut it down after adding either one and start it once
-with `kit/bin/orcaos-start --profile minimal --memory 12` (add `--name NAME`
-for a named VM). The starter saves that size with the VM and uses it on
-later starts. See the
+Minimal needs **12 GiB** with the desktop or Docker installed. Shut the VM
+down after adding either one. For the Docker format, raise Docker's memory
+to **15 GiB** first (a QCOW2 VM needs 14 GiB free on the host). Then start
+it once with `kit/bin/orcaos-start --profile minimal --memory 12` (add
+`--name NAME` for a named VM). The starter saves that size with the VM once
+it fits and uses it on later starts. To go back to 8 GiB, start once with
+`--memory 8`. See the
 [guest workflows](docs/daily-use.md#projects-and-modules) for setup details
 and the [package catalog](catalog/packages.json) for the full system package list.
 
