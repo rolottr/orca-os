@@ -109,6 +109,9 @@ under its exact name:
 ```sh
 kit/tools/verify-release .
 name=orcaos-<rev12>-amd64          # orcaos-<rev12>-amd64-minimal for Minimal
+arch=amd64                         # arm64 for an arm64 ISO
+size=developer                     # minimal for a Minimal ISO
+state="$HOME/orcaos-installation"  # the installed VM lives here; keep it
 cat "$name.iso.part-"* > "$name.iso"
 shasum -a 256 -c "$name.iso.sha256"
 kit/tools/verify-release .
@@ -122,12 +125,21 @@ from the kit's lock files on the first run, which needs about 5 GiB:
 
 ```sh
 iso="$PWD/$name.iso"
-(cd kit && python3 -m vm.installer --arch amd64 --state "$HOME/orcaos-installation" --media "$iso")
+(cd kit && python3 -m vm.installer --arch "$arch" --size "$size" --state "$state" --media "$iso")
 ```
 
-Use `--arch arm64` for an arm64 ISO. The rest of the
-[installer steps](#boot-the-installer-as-optical-media-or-virtual-usb)
-apply. For Proxmox and other hypervisors, see [the installer ISO](hypervisors.md#installer-iso).
+The installer menu works as in the
+[installer steps](#boot-the-installer-as-optical-media-or-virtual-usb).
+`--size` matters: without it the guest boots as Developer. After the
+install shuts down, boot the installed VM without the ISO from the same
+folder, with the same `arch` and `state`. Use this command on every later
+boot; the size is saved with the guest:
+
+```sh
+(cd kit && python3 -m vm.installer --arch "$arch" --state "$state")
+```
+
+For Proxmox and other hypervisors, see [the installer ISO](hypervisors.md#installer-iso).
 
 **What to keep.** The VM folder, `~/.orcaos-developer/`, `~/.orcaos-minimal/`
 or `~/.orcaos-vm-NAME/`, holds the SSH key, the pinned host key and receipts.
