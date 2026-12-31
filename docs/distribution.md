@@ -51,7 +51,9 @@ choose a fresh `--name` for the download.
 
 **Docker names and inspection.** A new `--name lab` VM uses `orcaos-vm-lab`
 for its container, volume and image tag. Unnamed VMs use `orcaos-<uuid>`.
-Existing VMs and restores keep their original names. Helpers for a named VM
+Existing VMs and restores keep their original names. A [release upgrade](../UPDATING.md#upgrade-to-a-new-version)
+that replaces a named VM appends `.upgrade-<rev12>` to its Docker name so
+the fallback keeps its storage and tag. Helpers for a named VM
 append `.memory`, `.kvm` (when probed), `.init`, `.backup` or `.restore`.
 Pass `--keep-containers` to retain the stopped containers for inspection
 with `docker ps -a`. Before repeating the command, free the retained names

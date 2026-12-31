@@ -134,11 +134,16 @@ def holder(name):
     return name+(".keep" if name.startswith("orcaos-vm-") else "-keep")
 
 
+def named_vm(name, slot=None):
+    match = re.fullmatch(r"orcaos-(vm-[a-z][a-z0-9-]{0,40})(?:\.upgrade-[0-9a-f]{12})?", name)
+    return bool(match and (slot is None or match[1] == slot))
+
+
 def docker_name(record):
     """Keep the original Docker name across restarts and restores, including older UUID names."""
     legacy = "orcaos-"+str(uuid.UUID(record["machine"]))
     name = record.get("docker_name", legacy)
-    require(name == legacy or re.fullmatch("orcaos-vm-[a-z][a-z0-9-]{0,40}", name), "Invalid Docker VM name.")
+    require(name == legacy or named_vm(name), "Invalid Docker VM name.")
     return name
 
 

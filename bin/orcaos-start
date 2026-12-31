@@ -172,7 +172,7 @@ def resume_creation(state, lock, engine_command):
     tag, image = journal.record.get("tag"), journal.record.get("image")
     if tag:
         require((re.fullmatch("orcaos-[0-9a-f-]{36}", tag)
-                 or tag.startswith("orcaos-vm-") and tag == "orcaos-"+backup.slot(state))
+                 or backup.named_vm(tag, backup.slot(state)))
                 and IMAGE_ID.fullmatch(image or ""),
                 f"{marker} is not a record this OrcaOS can read. Nothing was changed. Move the folder aside with "
                 f"{backup.move_aside(state)}, then repeat the same command.")
@@ -234,6 +234,8 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
         machine = (str(uuid.UUID(previous.removeprefix("orcaos-"))) if previous and not slot.startswith("vm-")
                    else str(uuid.uuid4()))
         name = "orcaos-"+(slot if slot.startswith("vm-") else machine)
+        if slot.startswith("vm-") and fallbacks:
+            name += ".upgrade-"+source["revision"][:12]
         check_resources(docker, platform, image, state, cores, memory + QEMU_OVERHEAD_GIB, name, keep, total, journal)
         require(backup.volume_info(docker, name) is None, f"Docker volume {name} already exists. Use another --name.")
         journal.record.update(tag=name, image=image)
@@ -468,7 +470,7 @@ def main():
                 "Use --upgrade alone with the new download.")
         args.download = args.upgrade
     require(not (args.download and args.image), "Use either --download or --image, not both.")
-    require(args.download or not args.sums, "--sums applies only to --download.")
+    require(args.download or not args.sums, "--sums applies only to --download or --upgrade.")
     require(not (args.backup or args.restore) or not (args.backup and args.restore or args.download or args.image),
             "Use --backup or --restore alone, with --name or --profile to choose the VM.")
     os.umask(0o077)
@@ -514,7 +516,8 @@ def main():
     lock = os.open(state, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         if args.upgrade:
-            return upgrade.run(state, lock, download, start, direct, resume_creation, set_aside_markers)
+            return upgrade.run(state, lock, download, start, direct, resume_creation, set_aside_markers,
+                               keep=args.keep_containers)
         upgrade.check_pending(state)
         if args.backup:
             require(not fresh, f"No saved VM in {state}.")
@@ -544,7 +547,7 @@ def main():
         except BlockingIOError:
             if not (state/"guest.json").exists():
                 raise
-            return start(docker, platform, state, slot, profile, image_dir, requested, False, None, download)
+            return start(docker, platform, state, slot, profile, image_dir, requested, False, None, download, keep=args.keep_containers)
         set_aside_markers(state)
         start(docker, platform, state, slot, profile, image_dir, requested, fresh, lock, download, retried,
               args.keep_containers)

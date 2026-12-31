@@ -92,7 +92,8 @@ orca-ide skills install --all --agent claude,codex,grok,antigravity,opencode2 --
 
 Open the [0.0.1b release](https://github.com/rolottr/orca-os/releases/tag/0.0.1b)
 and download three files into one empty folder: the **installer kit**,
-**SHA256SUMS** and one format from the Developer or Minimal column.
+**SHA256SUMS** and the format for your chosen profile. For a new hypervisor
+import, follow the linked build and enrollment instructions in the table.
 
 | If you want to… | Choose |
 | --- | --- |
@@ -101,8 +102,7 @@ and download three files into one empty folder: the **installer kit**,
 | Import a new build into your own VM | **QCOW2 or ISO**. Earlier bundled QEMU builds were boot-tested. [Proxmox](docs/proxmox.md) and [other hypervisors](docs/hypervisors.md) are documentation-based, with unit tests only. |
 | Install onto a blank virtual disk | **Bootable ISO**. See the [installer guide](docs/distribution.md#boot-the-installer-as-optical-media-or-virtual-usb). |
 
-Then, in that folder, check and unpack the kit and start the download you
-chose. Use Python 3.9+, the OpenSSH client and, for the Docker format, a
+For Docker or direct QCOW2, check and unpack the kit in that folder and start the download. Use Python 3.9+, the OpenSSH client and, for the Docker format, a
 local Docker engine. `<rev12>` is the 12-character revision in the file names.
 
 ```sh

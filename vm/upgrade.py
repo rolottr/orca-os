@@ -184,21 +184,46 @@ def import_guest(ssh, archive):
 
 def volume(record):
     if "machine" in record:
-        return "orcaos-"+str(uuid.UUID(record["machine"]))
+        return backup.docker_volume(record)
 
 
-def fallback_volumes(state, original):
+def fallback_volumes(docker, state, saved, original):
     """Only recorded former VMs may share the slot's Docker ownership label."""
-    names = {volume(original)}
+    names = set()
+
+    def include(folder, record):
+        disk = volume(record)
+        if not disk:
+            return
+        names.add(disk)
+        if ".retry-" not in disk:
+            return
+        # A successful retry leaves earlier restore attempts beside the disk.
+        label = f"org.orcaos.{backup.slot(state)}.uid"
+        for marker in folder.glob("set-aside-*/"+backup.RESTORING):
+            if not backup.SET_ASIDE.fullmatch(marker.parent.name):
+                continue
+            private(marker.parent)
+            attempt = read(regular(marker))
+            previous = attempt.get("volume", "")
+            if (previous.partition(".retry-")[0] != backup.docker_name(record)
+                    or attempt.get("image") != record["image"] or attempt.get("label") != label):
+                continue
+            info = backup.volume_info(docker, previous)
+            if info and backup.owned_volume(info, previous, label, record["image"]) and (
+                    info["Labels"].get(backup.RESTORE_LABEL) == attempt["attempt"]):
+                names.add(previous)
+
+    include(saved, original)
     for kept in state.parent.glob(state.name+".previous-*"):
         receipt = kept/"fallback"/state.name/"guest.json"
         if receipt.exists():
             private(kept)
-            names.add(volume(read(regular(receipt))))
+            include(receipt.parent, read(regular(receipt)))
     return names
 
 
-def run(state, lock, download, start, direct, resume_creation, set_aside_markers):
+def run(state, lock, download, start, direct, resume_creation, set_aside_markers, *, keep=False):
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -246,7 +271,7 @@ def run(state, lock, download, start, direct, resume_creation, set_aside_markers
                     return direct(state, None, lock, action)
                 docker, platform = engine()
                 set_aside_markers(state)
-                start(docker, platform, state, slot, None, None, None, False, lock, action=action)
+                start(docker, platform, state, slot, None, None, None, False, lock, keep=keep, action=action)
             boot(lambda ssh: transfer(ssh, work, plan, pins, exporter), old)
             if not plan.get("archive"):
                 finish(work, state)
@@ -285,7 +310,7 @@ def run(state, lock, download, start, direct, resume_creation, set_aside_markers
                 docker, platform = engine()
                 set_aside_markers(state)
                 start(docker, platform, state, slot, None, None, None, fresh, new_lock, download, retried,
-                      action=action, fallbacks=fallback_volumes(state, original))
+                      keep=keep, action=action, fallbacks=fallback_volumes(docker, state, saved, original))
             boot(lambda ssh: import_guest(ssh, archive), new)
             finish(work, state)
         finally:

@@ -98,7 +98,7 @@ class Upgrade(unittest.TestCase):
 
     def test_interrupted_import_keeps_original_disk_and_reuses_new_volume(self):
         self.fixture()
-        old = "orcaos-"+json.loads(self.original)["machine"]
+        old = "orcaos-vm-lab"
         before = self.starter.docker.data()["contents"][old]
         (self.home/"interrupt").touch()
         code, out = self.invoke(*self.args)
@@ -113,7 +113,9 @@ class Upgrade(unittest.TestCase):
         self.assertIn("Repeat the same --upgrade", out)
         self.assertIn(Path(self.args[-1]).name, out)
         self.assertIn(old, out)
-        self.assertIn(json.loads(new)["machine"], out)
+        replacement = old+".upgrade-"+downloads.kit_revision()[:12]
+        self.assertEqual(json.loads(new)["docker_name"], replacement)
+        self.assertIn(replacement, out)
         (self.home/"interrupt").unlink()
         code, out = self.invoke(*self.args)
         self.assertEqual(code, 0, out)
@@ -124,6 +126,39 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(len(docker["volumes"]), 2)
         self.assertEqual(docker["contents"][old], before)
         self.assertFalse(any(call[:2] == ["volume", "rm"] for call in docker["calls"]))
+
+    def test_keep_containers_applies_to_both_upgrade_boots(self):
+        self.fixture()
+        offset = len(self.starter.docker.data()["calls"])
+        code, out = self.invoke(*self.args, "--keep-containers")
+        self.assertEqual(code, 0, out)
+        runs = [c for c in self.starter.docker.data()["calls"][offset:] if c[0] == "run"]
+        self.assertFalse(any("--rm" in c for c in runs))
+        names = {c[c.index("--name")+1] for c in runs}
+        self.assertIn("orcaos-vm-lab", names)
+        self.assertIn("orcaos-vm-lab.upgrade-"+downloads.kit_revision()[:12], names)
+
+    def test_upgrade_preserves_both_restore_attempts(self):
+        self.fixture()
+        folder = self.home/"backup"
+        code, out = self.invoke("--name", "lab", "--backup", str(folder))
+        self.assertEqual(code, 0, out)
+        self.state.rename(self.home/"old")
+        docker = self.starter.docker
+        docker.edit(lambda d: d.update(volumes={}, contents={}, containers={}, fail_import=True))
+        restore = ("--name", "lab", "--restore", str(folder))
+        code, out = self.invoke(*restore)
+        self.assertNotEqual(code, 0, out)
+        docker.edit(lambda d: d.update(fail_import=False))
+        code, out = self.invoke(*restore)
+        self.assertEqual(code, 0, out)
+        before = docker.data()["contents"]
+        self.assertEqual(set(before), {"orcaos-vm-lab", "orcaos-vm-lab.retry-1"})
+        code, out = self.invoke(*self.args)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Docker volume orcaos-vm-lab.retry-1", out)
+        after = docker.data()["contents"]
+        self.assertEqual({name: after[name] for name in before}, before)
 
     def test_qcow2_retry_after_old_folder_moves(self):
         self.fixture(qcow2=True)

@@ -226,7 +226,11 @@ exports and reuses a completed export. The private sibling folder
 success. SLOT is `minimal`, `developer` or `vm-NAME`. Keep this folder
 private. Its `state.tar` holds secrets in clear text. The old VM is in
 `fallback/.orcaos-SLOT` with its SSH keys and original disk or Docker
-volume receipt. The original Docker volume keeps its UUID and image.
+volume receipt. Docker keeps the exact original volume name, including any
+`.retry-N` suffix from a restore. A named replacement uses
+`orcaos-vm-NAME.upgrade-<rev12>` for its Docker name. Keep using `--name NAME`
+with the starter. `--keep-containers` retains containers from both boots.
+Rename retained containers before retrying or restarting.
 
 To revert a migration, stop the replacement, save any later work separately,
 move its whole VM folder to a new unused path, then move the fallback
@@ -257,6 +261,10 @@ Import stages files privately, rejects downgrades and incompatible guests,
 installs modules with the destination pins and sets the previous directories
 aside at the printed paths. It preserves numeric ownership, modes and
 symlinks. The destination keeps its own SSH enrollment and machine ID.
+A starter-created replacement gets the new host keypair's public key through
+QEMU firmware. For a direct [hypervisor import](docs/hypervisors.md) without
+a launcher key, supply the operator's public key on the local seed drive
+before the first boot. The archive cannot replace either enrollment.
 
 ### Release policy
 
