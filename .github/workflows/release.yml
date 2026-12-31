@@ -638,7 +638,9 @@ jobs:
               sys.exit("Expected KVM acceleration during smoke boot, but did not see it.")
           if not saw_ready:
               sys.exit(f"Guest did not reach ORCAOS READY (starter exit {code}).")
-          if sent_poweroff and code != 0:
+          if not saw_shell or not sent_poweroff:
+              sys.exit(f"The private guest shell did not open after ORCAOS READY (starter exit {code}).")
+          if code != 0:
               sys.exit(f"Starter exited with {code} after ORCAOS READY and sudo poweroff.")
           print("Smoke boot succeeded: KVM active, ORCAOS READY reached, guest powered off cleanly.")
           PY
