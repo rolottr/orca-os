@@ -161,6 +161,13 @@ resource settings to the engine size below. Docker Desktop reports a few
 percent less memory than its setting, and the starter allows for that. A
 computer with 16 GB of RAM can run Minimal through Docker, but not Developer.
 
+On Windows, Docker Desktop's WSL 2 back end takes its memory and CPUs from
+WSL 2, which by default gets half of the PC's RAM. Set them under `[wsl2]`
+in `%UserProfile%\.wslconfig`, for example `memory=20GB` and `processors=4`
+for Developer, or `memory=12GB` (`16GB` with the desktop or Docker) and
+`processors=2` for Minimal. Then run `wsl --shutdown` and start Docker
+Desktop again.
+
 | Format | Profile | CPUs | Memory | Disk |
 | --- | --- | --- | --- | --- |
 | Docker/QEMU | Developer | 4 | Engine with 19 GiB, 18 GiB free at start | Download plus up to 64 GiB guest disk in Docker storage |
