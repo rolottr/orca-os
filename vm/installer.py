@@ -10,6 +10,7 @@ from orcaos.packages import hashes
 from .acquire import acquire, ROOT
 from .distribute import ARCH, cache_image
 from .launch import main, regular
+from .qemu import installer_drives
 
 
 def prepare_cache(state, arch=ARCH):
@@ -42,20 +43,11 @@ def prepare_cache(state, arch=ARCH):
 
 
 def drives(args):
-    arch = args.arch or ARCH
-    result = ["-drive", "if=none,id=target,format=qcow2,file=disk.qcow2",
-              "-device", "virtio-blk-pci,drive=target,serial=orcaos-0,bootindex=2"]
-    if args.media:
-        media = regular(args.media)
-        cache = regular(args.cache or prepare_cache(args.state, arch=arch))
-        result += ["-drive", f"if=none,id=cache,format=raw,readonly=on,file={cache}",
-                   "-device", "virtio-blk-pci,drive=cache,serial=orcaos-1",
-                   "-drive", f"if=none,id=boot,format=raw,readonly=on,file={media}"]
-        if args.usb:
-            result += ["-device", "qemu-xhci", "-device", "usb-storage,drive=boot,removable=on,bootindex=1"]
-        else:
-            result += ["-device", "virtio-scsi-pci", "-device", "scsi-cd,drive=boot,bootindex=1"]
-    return result
+    if not args.media:
+        return installer_drives()
+    media = regular(args.media)
+    cache = regular(args.cache or prepare_cache(args.state, arch=args.arch or ARCH))
+    return installer_drives(media, cache, args.usb)
 
 
 if __name__ == "__main__":

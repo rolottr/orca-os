@@ -11,6 +11,7 @@ import time
 from orcaos.common import ROOT, read, require, run, sha
 from orcaos.packages import hashes, verify
 from orcaos.profile import resolve
+from . import qemu
 from .acquire import acquire, fetch
 from .distribute import ARCH, ARCHES, build_disk, cloud_image, console_for, download
 
@@ -143,16 +144,13 @@ ExecStart=/usr/bin/python3 -I /opt/orcaos/factory.py
                   text=True, check=True)
     require(not edit.stderr.splitlines()[1:], "FACTORY-INJECTION "+edit.stderr)
     run("dd", "if=root", f"of={raw_name}", "bs=4M", f"seek={offset}B", "conv=notrunc", cwd=work, timeout=1800)
-    code_fw, vars_fw = [Path("/usr/share")/p for p in read(ROOT/"vm/firmware.lock")[arch]]
+    code_fw, vars_fw = qemu.firmware(arch)
     shutil.copyfile(vars_fw, work/"efi")
     run("qemu-img", "create", "-f", "qcow2", "target.qcow2", "64G", cwd=work)
-    qemu_bin, machine, cpu = (("qemu-system-x86_64", "q35", "max") if arch == "amd64"
-                              else ("qemu-system-aarch64", "virt", "neoverse-n1"))
-    command = [qemu_bin, "-machine", machine, "-accel", "tcg", "-cpu", cpu,
+    command = [*qemu.machine_args(arch, "tcg"),
                "-smbios", "type=1,serial=orcaos-factory", "-smp", "2", "-m", "4096", "-nodefaults", "-no-reboot", "-nic", "none",
                "-display", "none", "-monitor", "none", "-serial", "stdio", "-device", "virtio-rng-pci",
-               "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={code_fw}",
-               "-drive", "if=pflash,unit=1,format=raw,file=efi",
+               *qemu.flash_drives(code_fw),
                "-drive", f"if=none,id=os,format=raw,file={raw_name}",
                "-device", "virtio-blk-pci,drive=os,bootindex=1",
                "-drive", "if=none,id=target,format=qcow2,file=target.qcow2",

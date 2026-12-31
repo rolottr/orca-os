@@ -663,7 +663,7 @@ original engine. Resume older images that reject `--size` with the checkout
 that built them.
 
 For manual packaging, start with a fresh context containing only the
-launcher, key and disk check helpers and clean base.
+launcher, QEMU builder, firmware lock, key and disk check helpers and clean base.
 The QEMU process must run on the Docker engine’s native Linux platform.
 Use `linux/arm64` on Apple silicon and `linux/amd64` on x86-64. An ARM64
 guest needs an ARM64 engine. For custom builds, match the
@@ -671,7 +671,7 @@ guest needs an ARM64 engine. For custom builds, match the
 1000. The guest handles downloads on first boot.
 
 ```bash
-cp vm/launch.py vm/keys.py vm/diskcheck.py "$lab/context/"
+cp vm/launch.py vm/qemu.py vm/firmware.lock vm/keys.py vm/diskcheck.py "$lab/context/"
 cp "$lab/out/$name.qcow2" "$lab/context/base.qcow2"
 names=$(python3 -B -m vm.release names "$rev" "$preset" "$platform" "$arch")
 read -r _ _ archive tag <<< "$names"

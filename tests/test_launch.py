@@ -7,7 +7,7 @@ import unittest
 import uuid
 from unittest import mock
 
-from vm import launch
+from vm import launch, qemu
 from tests.support import efi_vars, overlay
 
 KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv0dWYt6mWbmDUsgmB0WI1V0bK6Ms6GObXxbjpycDmK"
@@ -139,6 +139,9 @@ class Command(unittest.TestCase):
         self.assertEqual(self.value(command, "-cpu"), "max")
         self.assertEqual((self.value(command, "-smp"), self.value(command, "-m")), ("2", "8192"))
         self.assertEqual(self.value(command, "-uuid"), self.machine)
+        self.assertEqual(self.value(command, "-serial"), "chardev:tty")
+        self.assertEqual(self.value(command, "-qmp"), "unix:qmp.sock,server=on,wait=off")
+        self.assertEqual(self.value(command, "-smbios"), "type=1,serial=orcaos:"+KEY.split()[1])
         network = " ".join(command)
         self.assertIn("hostfwd=tcp:127.0.0.1:2299-", network)
         self.assertIn("restrict=on", network)
@@ -163,6 +166,30 @@ class Command(unittest.TestCase):
                          "orcaos-size-developer-16384-arm64")
         self.assertEqual(launch.size_mark({"preset": "developer", "modules": []}, "amd64"),
                          "orcaos-size-developer-16384")
+
+    def test_lab_seed_keeps_its_own_key_and_plain_console(self):
+        code, variables = self.root/"code", self.root/"vars"
+        code.write_bytes(b"code")
+        with variables.open("wb") as stream:
+            stream.truncate((4 << 20) - 4)
+        cfg = dict(arch="amd64", cpu="Nehalem", cores=2, ram=8, ssh=2299, secure=True,
+                   instance="seeded", drives=["disk.raw", "seed.iso"], wrong_rtc=True)
+        with mock.patch.object(qemu, "firmware", return_value=(code, variables)):
+            command = qemu.command(self.guest, cfg)
+        self.assertEqual(self.value(command, "-cpu"), "Nehalem")
+        self.assertEqual(self.value(command, "-machine"), "q35,smm=on")
+        self.assertEqual(self.value(command, "-serial"), "stdio")
+        self.assertEqual(self.value(command, "-qmp"), "unix:control,server=on,wait=off")
+        self.assertIn("file=seed.iso,if=none,id=d1,format=raw,readonly=on", command)
+        self.assertIn("base=2020-01-01T00:00:00,clock=vm", command)
+        self.assertNotIn("-smbios", command)
+
+    def test_installer_media_keeps_boot_priority_over_the_target(self):
+        for usb, kind in ((False, "scsi-cd"), (True, "usb-storage")):
+            with self.subTest(usb=usb):
+                drives = qemu.installer_drives("installer.iso", "cache.iso", usb)
+                self.assertTrue(any(d.startswith(kind+",drive=boot,") and d.endswith("bootindex=1") for d in drives))
+                self.assertIn("virtio-blk-pci,drive=target,serial=orcaos-0,bootindex=2", drives)
 
     def test_bad_options_stop_before_qemu(self):
         for args in (["--ssh", "80"], ["--memory", "4096"], ["--stop-timeout", "0"]):

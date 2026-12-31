@@ -18,26 +18,25 @@ import time
 import uuid
 
 if __package__:
+    from . import qemu
+    from .qemu import QMP_SOCKET, choose_accel
     from .diskcheck import check_path
-    from .keys import create_identity, identity, public_key, qemu_network, read_public
+    from .keys import create_identity, identity, public_key, read_public
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import qemu
+    from qemu import QMP_SOCKET, choose_accel
     from diskcheck import check_path
-    from keys import create_identity, identity, public_key, qemu_network, read_public
+    from keys import create_identity, identity, public_key, read_public
 
 ARCHES = ("amd64", "arm64")
 HOST_ARCHES = {"amd64": ("x86_64", "amd64"), "arm64": ("aarch64", "arm64")}
-FIRMWARE_FILES = {
-    "amd64": (Path("/usr/share/OVMF/OVMF_CODE_4M.fd"), Path("/usr/share/OVMF/OVMF_VARS_4M.fd")),
-    "arm64": (Path("/usr/share/AAVMF/AAVMF_CODE.fd"), Path("/usr/share/AAVMF/AAVMF_VARS.fd")),
-}
 GUEST_SIZES = {"minimal": (2, 8), "developer": (4, 16)}
 QEMU_OVERHEAD_GIB = 2
 MAX_MEMORY = 32768
 # Builds name an internal snapshot of the base disk after its profile size (and arm64 arch).
 # The disk is never started from it. It only carries the size and arch to this launcher.
 SIZE_MARK = re.compile(r"orcaos-size-(minimal|developer)-([0-9]{4,5})(?:-(amd64|arm64))?")
-QMP_SOCKET = "qmp.sock"
 STOP_TIMEOUT = 90
 KVM_GET_API_VERSION = 0xAE00
 EMULATION_NOTICE = ("using software emulation because /dev/kvm is not usable here. Setup and agents "
@@ -69,18 +68,6 @@ def kvm_usable(path="/dev/kvm", arch="amd64"):
         return False
     finally:
         os.close(fd)
-
-
-def choose_accel(requested, usable, arch="amd64"):
-    """Return the QEMU accelerator for --accel auto, kvm or tcg."""
-    if requested == "kvm" and not usable:
-        host = "Linux x86-64" if arch == "amd64" else "Linux ARM64"
-        raise ValueError(f"--accel kvm needs a usable /dev/kvm on a {host} host. "
-                         "Check that virtualization is enabled and that you can open /dev/kvm, "
-                         "or drop --accel to fall back to emulation")
-    if requested == "tcg" or not usable:
-        return "tcg"
-    return "kvm"
 
 
 def guest_size(profile):
@@ -450,7 +437,7 @@ def main(installer=None):
         parser.error(f"Base image is for {marked}, not {args.arch}")
     env_arch = os.environ.get("ORCAOS_ARCH") if Path("/.dockerenv").exists() else None
     arch = args.arch or marked or (env_arch if env_arch in ARCHES else None) or "amd64"
-    code_fw, vars_fw = FIRMWARE_FILES[arch]
+    code_fw, vars_fw = qemu.firmware(arch)
     if installer and not args.media and (args.cache or args.usb):
         parser.error("--cache and --usb require --media")
     if not 1024 <= args.ssh <= 65535:
@@ -500,28 +487,9 @@ def main(installer=None):
         print("OrcaOS using KVM hardware acceleration", flush=True)
     else:
         say(emulation_notice(arch) if args.accel == "auto" else "using software emulation as requested (--accel tcg)")
-    if arch == "amd64":
-        qemu_bin, machine_type, cpu = "qemu-system-x86_64", "q35", ("host" if accel == "kvm" else "max")
-    else:
-        # Ubuntu 2173906: the pinned AAVMF cannot initialize -cpu max under TCG; use neoverse-n1.
-        qemu_bin = "qemu-system-aarch64"
-        machine_type = "virt,gic-version=host" if accel == "kvm" else "virt"
-        cpu = "host" if accel == "kvm" else "neoverse-n1"
-    command = [qemu_bin, "-machine", machine_type, "-accel", accel,
-               "-cpu", cpu, "-smp", str(cores), "-m", str(memory),
-               "-uuid", machine, "-nodefaults", "-display", "none", "-monitor", "none",
-               "-qmp", f"unix:{QMP_SOCKET},server=on,wait=off",
-               "-chardev", "stdio,id=tty,signal=off", "-serial", "chardev:tty",
-               *qemu_network(args.ssh, public=saved), "-rtc", "base=utc,clock=host",
-               "-device", "virtio-rng-pci",
-               "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={code_fw}",
-               "-drive", "if=pflash,unit=1,format=raw,file=efi"]
-    if installer:
-        command.extend(installer(args))
-    else:
-        command.extend(["-drive", "if=virtio,format=qcow2,file=disk.qcow2"])
-        if args.cache:
-            command.extend(["-drive", f"if=virtio,format=raw,readonly=on,file={regular(args.cache)}"])
+    drives = installer(args) if installer else qemu.disk_drives(regular(args.cache) if args.cache else None)
+    command = qemu.build(arch=arch, accel=accel, cores=cores, memory=memory, code=code_fw,
+                         guest_uuid=machine, drives=drives, ssh=args.ssh, public=saved)
     if not (installer and args.media):
         print(f"SSH on 127.0.0.1:{args.ssh} after ORCAOS READY. Verify the guest fingerprint below.", flush=True)
     os.chdir(guest)

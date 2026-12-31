@@ -168,7 +168,7 @@ def assemble(docker, build, lab, ready, source):
         context = lab/"context"
         context.mkdir()
         os.link(disk, context/disk.name)
-        for script in ("launch.py", "keys.py", "diskcheck.py"):
+        for script in ("launch.py", "qemu.py", "firmware.lock", "keys.py", "diskcheck.py"):
             shutil.copyfile(ROOT/"vm"/script, context/script)
         require(version(build["profile"], platform, arch) == build, "Source changed during build.")
         base = built_image(docker, name, platform, lab/"tool.id")

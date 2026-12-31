@@ -189,7 +189,7 @@ jobs:
           # Free the source Ubuntu media once ISO and disk assembly are complete.
           rm -rf "$lab/inputs"
 
-          cp vm/launch.py vm/keys.py vm/diskcheck.py "$lab/context/"
+          cp vm/launch.py vm/qemu.py vm/firmware.lock vm/keys.py vm/diskcheck.py "$lab/context/"
           cp "$lab/out/$name.qcow2" "$lab/context/base.qcow2"
           cat vm/runner.Dockerfile vm/runtime.Dockerfile | \
             docker build --build-arg ORCAOS_ARCH="$ARCH" --provenance=false --platform "$platform" -t "$tag" -f - "$lab/context"
@@ -368,7 +368,7 @@ jobs:
           names=$(python3 -B -m vm.release names "$REV" "$PRESET" "$platform")
           read -r name _ archive tag <<< "$names"
 
-          cp vm/launch.py vm/keys.py vm/diskcheck.py "$lab/context/"
+          cp vm/launch.py vm/qemu.py vm/firmware.lock vm/keys.py vm/diskcheck.py "$lab/context/"
           cp "$RUNNER_TEMP/qcow2/$name.qcow2" "$lab/context/base.qcow2"
           cat vm/runner.Dockerfile vm/runtime.Dockerfile | \
             docker build --provenance=false --platform "$platform" -t "$tag" -f - "$lab/context"
