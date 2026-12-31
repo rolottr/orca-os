@@ -266,7 +266,8 @@ def mcp_screenshot():
     answer=[json.loads(line) for line in data.stdout.splitlines()]
     check([item["id"] for item in answer]==[1,2,3],"MCP-REPLIES")
     check(answer[0]["result"]["protocolVersion"]=="2025-06-18","MCP-INIT")
-    check({t["name"] for t in answer[1]["result"]["tools"]}=={"start","exec","screenshot","stop"},"MCP-TOOLS")
+    check({t["name"] for t in answer[1]["result"]["tools"]}=={
+        "start","exec","screenshot","stop","windows","type_text","key","move","click","drag","cancel"},"MCP-TOOLS")
     image,=answer[2]["result"]["content"]
     check(image["mimeType"]=="image/png" and image["type"]=="image" and
           base64.b64decode(image["data"],validate=True).startswith(b"\x89PNG\r\n\x1a\n"),"MCP-PNG")

@@ -1,5 +1,6 @@
 """Private viewer transport and a stdio bridge to the managed desktop."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -10,8 +11,9 @@ import socket
 import subprocess as sp
 import sys
 import tempfile
+import threading
 
-from . import (BASE, REPLACED, STORE, desktop_up, display_command, env, inventory,
+from . import (BASE, REPLACED, STORE, controls, desktop_up, display_command, env, inventory,
                request as desktop_request, require_desktop)
 from ..common import read, require
 
@@ -83,19 +85,28 @@ def tools():
             schema.update(properties={"argv":{"type":"array","items":{"type":"string"},"minItems":1}},
                           required=["argv"])
         yield dict(name=name,description="Managed PTY desktop "+name,inputSchema=schema)
+    for name,(description,fields) in controls.TOOLS.items():
+        schema = dict(type="object",properties=fields,additionalProperties=False,
+                      required=[key for key,field in fields.items() if "default" not in field])
+        yield dict(name=name,description=description,inputSchema=schema)
 
 
-def invoke(params, notices):
+def invoke(params, notices, cancelled=None):
     name=params["name"]
     args=params.get("arguments",{})
     require(name in {t["name"] for t in tools()} and type(args) is dict,"TOOL")
-    argv=args.get("argv",[])
-    require((name=="exec" and set(args)=={"argv"} and type(argv) is list and argv and
-             all(type(a) is str for a in argv)) or (name!="exec" and not args),"ARGUMENTS")
+    if name in controls.TOOLS:
+        args = controls.arguments(name,args)
+    else:
+        argv=args.get("argv",[])
+        require((name=="exec" and set(args)=={"argv"} and type(argv) is list and argv and
+                 all(type(a) is str for a in argv)) or (name!="exec" and not args),"ARGUMENTS")
     require_desktop()
-    lease = desktop_request(name)
+    lease = desktop_request("input" if name in controls.TOOLS else name)
     if lease.get("replaced") and name!="stop":
         notices.append(dict(type="text",text=REPLACED))
+    if name in controls.TOOLS:
+        return dict(type="text",text=controls.perform(lease,name,args,cancelled))
     if name in ("start","stop"):
         return dict(type="text",text=env(lease)["DISPLAY"]+"\n" if name=="start" else "ok")
     with tempfile.TemporaryDirectory(dir=BASE.parent) as tmp:
@@ -112,35 +123,83 @@ def invoke(params, notices):
             return dict(type="text",text=result.read(65536).decode(errors="replace") or "ok")
 
 
+def reply(request, cancelled):
+    response = {"jsonrpc":"2.0","id":request.get("id")}
+    notices = []
+    try:
+        method=request.get("method")
+        if method=="initialize":
+            result=dict(protocolVersion="2025-06-18",capabilities={"tools":{}},
+                        serverInfo={"name":"orcaos-desktop","version":"1"})
+        elif method=="ping":
+            result={}
+        elif method=="tools/list":
+            result=dict(tools=list(tools()))
+        elif method=="tools/call":
+            if cancelled.is_set():
+                raise controls.Refused("Input cancelled.")
+            item = invoke(request["params"],notices,cancelled)
+            result=dict(content=[*notices,item])
+        else:
+            raise ValueError("METHOD")
+        response["result"]=result
+    except controls.Refused as error:
+        response["result"]=dict(isError=True,content=[*notices,dict(type="text",text=str(error))])
+    except (ValueError,TypeError,KeyError,OSError,sp.SubprocessError):
+        message = "Invalid or refused desktop operation"
+        if notices:
+            message = REPLACED+" "+message
+        response["error"]={"code":-32602,"message":message}
+    return response
+
+
 def mcp():
-    while True:
-        line=sys.stdin.buffer.readline(65537)
-        if not line or len(line)>65536:
-            return
-        response={"jsonrpc":"2.0","id":None}
-        notices = []
-        try:
-            request=json.loads(line)
-            if "id" not in request:
-                continue
-            response["id"]=request["id"]
-            method=request["method"]
-            if method=="initialize":
-                result=dict(protocolVersion="2025-06-18",capabilities={"tools":{}},
-                            serverInfo={"name":"orcaos-desktop","version":"1"})
-            elif method=="ping":
-                result={}
-            elif method=="tools/list":
-                result=dict(tools=list(tools()))
-            elif method=="tools/call":
-                item = invoke(request["params"],notices)
-                result=dict(content=[*notices,item])
-            else:
-                raise ValueError("METHOD")
-            response["result"]=result
-        except (ValueError,TypeError,KeyError,OSError,sp.SubprocessError):
-            message = "Invalid or refused desktop operation"
-            if notices:
-                message = REPLACED+" "+message
-            response["error"]={"code":-32602,"message":message}
-        print(json.dumps(response),flush=True)
+    pending = {}
+    lock = threading.Lock()
+
+    def respond(request, event):
+        response = reply(request, event)
+        with lock:
+            pending.pop(request["id"],None)
+            print(json.dumps(response),flush=True)
+
+    # Keep command order while the reader remains free to interrupt typing.
+    with ThreadPoolExecutor(max_workers=1) as queue:
+        while True:
+            line=sys.stdin.buffer.readline(65537)
+            if not line or len(line)>65536:
+                return
+            try:
+                request=json.loads(line)
+                require(type(request) is dict,"REQUEST")
+                params = request.get("params",{})
+                require(type(params) is dict,"PARAMS")
+                if request.get("method")=="notifications/cancelled":
+                    with lock:
+                        cancel = False
+                        for rid,event in pending.items():
+                            cancel = cancel or rid==params.get("requestId")
+                            if cancel:
+                                event.set()
+                    continue
+                if "id" not in request:
+                    continue
+                require(type(request["id"]) in (str,int),"ID")
+                event = threading.Event()
+                name = params.get("name") if request.get("method")=="tools/call" else None
+                args = params.get("arguments",{})
+                if name in ("stop","cancel") and args=={}:
+                    with lock:
+                        for active in pending.values():
+                            active.set()
+                if name=="cancel" or (name=="key" and type(args) is dict and
+                                      str(args.get("keys")).lower()=="escape"):
+                    respond(request,event)
+                    continue
+                if name in controls.TOOLS:
+                    with lock:
+                        pending[request["id"]] = event
+                queue.submit(respond,request,event)
+            except (TypeError,ValueError):
+                with lock:
+                    print(json.dumps(reply({},threading.Event())),flush=True)

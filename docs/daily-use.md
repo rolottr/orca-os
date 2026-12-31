@@ -139,7 +139,21 @@ Add desktop with `sudo orcaos add desktop`. From a live managed shell run `orcao
 
 The desktop broker restarts after an unexpected stop. If it has to replace a lost display, the next desktop command or MCP result warns you. Restart any apps you need and run `orcaos desktop attach` again for a new viewer ticket and password.
 
-A managed shell can start `orcaos desktop mcp` as a stdio subprocess. The adapter exposes `start`, `exec` with an argv array, `screenshot` and `stop`. The process must retain its controlling Orca PTY. Connect only trusted clients, as desktop commands have the guest administrator's privileges.
+A managed shell can start `orcaos desktop mcp` as a stdio subprocess. It supports `start`, `exec` with an argv array, `screenshot`, `stop` and the tools below. The process must retain its controlling Orca PTY. Connect only trusted clients, as desktop commands have the guest administrator's privileges.
+
+Run `orcaos desktop windows` first. Use the ID from the first line as `TARGET` in the same terminal or as the MCP `target` argument. Check the focused window before typing. Coordinates are pixels from the top left.
+
+| CLI after `orcaos desktop` | MCP tool and arguments | Action |
+|---|---|---|
+| `windows` | `windows()` | Show the target and one row per window with its ID, position, size and title. |
+| `type_text TARGET 'café'` | `type_text(target, text)` | Type Unicode text. Each line break presses Return and may submit a form. |
+| `key TARGET 'ctrl+a BackSpace'` | `key(target, keys)` | Press a key or shortcut. Separate successive chords with spaces. |
+| `move TARGET 120 80` | `move(target, x, y)` | Hover without clicking. |
+| `click TARGET 120 80 left 2` | `click(target, x, y, button, count)` | Click once by default. Choose left, middle or right and one to three clicks. |
+| `drag TARGET 120 80 300 90` | `drag(target, x1, y1, x2, y2)` | Drag with the left button. |
+| `cancel` | `cancel()` | Stop typing and invalidate queued input. |
+
+Press Escape in the viewer or use `key TARGET Escape` to interrupt typing. MCP clients can also send `notifications/cancelled` with the request ID. A short batch of keystrokes may already be in flight. After a stop or display replacement, inspect the screen and run `windows` again for a fresh target. Avoid typing secrets into command arguments or recorded sessions.
 
 `sudo orcaos add browser` enables Chrome for Testing through `orcaos-browser script.cjs`. Use `const open = require(process.env.ORCAOS_BROWSER)` and pass a private profile directory to open. Use the desktop exec command for headed runs. No browser sandbox override is supported.
 
