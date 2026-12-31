@@ -92,7 +92,11 @@ def pack(out, roots, info, exclude=None):
             return
         archive.inodes.clear()  # Each regular file carries its own bytes, never a tar link.
         item = archive.gettarinfo(str(path), name)
-        require(item and (item.isfile() or item.isdir() or item.issym()), "Unsupported file in guest state.")
+        require(item and (item.isfile() or item.isdir() or item.issym()), f"Unsupported file in guest state: {name!r}.")
+        # The import refuses these bits, so stop here, before the original VM is set aside.
+        require(item.isdir() or not item.mode & 0o6000,
+                f"{name!r} has a set-user-ID or set-group-ID bit, which the import refuses. "
+                "Remove it with chmod u-s,g-s, then retry.")
         digest = None
         if item.isfile():
             with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW)) as source:
