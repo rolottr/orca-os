@@ -1,4 +1,4 @@
-"""Launch a private persistent amd64 guest."""
+"""Launch a private persistent amd64 or arm64 guest."""
 import argparse
 import fcntl
 import hashlib
@@ -25,12 +25,18 @@ else:
     from diskcheck import check_path
     from keys import create_identity, identity, public_key, qemu_network, read_public
 
+ARCHES = ("amd64", "arm64")
+HOST_ARCHES = {"amd64": ("x86_64", "amd64"), "arm64": ("aarch64", "arm64")}
+FIRMWARE_FILES = {
+    "amd64": (Path("/usr/share/OVMF/OVMF_CODE_4M.fd"), Path("/usr/share/OVMF/OVMF_VARS_4M.fd")),
+    "arm64": (Path("/usr/share/AAVMF/AAVMF_CODE.fd"), Path("/usr/share/AAVMF/AAVMF_VARS.fd")),
+}
 GUEST_SIZES = {"minimal": (2, 8), "developer": (4, 16)}
 QEMU_OVERHEAD_GIB = 2
 MAX_MEMORY = 32768
-# Builds name an internal snapshot of the base disk after its profile size.
-# The disk is never started from it. It only carries the size to this launcher.
-SIZE_MARK = re.compile(r"orcaos-size-(minimal|developer)-([0-9]{4,5})")
+# Builds name an internal snapshot of the base disk after its profile size (and arm64 arch).
+# The disk is never started from it. It only carries the size and arch to this launcher.
+SIZE_MARK = re.compile(r"orcaos-size-(minimal|developer)-([0-9]{4,5})(?:-(amd64|arm64))?")
 QMP_SOCKET = "qmp.sock"
 STOP_TIMEOUT = 90
 KVM_GET_API_VERSION = 0xAE00
@@ -38,11 +44,20 @@ EMULATION_NOTICE = ("using software emulation because /dev/kvm is not usable her
                     "run several times slower and the first boot can take an hour. On a Linux x86-64 "
                     "host, enable virtualization in the firmware and add your user to the kvm group. "
                     "In Docker, pass the device: bin/orcaos-start does this when the engine allows it")
+ARM64_EMULATION_NOTICE = ("using software emulation because /dev/kvm is not usable here. Setup and agents "
+                          "run several times slower and the first boot can take an hour. On a Linux ARM64 "
+                          "host, enable KVM and add your user to the kvm group. On macOS Docker Desktop, "
+                          "the Linux engine VM has no /dev/kvm, so Docker/QEMU runs without hardware "
+                          "acceleration")
 
 
-def kvm_usable(path="/dev/kvm"):
-    """True when this x86-64 host can open KVM and it answers with the stable API version."""
-    if platform.machine().lower() not in ("x86_64", "amd64"):
+def emulation_notice(arch="amd64"):
+    return EMULATION_NOTICE if arch == "amd64" else ARM64_EMULATION_NOTICE
+
+
+def kvm_usable(path="/dev/kvm", arch="amd64"):
+    """True when this host matches arch, can open KVM, and KVM answers with the stable API version."""
+    if platform.machine().lower() not in HOST_ARCHES.get(arch, ()):
         return False
     try:
         fd = os.open(path, os.O_RDWR | os.O_CLOEXEC)
@@ -56,10 +71,11 @@ def kvm_usable(path="/dev/kvm"):
         os.close(fd)
 
 
-def choose_accel(requested, usable):
+def choose_accel(requested, usable, arch="amd64"):
     """Return the QEMU accelerator for --accel auto, kvm or tcg."""
     if requested == "kvm" and not usable:
-        raise ValueError("--accel kvm needs a usable /dev/kvm on a Linux x86-64 host. "
+        host = "Linux x86-64" if arch == "amd64" else "Linux ARM64"
+        raise ValueError(f"--accel kvm needs a usable /dev/kvm on a {host} host. "
                          "Check that virtualization is enabled and that you can open /dev/kvm, "
                          "or drop --accel to fall back to emulation")
     if requested == "tcg" or not usable:
@@ -74,19 +90,37 @@ def guest_size(profile):
     return cores, ram
 
 
-def size_mark(profile):
+def size_mark(profile, arch="amd64"):
     cores, ram = guest_size(profile)
-    return f"orcaos-size-{profile['preset']}-{ram * 1024}"
+    suffix = "" if arch == "amd64" else "-"+arch
+    return f"orcaos-size-{profile['preset']}-{ram * 1024}{suffix}"
 
 
-def marked_size(base):
-    """Return (size, MiB) recorded in a base disk by its build, or None for older disks."""
+def _marked_entries(base):
     info = json.loads(sp.run(["qemu-img", "info", "-U", "-f", "qcow2", "--output=json", base], check=True,
                              stdout=sp.PIPE, text=True).stdout)
     found = {m.groups() for m in (SIZE_MARK.fullmatch(s.get("name", "")) for s in info.get("snapshots", ())) if m}
     if len(found) > 1:
         raise ValueError("Base image records conflicting guest sizes")
-    return next(((size, int(memory)) for size, memory in found), None)
+    return next(iter(found), None)
+
+
+def marked_size(base):
+    """Return (size, MiB) recorded in a base disk by its build, or None for older disks."""
+    entry = _marked_entries(base)
+    return (entry[0], int(entry[1])) if entry else None
+
+
+def marked_arch(base):
+    """Return the guest arch recorded in a QCOW2 base disk, or None if not marked."""
+    try:
+        with base.open("rb") as stream:
+            if stream.read(4) != b"QFI\xfb":
+                return None
+    except OSError:
+        return None
+    entry = _marked_entries(base)
+    return (entry[2] or "amd64") if entry else None
 
 
 def choose_size(guest, base, size=None, memory=None):
@@ -393,6 +427,8 @@ def main(installer=None):
     parser.add_argument("--memory", type=int, metavar="MiB",
                         help="Guest RAM in MiB (minimum 8192 for minimal or 16384 for developer, "
                              "maximum 32768). Saved for later boots")
+    parser.add_argument("--arch", choices=ARCHES,
+                        help="Guest architecture (default: detected from the base disk, else amd64)")
     args = parser.parse_args()
     if not 1 <= args.stop_timeout <= 3600:
         parser.error("--stop-timeout must be between 1 and 3600 seconds")
@@ -408,7 +444,13 @@ def main(installer=None):
         except ValueError as error:
             parser.error(str(error))
     os.umask(0o077)
-    firmware = Path("/usr/share/OVMF")
+    base = None if installer else regular(args.base)
+    marked = marked_arch(base) if base is not None else None
+    if args.arch and marked and args.arch != marked:
+        parser.error(f"Base image is for {marked}, not {args.arch}")
+    env_arch = os.environ.get("ORCAOS_ARCH") if Path("/.dockerenv").exists() else None
+    arch = args.arch or marked or (env_arch if env_arch in ARCHES else None) or "amd64"
+    code_fw, vars_fw = FIRMWARE_FILES[arch]
     if installer and not args.media and (args.cache or args.usb):
         parser.error("--cache and --usb require --media")
     if not 1024 <= args.ssh <= 65535:
@@ -423,8 +465,7 @@ def main(installer=None):
         # initialize() creates in guest/, even on the first boot.
         if not public and (intent is not None or not args.local_identity):
             parser.error("Supply the host public key via ORCAOS_PUBLIC_KEY or --public-key")
-    guest, machine = initialize(args.state, None if installer else regular(args.base),
-                                firmware/"OVMF_VARS_4M.fd", install=bool(installer and args.media),
+    guest, machine = initialize(args.state, base, vars_fw, install=bool(installer and args.media),
                                 intent=intent, provision=lambda folder: create_identity(folder, public))
     saved = read_public(guest/"identity.pub")
     if public and saved != public:
@@ -445,11 +486,12 @@ def main(installer=None):
         print("ORCAOS INITIALIZED", machine, flush=True)
         return
     try:
-        size, memory = choose_size(guest, None if installer else regular(args.base), args.size, args.memory)
+        size, memory = choose_size(guest, base, args.size, args.memory)
     except ValueError as error:
         parser.error(str(error))
     try:
-        accel = choose_accel(args.accel, kvm_usable())
+        usable = kvm_usable() if arch == "amd64" else kvm_usable(arch=arch)
+        accel = choose_accel(args.accel, usable, arch)
     except ValueError as error:
         parser.error(str(error))
     cores = GUEST_SIZES[size][0]
@@ -457,15 +499,22 @@ def main(installer=None):
     if accel == "kvm":
         print("OrcaOS using KVM hardware acceleration", flush=True)
     else:
-        say(EMULATION_NOTICE if args.accel == "auto" else "using software emulation as requested (--accel tcg)")
-    command = ["qemu-system-x86_64", "-machine", "q35", "-accel", accel,
-               "-cpu", "host" if accel == "kvm" else "max", "-smp", str(cores), "-m", str(memory),
+        say(emulation_notice(arch) if args.accel == "auto" else "using software emulation as requested (--accel tcg)")
+    if arch == "amd64":
+        qemu_bin, machine_type, cpu = "qemu-system-x86_64", "q35", ("host" if accel == "kvm" else "max")
+    else:
+        # Ubuntu 2173906: the pinned AAVMF cannot initialize -cpu max under TCG; use neoverse-n1.
+        qemu_bin = "qemu-system-aarch64"
+        machine_type = "virt,gic-version=host" if accel == "kvm" else "virt"
+        cpu = "host" if accel == "kvm" else "neoverse-n1"
+    command = [qemu_bin, "-machine", machine_type, "-accel", accel,
+               "-cpu", cpu, "-smp", str(cores), "-m", str(memory),
                "-uuid", machine, "-nodefaults", "-display", "none", "-monitor", "none",
                "-qmp", f"unix:{QMP_SOCKET},server=on,wait=off",
                "-chardev", "stdio,id=tty,signal=off", "-serial", "chardev:tty",
                *qemu_network(args.ssh, public=saved), "-rtc", "base=utc,clock=host",
                "-device", "virtio-rng-pci",
-               "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={firmware}/OVMF_CODE_4M.fd",
+               "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={code_fw}",
                "-drive", "if=pflash,unit=1,format=raw,file=efi"]
     if installer:
         command.extend(installer(args))

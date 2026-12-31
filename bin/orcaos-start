@@ -21,7 +21,7 @@ from orcaos.errors import text
 from vm import backup, downloads, upgrade
 from vm.launch import GUEST_SIZES, QEMU_OVERHEAD_GIB, STOP_TIMEOUT, guest_size
 from vm.keys import create_identity, identity, read_public
-from vm.prebuilt import (HOME, IMAGE_ID, engine, load, location, output, private, receipt, regular,
+from vm.prebuilt import (ARCHES, HOME, IMAGE_ID, engine, load, location, output, private, receipt, regular,
                          same_source, selection, verify_image, version)
 from vm.tunnel import pin_host, ssh
 
@@ -72,9 +72,9 @@ def check_resources(docker, platform, image, state, cores, limit, name, keep, to
 KVM_PROBE = "import fcntl, os; print(fcntl.ioctl(os.open('/dev/kvm', os.O_RDWR), 0xAE00))"
 
 
-def kvm_options(docker, platform, image, state, name="", keep=False):
-    """Pass /dev/kvm when the engine runs natively on this x86-64 Linux host and allows it."""
-    if platform != "linux/amd64" or not sys.platform.startswith("linux") or not os.path.exists("/dev/kvm"):
+def kvm_options(docker, platform, image, state, arch="amd64", name="", keep=False):
+    """Pass /dev/kvm when the engine runs natively for arch on this Linux host and allows it."""
+    if platform != f"linux/{arch}" or not sys.platform.startswith("linux") or not os.path.exists("/dev/kvm"):
         return []
     options = ["--device=/dev/kvm", f"--group-add={os.stat('/dev/kvm').st_gid}"]
     with tempfile.TemporaryDirectory(dir=state) as config:
@@ -199,7 +199,7 @@ def set_aside_markers(state):
 
 
 def start(docker, platform, state, slot, profile, path, requested, fresh, lock, download=None, retried=None,
-          keep=False, *, action=None, fallbacks=()):
+          keep=False, *, action=None, fallbacks=(), arch=None):
     pending_file = state/"initializing.json"
     receipt_file = state/"guest.json"
     recover = f"Restore {receipt_file} and its original Docker image and volume on the same engine."
@@ -218,11 +218,12 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
             kind = "download"
         else:
             if requested is None:
-                build = version(profile or selection("developer"), platform)
+                guest_arch = arch or "amd64"
+                build = version(profile or selection("developer"), platform, guest_arch)
                 path = location(build)
                 require(path.exists(), f"No matching preinstalled image at {path}. Run bin/orcaos-build first.")
                 private(HOME)
-                requested = receipt(path, platform, build["profile"], source=False)
+                requested = receipt(path, platform, build["profile"], source=False, arch=guest_arch)
             # A new VM still needs the clean checkout that matches the build.
             same_source(requested, profile)
             cores, memory = guest_size(requested["build"]["profile"])
@@ -265,17 +266,20 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
     if "prebuilt" in saved:
         record = saved["prebuilt"]
         build = record["build"]
+        guest_arch = build.get("arch", "amd64")
         # Trust the receipt saved with this VM. The checkout may have moved on or be dirty.
         require((requested is None or requested == record) and (profile is None or profile == build["profile"])
-                and build["platform"] == platform,
+                and (arch is None or arch == guest_arch) and build["platform"] == platform,
                 "This VM belongs to another build. Restart it without --image and --profile, "
                 "or use --name for a new VM.")
         expected["prebuilt"] = record
         profile = build["profile"]
         cores, memory = guest_size(profile)
-        options = ["--size", profile["preset"], "--memory", str(memory * 1024)]
+        options = (["--arch", guest_arch] if guest_arch != "amd64" else []) + [
+            "--size", profile["preset"], "--memory", str(memory * 1024)]
     elif "download" in saved:
         record = saved["download"]
+        guest_arch = record.get("arch", "amd64")
         require(record.get("format") == "docker" and record.get("preset") in GUEST_SIZES,
                 "Invalid VM receipt. "+recover)
         require(requested is None and (download is None or download["info"]["file"] == record["file"]),
@@ -283,17 +287,20 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
                 "or use --name for another VM.")
         require(profile is None or profile["preset"] == record["preset"],
                 f"This VM uses the {record['preset']} profile.")
+        require(arch is None or arch == guest_arch, f"This VM uses the {guest_arch} architecture.")
         expected["download"] = record
         profile = dict(preset=record["preset"])
         cores, memory = GUEST_SIZES[record["preset"]]
-        options = ["--size", record["preset"], "--memory", str(memory * 1024)]
+        options = (["--arch", guest_arch] if guest_arch != "amd64" else []) + [
+            "--size", record["preset"], "--memory", str(memory * 1024)]
     else:
         # A Developer VM built from source by an earlier OrcaOS, in its own slot
         # or restored from a backup into a named one.
         require(download is None, "This VM was not started from a download. Use --name for another VM.")
-        require(slot != "minimal" and requested is None and profile is None,
+        require(slot != "minimal" and requested is None and profile is None and arch in (None, "amd64"),
                 "Existing source-built VM. Use its original checkout or choose a fresh --name.")
         print("Resuming the original source-built Developer guest.", flush=True)
+        guest_arch = "amd64"
         profile = selection("developer")
         cores, memory = guest_size(profile)
         options = []
@@ -340,7 +347,7 @@ def start(docker, platform, state, slot, profile, path, requested, fresh, lock, 
             require(proof == "ORCAOS INITIALIZED "+machine, "Guest initialization was not confirmed.")
             pending_file.replace(receipt_file)
             os.fsync(lock)
-        kvm = kvm_options(docker, platform, image, state, name, keep)
+        kvm = kvm_options(docker, platform, image, state, guest_arch, name, keep)
         if not keep:
             run.append("--rm")
         print(f"Starting {profile['preset']} with {cores} vCPUs and {memory} GiB RAM. "
@@ -414,7 +421,11 @@ def run_restore(state, source, slot, lock, record, keep=False):
             f"{state} aside first if its Docker volume or disk is lost.")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     if record["format"] == "qcow2":
-        downloads.host_ready()
+        arch = record.get("arch", "amd64")
+        if arch == "amd64":
+            downloads.host_ready()
+        else:
+            downloads.host_ready(arch)
         backup.resume_restore(state)
         backup.restore_qcow2(state, source.absolute(), slot, record)
     else:
@@ -454,6 +465,7 @@ def main():
                         help="SHA256SUMS from that release (default: next to the download)")
     parser.add_argument("--image", type=Path, help="Verified private image directory from bin/orcaos-build")
     parser.add_argument("--profile", help="developer (default), minimal, or matching profile JSON path")
+    parser.add_argument("--arch", choices=ARCHES, help="Guest architecture for a local build (default: amd64)")
     parser.add_argument("--name", help="Separate named VM, also required on every restart of that VM")
     parser.add_argument("--keep-containers", action="store_true",
                         help="Leave Docker containers stopped for inspection. Rename them before reusing their names")
@@ -488,6 +500,9 @@ def main():
         if args.profile:
             require(args.profile == info["preset"],
                     f"{info['file']} is the {info['preset']} profile. Drop --profile or use the other download.")
+        if args.arch:
+            require(args.arch == info["arch"],
+                    f"{info['file']} is for {info['arch']}. Drop --arch or use the other download.")
         slot = info["preset"]
     else:
         image_dir = args.image.absolute() if args.image else None
@@ -495,7 +510,7 @@ def main():
         if image_dir:
             # A local build directory always runs on the local Docker engine.
             docker, platform = engine()
-            requested = receipt(image_dir, platform, profile, source=False)
+            requested = receipt(image_dir, platform, profile, source=False, arch=args.arch)
             profile = requested["build"]["profile"]
         slot = profile["preset"] if profile else "developer"
     require(slot in ("developer", "minimal"), "Unknown profile.")
@@ -547,10 +562,11 @@ def main():
         except BlockingIOError:
             if not (state/"guest.json").exists():
                 raise
-            return start(docker, platform, state, slot, profile, image_dir, requested, False, None, download, keep=args.keep_containers)
+            return start(docker, platform, state, slot, profile, image_dir, requested, False, None, download,
+                         keep=args.keep_containers, arch=args.arch)
         set_aside_markers(state)
         start(docker, platform, state, slot, profile, image_dir, requested, fresh, lock, download, retried,
-              args.keep_containers)
+              keep=args.keep_containers, arch=args.arch)
     finally:
         if fresh and backup.vacant(state, CREATING):
             # This start failed before it left anything else: its own marker goes, if unchanged.
@@ -570,7 +586,11 @@ def direct(state, download, lock, action=None):
     receipt_file = state/"guest.json"
     if not os.path.lexists(receipt_file):
         require(download is not None, f"Missing {receipt_file}. Repeat the original --download command.")
-        downloads.host_ready()
+        arch = download["info"].get("arch", "amd64")
+        if arch == "amd64":
+            downloads.host_ready()
+        else:
+            downloads.host_ready(arch)
         journal = backup.Journal(state, CREATING)
         journal.save()
         downloads.prepare_direct(state, download["path"], download["info"], download["sums"], journal,

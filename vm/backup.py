@@ -948,6 +948,7 @@ def backup_qcow2(state, dest):
             check_path(folder/"host/qemu/guest/disk.qcow2", "disk", str(state/"base.qcow2"))
             check_path(folder/"host/qemu/guest/efi", "efi")
             write_manifest(folder, dict(orcaos_backup=FORMAT, format="qcow2", slot=slot(state), path=str(state),
+                                        arch=receipt["download"].get("arch", "amd64"),
                                         created=int(time.time())), files)
         except BaseException:
             shutil.rmtree(folder)

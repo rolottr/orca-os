@@ -144,7 +144,7 @@ def download(user, incoming, plan):
 
 
 def main():
-    require(os.getuid() == 0 and sys.stdin.isatty() and
+    require(os.getuid() == 0 and sys.stdin.isatty() and ARCH in ("amd64", "arm64") and
             Path("/sys/firmware/efi").is_dir() and run("systemd-detect-virt", "--vm") in GUEST_VMS
             and not Path("/etc/t3os").exists(), "GUEST-ONLY")
     info = read(ETC/"distribution.json")

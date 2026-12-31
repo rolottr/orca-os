@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform as host_platform
 import re
 import shutil
 import signal
@@ -25,10 +26,12 @@ from .launch import GUEST_SIZES, STOP_TIMEOUT, parent_death
 from .tunnel import pin_host, ssh
 
 GIB = 1 << 30
-DOCKER_NAME = re.compile(r"orcaos-([0-9a-f]{12})-amd64(-minimal)?(\.runner-arm64)?\.docker\.tar\.gz")
-QCOW2_NAME = re.compile(r"orcaos-([0-9a-f]{12})-amd64(-minimal)?\.qcow2")
+DOCKER_NAME = re.compile(r"orcaos-([0-9a-f]{12})-(amd64|arm64)(-minimal)?(\.runner-arm64)?\.docker\.tar\.gz")
+QCOW2_NAME = re.compile(r"orcaos-([0-9a-f]{12})-(amd64|arm64)(-minimal)?\.qcow2")
 SUMS_LINE = re.compile(r"([0-9a-f]{64}) [ *]([A-Za-z0-9._-]+)")
 FIRMWARE = Path("/usr/share/OVMF")
+ARM64_FIRMWARE = Path("/usr/share/AAVMF")
+HOST_ARCHES = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 
 
 def kit_revision(root=ROOT):
@@ -44,20 +47,23 @@ def kit_revision(root=ROOT):
 
 
 def describe(path):
-    """Parse a release file name into its format, profile size, revision and Docker tag."""
+    """Parse a release file name into its format, arch, profile size, revision and Docker tag."""
     name = path.name
     docker, qcow2 = DOCKER_NAME.fullmatch(name), QCOW2_NAME.fullmatch(name)
+    if docker and docker[2] == "arm64" and docker[4]:
+        docker = None
     require(docker or qcow2,
             f"{name} is not an OrcaOS Docker archive or QCOW2 disk. Keep the original release file name, "
-            "for example orcaos-<rev12>-amd64.qcow2 or orcaos-<rev12>-amd64-minimal.docker.tar.gz.")
+            "for example orcaos-<rev12>-amd64.qcow2, orcaos-<rev12>-arm64.qcow2 or "
+            "orcaos-<rev12>-amd64-minimal.docker.tar.gz.")
     match = docker or qcow2
-    rev12, minimal = match[1], bool(match[2])
-    info = dict(file=name, revision=rev12, preset="minimal" if minimal else "developer",
+    rev12, arch, minimal = match[1], match[2], bool(match[3])
+    info = dict(file=name, revision=rev12, arch=arch, preset="minimal" if minimal else "developer",
                 format="docker" if docker else "qcow2")
     if docker:
-        arm = bool(match[3])
-        info["platform"] = "linux/arm64" if arm else "linux/amd64"
-        info["tag"] = release_names(rev12, info["preset"], info["platform"])[3]
+        arm_runner = arch == "arm64" or bool(match[4])
+        info["platform"] = "linux/arm64" if arm_runner else "linux/amd64"
+        info["tag"] = release_names(rev12, info["preset"], info["platform"], arch)[3]
     return info
 
 
@@ -140,10 +146,13 @@ def load(docker, path, info, platform, sums=None, staging=None, receipt=None, jo
     before it is made, so a retry after an abrupt stop can set it aside, see
     backup.Journal.
     """
-    require(platform == info["platform"],
-            f"{info['file']} is for {info['platform']} Docker engines, but this engine is {platform}. "
-            "Download the "+("runner-arm64 " if platform == "linux/arm64" else "plain amd64 ")
-            + "Docker archive for this engine.")
+    if platform != info["platform"]:
+        if platform == "linux/arm64":
+            hint = "Download the arm64 Docker archive (native guest) or the amd64 runner-arm64 Docker archive for this engine."
+        else:
+            hint = "Download the plain amd64 Docker archive for this engine."
+        raise ValueError(f"{info['file']} is for {info['platform']} Docker engines, "
+                         f"but this engine is {platform}. {hint}")
     if receipt is None:
         same_release(info)
     else:
@@ -187,15 +196,35 @@ def load(docker, path, info, platform, sums=None, staging=None, receipt=None, jo
 
 # Direct QCOW2 launches on a Linux host.
 
-def host_ready():
-    require(sys.platform.startswith("linux"),
-            "The QCOW2 download runs directly only on Linux. On macOS or Windows use the Docker archive "
-            "for your engine instead.")
-    missing = [name for name in ("qemu-system-x86_64", "qemu-img") if not shutil.which(name)]
-    missing += [str(FIRMWARE/n) for n in ("OVMF_CODE_4M.fd", "OVMF_VARS_4M.fd") if not (FIRMWARE/n).is_file()]
-    require(not missing, "Install QEMU for x86-64, qemu-img and Ubuntu's OVMF firmware first "
-            "(on Ubuntu or Debian: sudo apt install qemu-system-x86 qemu-utils ovmf). Missing: "
-            + ", ".join(missing))
+def host_ready(arch="amd64"):
+    if not sys.platform.startswith("linux"):
+        if arch == "arm64":
+            raise ValueError("The ARM64 QCOW2 download runs directly with QEMU on Linux ARM64. "
+                             "On macOS Apple silicon, use the arm64 Docker archive (emulated in Docker Desktop) "
+                             "or the native Apple Virtualization guide in docs/setup-by-hand.md.")
+        raise ValueError("The QCOW2 download runs directly only on Linux. On macOS or Windows use the Docker "
+                         "archive for your engine instead.")
+    machine = host_platform.machine()
+    host_arch = HOST_ARCHES.get(machine.lower())
+    if host_arch != arch:
+        if arch == "arm64":
+            raise ValueError(f"This ARM64 QCOW2 download needs an ARM64 Linux host (this host is {machine}). "
+                             "Download the amd64 QCOW2 instead.")
+        raise ValueError(f"This amd64 QCOW2 download needs an x86-64 Linux host (this host is {machine}). "
+                         "Download the arm64 QCOW2 for native ARM64, or use the amd64 runner-arm64 Docker archive.")
+    if arch == "arm64":
+        missing = [name for name in ("qemu-system-aarch64", "qemu-img") if not shutil.which(name)]
+        missing += [str(ARM64_FIRMWARE/n) for n in ("AAVMF_CODE.fd", "AAVMF_VARS.fd")
+                    if not (ARM64_FIRMWARE/n).is_file()]
+        require(not missing, "Install QEMU for ARM64, qemu-img and Ubuntu's AAVMF firmware first "
+                "(on Ubuntu or Debian: sudo apt install qemu-system-arm qemu-utils qemu-efi-aarch64). Missing: "
+                + ", ".join(missing))
+    else:
+        missing = [name for name in ("qemu-system-x86_64", "qemu-img") if not shutil.which(name)]
+        missing += [str(FIRMWARE/n) for n in ("OVMF_CODE_4M.fd", "OVMF_VARS_4M.fd") if not (FIRMWARE/n).is_file()]
+        require(not missing, "Install QEMU for x86-64, qemu-img and Ubuntu's OVMF firmware first "
+                "(on Ubuntu or Debian: sudo apt install qemu-system-x86 qemu-utils ovmf). Missing: "
+                + ", ".join(missing))
 
 
 def memory_available():
@@ -269,15 +298,20 @@ def run_direct(state, launcher=ROOT/"vm/launch.py", *, action=None):
     """Start a saved QCOW2 VM through vm/launch.py and open its shell after setup."""
     record = read(state/"guest.json")["download"]
     require(record["format"] == "qcow2" and record["preset"] in GUEST_SIZES, "Invalid VM receipt.")
-    host_ready()
+    arch = record.get("arch", "amd64")
+    if arch == "amd64":
+        host_ready()
+    else:
+        host_ready(arch)
     cores, memory = GUEST_SIZES[record["preset"]]
     check_host(cores, memory)
     port = free_port()
     # Replaces only a port file a killed run left: under the VM lock nothing else writes it.
     write_own(state/"session.json", json.dumps(dict(port=port), sort_keys=True)+"\n", replace=True)
+    extra = ["--arch", arch] if arch != "amd64" else []
     command = [sys.executable, "-I", str(launcher), "--local-identity", "--base", str(state/"base.qcow2"),
                "--state", str(state/"qemu"), "--ssh", str(port), "--size", record["preset"],
-               "--memory", str(memory * 1024), "--stop-timeout", str(STOP_TIMEOUT)]
+               "--memory", str(memory * 1024), "--stop-timeout", str(STOP_TIMEOUT), *extra]
     print(f"Starting {record['preset']} with {cores} vCPUs and {memory} GiB RAM. "
           "The private shell opens automatically after setup.", flush=True)
     # A separate session keeps the terminal's Ctrl+C away from QEMU. The
