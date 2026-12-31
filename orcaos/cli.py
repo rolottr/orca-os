@@ -344,8 +344,12 @@ def main():
             with writer(STATE):
                 result = updates.now()
         else:
+            from .doctor import readable
             result = doctor()
-            output(result,args.json)
+            if args.json:
+                output(result,True)
+            else:
+                print(readable(result), end="", flush=True)
             sys.exit(0 if result["healthy"] else 1)
         output(result,args.json)
     except (ValueError, KeyError, TypeError, RuntimeError, OSError, sp.SubprocessError) as error:

@@ -79,7 +79,7 @@ any source you add, are left for you to install. The configuration is in
 - **Restarts.** The VM never restarts on its own, so running agents are not
   interrupted. When an installed update needs a restart, such as a new kernel,
   C library, OpenSSL, systemd or D-Bus, login shows a notice and
-  `orcaos doctor` lists the packages under `security_updates.restart_required`
+  `orcaos doctor` lists the packages (`security_updates.restart_required` with `--json`)
   and adds a `notice`. This doesn't make doctor unhealthy. Restart when
   convenient with `sudo reboot`. The notice clears after the restart.
 - **What was installed.** Read

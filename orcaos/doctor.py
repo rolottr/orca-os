@@ -117,6 +117,47 @@ def kernel_stalls():
         return "unavailable"
 
 
+def readable(report):
+    """A short plain doctor report. orcaos doctor --json gives the full one."""
+    checks = report.get("checks", {})
+    failed = sorted(k for k, v in checks.items() if v != "ok" and not (k == "managed_sudo" and v == "unchecked"))
+    status = "healthy" if report.get("healthy") else "needs attention"
+    name = f"OrcaOS {report['version']} ({report['commit'][:12]})" if "commit" in report else "OrcaOS"
+    lines = [f"{name}: {status}"]
+    network = [k for k in ("dhcp", "dns", "https", "clock") if checks.get(k) != "ok"]
+    lines.append("Network: " + ("ok" if not network else "problem with " + ", ".join(network)))
+    if "unit" in checks:
+        server = checks.get("unit") == checks.get("rpc_loopback") == "ok"
+        lines.append("Orca Server: " + ("running" if server else "not answering"))
+    if "reserve_mib" in report:
+        lines.append(f"Disk: {report['reserve_mib'] >> 10} GiB of reserve free"
+                     + (f", rescue snapshot {report['snapshot_percent']:.0f}% full" if "snapshot_percent" in report
+                        else "")
+                     + (f", Docker uses {report['docker_mib'] >> 10} GiB" if "docker_mib" in report else ""))
+    if "skills" in checks:
+        missing = report.get("skills_missing")
+        lines.append("Skills: " + ("installed" if checks["skills"] == "ok" else
+                                   "missing " + ", ".join(missing) if missing else checks["skills"]))
+    security = report.get("security_updates")
+    if isinstance(security, dict):
+        if "unavailable" in security:
+            lines.append("Security updates: status unavailable")
+        else:
+            lines.append("Security updates: " + ("automatic" if security.get("automatic") else
+                                                 "not automatic: " + "; ".join(security.get("problems", [])))
+                         + (", restart needed for " + ", ".join(security["restart_required"])
+                            if security.get("restart_required") else ""))
+    if "tool_updates" in report:
+        lines.append(f"Tool updates: {report['tool_updates']}")
+    if failed:
+        lines.append("Failing checks: " + ", ".join(failed))
+    for key, label in (("repair", "Next"), ("skills_fix", "Fix skills"), ("notice", "Notice")):
+        if report.get(key):
+            lines.append(f"{label}: {report[key]}")
+    lines.append("Full report: orcaos doctor --json")
+    return "\n".join(lines) + "\n"
+
+
 def doctor():
     user = guard()
     state = read(STATE/"state.json") if (STATE/"state.json").exists() else None
