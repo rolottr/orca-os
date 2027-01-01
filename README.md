@@ -5,7 +5,7 @@
 OrcaOS runs coding agents in an Ubuntu 26.04 VM. Keep the VM and its disk
 to pick up your projects where you left off.
 
-**[Download OrcaOS 0.0.4 Alpha](https://github.com/rolottr/orca-os/releases/tag/0.0.4)** ·
+**[Download OrcaOS 0.0.5 Alpha](https://github.com/rolottr/orca-os/releases/tag/0.0.5)** ·
 [Choose an installation method](#install-the-alpha) · [Build with tools preinstalled](#build-and-start-a-vm)
 
 ## Sign in to Orca and pair your phone
@@ -110,7 +110,7 @@ boot-checks. Install QEMU, `qemu-img` and OVMF first, on Ubuntu or Debian
 with `sudo apt install qemu-system-x86 qemu-utils ovmf`.
 
 ```sh
-mkdir orcaos && cd orcaos && url=https://github.com/rolottr/orca-os/releases/download/0.0.4
+mkdir orcaos && cd orcaos && url=https://github.com/rolottr/orca-os/releases/download/0.0.5
 curl -fLO "$url/SHA256SUMS" && rev=$(awk '$2 ~ /-amd64[.]builder[.]tar[.]gz$/ {print substr($2, 8, 12)}' SHA256SUMS)
 kit=orcaos-$rev-amd64.builder.tar.gz file=orcaos-$rev-amd64-minimal.qcow2
 curl -fLO "$url/$kit" && curl -fLO "$url/$file" &&
@@ -124,7 +124,7 @@ development, a Developer start took about 13 minutes to `ORCAOS READY`. Give Doc
 memory first.
 
 ```sh
-mkdir orcaos && cd orcaos && url=https://github.com/rolottr/orca-os/releases/download/0.0.4
+mkdir orcaos && cd orcaos && url=https://github.com/rolottr/orca-os/releases/download/0.0.5
 curl -fLO "$url/SHA256SUMS" && rev=$(awk '$2 ~ /-amd64[.]builder[.]tar[.]gz$/ {print substr($2, 8, 12)}' SHA256SUMS)
 kit=orcaos-$rev-amd64.builder.tar.gz file=orcaos-$rev-arm64-minimal.docker.tar.gz
 curl -fLO "$url/$kit" && curl -fLO "$url/$file" &&
@@ -138,7 +138,7 @@ WSL integration on, and set its memory in `.wslconfig` as described under
 WSL 2 Linux terminal:
 
 ```sh
-mkdir orcaos && cd orcaos && url=https://github.com/rolottr/orca-os/releases/download/0.0.4
+mkdir orcaos && cd orcaos && url=https://github.com/rolottr/orca-os/releases/download/0.0.5
 curl -fLO "$url/SHA256SUMS" && rev=$(awk '$2 ~ /-amd64[.]builder[.]tar[.]gz$/ {print substr($2, 8, 12)}' SHA256SUMS)
 kit=orcaos-$rev-amd64.builder.tar.gz file=orcaos-$rev-amd64-minimal.docker.tar.gz
 curl -fLO "$url/$kit" && curl -fLO "$url/$file" &&
@@ -151,7 +151,7 @@ release notes, as described under [other downloads](#other-downloads).
 
 ### Other downloads
 
-Open the [0.0.4 release](https://github.com/rolottr/orca-os/releases/tag/0.0.4)
+Open the [0.0.5 release](https://github.com/rolottr/orca-os/releases/tag/0.0.5)
 and download the shared **installer kit** (`-amd64.builder.tar.gz` for both
 architectures), **SHA256SUMS** and the files for your profile and guest
 architecture into one empty folder. Both profiles have `amd64` and `arm64`
@@ -187,7 +187,7 @@ kit/bin/orcaos-start --download orcaos-<rev12>-amd64.docker.tar.gz
 
 The first line must print `OK`. If it prints nothing or fails, stop.
 
-**0.0.4 is unsigned**, like 0.0.1a, 0.0.1b, 0.0.2 and 0.0.3. There is no OrcaOS
+**0.0.5 is unsigned**, like 0.0.1a, 0.0.1b, 0.0.2, 0.0.3 and 0.0.4. There is no OrcaOS
 release key or `SHA256SUMS.sig`. Take `SHA256SUMS` from the release page
 and compare it with the checksums in the release notes. The starter checks
 file integrity. To verify the GitHub build attestation before unpacking,
@@ -298,7 +298,7 @@ Keep your home directory outside Git and avoid commas or colons in its path.
 Run these commands **on the host** to build the alpha from a clean checkout.
 
 ```sh
-git clone --branch 0.0.4 --single-branch https://github.com/rolottr/orca-os.git
+git clone --branch 0.0.5 --single-branch https://github.com/rolottr/orca-os.git
 cd orca-os
 bin/orcaos-build
 bin/orcaos-start
