@@ -79,7 +79,6 @@ def management():
             require(re.fullmatch("en(?:P[0-9]+)?[a-z0-9]+|eth[0-9]+", nic), "MANAGEMENT-NIC")
             endpoint = "0.0.0.0:22"
             match = f'iifname "{nic}" meta nfproto ipv4'
-            freebind = "MaxConnectionsPerSource=8"  # The extra [Socket] line: cap one address on a public port.
         else:
             require(info["console"] in ("ttyS0", "ttyAMA0"), "MANAGEMENT-CONSOLE")
             nic = management_nic()
